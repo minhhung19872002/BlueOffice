@@ -691,7 +691,68 @@ async function soon() {
   return r;
 }
 
+/**
+ * A word that was deleted is in no part of the next copy. The copy before has it, so that the
+ * search is known to find it. Times of the product.
+ */
+async function deleted() {
+  // One the automatic correction leaves alone.
+  const WORD = 'Watermelon';
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const file = join(dir, `kill${app.ext}`);
+  copyFileSync(opt.file ?? join(root, 'tests/corpus', app.corpus), file);
+  const parts = () =>
+    copies().flatMap((copy) =>
+      [...unzip(copy)]
+        .filter(
+          ([, b]) =>
+            b.includes(WORD) ||
+            b.includes(Buffer.from(WORD, 'utf16le')) ||
+            // In pieces between tags.
+            b
+              .toString('utf8')
+              .replace(/<[^>]*>/g, '')
+              .includes(WORD),
+        )
+        .map(([name]) => name),
+    );
+  const r = { app: opt.app, deleted: basename(opt.file ?? app.corpus) };
+  try {
+    await start(file);
+    await sleep(8000);
+    await put('K0001');
+    await put(WORD);
+    r.before = await waitFor(() => parts().length && parts(), 'a copy with the word', 120_000);
+    if (opt.app === 'sheet') await keys('\uE013\uE017\uE015');
+    else await keys('\uE003'.repeat(WORD.length + 1));
+    await put('K0002');
+    await waitFor(() => copies().some((f) => last(f) === 2), 'the second copy', 200_000);
+    r.after = parts();
+    if (r.after.length) r.bad = 'the deleted word is in the copy';
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+    // What is in the copies instead.
+    r.copies = copies().map((f) =>
+      [...unzip(f)]
+        .filter(([n]) => app.text.test(n))
+        .map(([, b]) =>
+          b
+            .toString('utf8')
+            .replace(/<[^>]*>/g, '')
+            .slice(0, 80),
+        ),
+    );
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
 const all = [];
+if (opt.phase === 'deleted') all.push(await deleted());
 if (opt.phase === 'soon') all.push(await soon());
 if (opt.phase === 'chart') all.push(await chart());
 if (opt.phase === 'cost') await cost();

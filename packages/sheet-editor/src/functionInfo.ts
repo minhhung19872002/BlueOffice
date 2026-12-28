@@ -77,7 +77,7 @@ export function keepUserFunctions(list: readonly UserFunction[]): void {
         text,
         group: 'user',
         words: args,
-        fixed: args.map((a) => ({ name: a, optional: false })),
+        fixed: args.map(param),
         repeat: [],
         tail: [],
       },

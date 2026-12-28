@@ -1686,6 +1686,67 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M14 8h7" stroke={SOFT} strokeWidth={1.8} />
     </>,
   ),
+  'sheet.pivot.groupField': icon(
+    'ColorPivotGroupField',
+    <>
+      <rect x="8.5" y="3" width="12.5" height="5" rx="1" fill={ORANGE} stroke={ORANGE} />
+      <path d="M8.5 12h12.5M8.5 16h12.5M8.5 20h12.5" stroke={SOFT} strokeWidth={1.8} />
+      <path d="M6.5 5.5h-3v14h3" strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.clearMenu': icon(
+    'ColorPivotClear',
+    <>
+      {report}
+      <path d="M11.5 18.5l5.5-6 4.5 4-4 4.5h-4z" fill={ORANGE} stroke={ORANGE} />
+      <path d="M11 21.5h10" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.selectMenu': icon(
+    'ColorPivotSelect',
+    <>
+      {report}
+      <path d="M12.5 10.5l8.5 6-4 .8-1.8 3.9z" fill={PAGE} stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.drillButtons': icon(
+    'ColorPivotButtons',
+    <>
+      <rect x="3" y="3.5" width="7" height="7" rx="1" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <rect
+        x="3"
+        y="13.5"
+        width="7"
+        height="7"
+        rx="1"
+        fill={PAGE}
+        stroke={BLUE}
+        strokeWidth={1.8}
+      />
+      <path d="M4.8 7h3.4M6.5 5.3v3.4" stroke={GREEN} strokeWidth={1.6} />
+      <path d="M4.8 17h3.4" stroke={ORANGE} strokeWidth={1.6} />
+      <path d="M13 7h8M13 17h8" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.fieldHeaders': icon(
+    'ColorPivotHeaders',
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" fill={PAGE} />
+      <path d="M3 4h18v5H3z" fill={BLUE} stroke={BLUE} />
+      <path d="M15.5 5.6h3.6l-1.8 2.2z" fill={PAGE} stroke={PAGE} strokeWidth={0.8} />
+      <path d="M6.5 13h11M6.5 16.5h7" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.tableDesign.unlink': icon(
+    'ColorTableUnlink',
+    <>
+      <rect x="2.5" y="3" width="13" height="12" rx="1" fill={PAGE} />
+      <path d="M2.5 3h13v3.5h-13z" fill={BLUE} stroke={BLUE} />
+      <path d="M2.5 10.7h13M9 6.5V15" stroke={SOFT} />
+      <path d="M13 18.5h-1.5a2 2 0 0 1 0-4M18 14.5h1.5a2 2 0 0 1 0 4" strokeWidth={1.8} />
+      <path d="M17.8 11.5l-3.6 10" stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
   'sheet.pivot.groupSelection': icon(
     'ColorPivotGroup',
     <>

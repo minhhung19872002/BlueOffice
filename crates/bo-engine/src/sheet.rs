@@ -7,7 +7,8 @@
 
 use crate::{EngineError, GlyphOutline, Result};
 use bo_model::sheet::{
-    Cell, CellRange, CellRef, CellValue, DrawingKind, DrawingRef, Formula, Workbook, Worksheet,
+    Cell, CellRange, CellRef, CellValue, DrawingKind, DrawingRef, Formula, FormulaKind, Workbook,
+    Worksheet,
 };
 use bo_render::PageList;
 use bo_sheet::calc::FormulaAdjuster;
@@ -1021,6 +1022,21 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .and_then(bo_odf::from_openformula)
                 .map(|text| Formula {
                     text,
+                    // An array formula names the cells it fills.
+                    kind: c
+                        .matrix
+                        .map_or(FormulaKind::Normal, |m| FormulaKind::Array {
+                            range: CellRange::new(
+                                CellRef::new(c.row, c.col),
+                                CellRef::new(
+                                    c.row.saturating_add(m.rows.saturating_sub(1)),
+                                    c.col.saturating_add(m.cols.saturating_sub(1)),
+                                ),
+                            )
+                            .to_string()
+                            .into(),
+                        }),
+                    dynamic: c.matrix.is_some_and(|m| m.spills),
                     ..Formula::default()
                 });
             // ODF has no error type: a formula with an error is a string that shows it.
@@ -1172,6 +1188,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
     if wb.sheets.is_empty() {
         wb.sheets.push(Worksheet::new("Sheet1"));
     }
+    bo_xlsx::implicit::mark(&mut wb);
     wb
 }
 
@@ -3634,6 +3651,7 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
 /// widths, fixed row heights, hidden rows and columns and merged areas.
 pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc {
     use bo_odf::CellValue as O;
+    let ranges = bo_xlsx::implicit::ranges(wb);
     let mut doc = bo_odf::SpreadsheetDoc::default();
     let mut names: std::collections::HashMap<u32, Option<String>> =
         std::collections::HashMap::new();
@@ -3814,16 +3832,26 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                 CellValue::RichText(runs) => spans_to_ods(wb, &mut doc, runs),
                 _ => Vec::new(),
             };
+            let formula = (c.formula.as_ref())
+                .filter(|f| !f.text.is_empty())
+                .map(|f| bo_xlsx::implicit::saved(f, (row, col), &ranges));
             sheet.cells.push(bo_odf::Cell {
                 spans,
                 row,
                 col,
                 value,
-                formula: c
-                    .formula
-                    .as_ref()
-                    .filter(|f| !f.text.is_empty())
-                    .map(|f| bo_odf::to_openformula(&f.text)),
+                formula: formula.as_ref().map(|f| bo_odf::to_openformula(&f.text)),
+                matrix: formula.as_ref().and_then(|f| {
+                    let FormulaKind::Array { range } = &f.kind else {
+                        return None;
+                    };
+                    let r = CellRange::parse(range)?;
+                    Some(bo_odf::Matrix {
+                        rows: r.last.row - r.first.row + 1,
+                        cols: r.last.col - r.first.col + 1,
+                        spills: f.dynamic,
+                    })
+                }),
                 style,
                 link: links.get(&(row, col)).map(|l| l.0.clone()),
                 link_title: links.get(&(row, col)).and_then(|l| l.1.clone()),
@@ -7261,6 +7289,7 @@ mod tests {
             col: 0,
             value: bo_odf::CellValue::String("Tên".into()),
             formula: None,
+            matrix: None,
             style: None,
             link: None,
             spans: Vec::new(),
@@ -7667,6 +7696,7 @@ mod tests {
                         col: 0,
                         value: bo_odf::CellValue::String("Hà Nội".into()),
                         formula: None,
+                        matrix: None,
                         style: None,
                         link: None,
                         spans: Vec::new(),
@@ -7677,6 +7707,7 @@ mod tests {
                         col: 1,
                         value: bo_odf::CellValue::Float(2.5),
                         formula: None,
+                        matrix: None,
                         style: None,
                         link: None,
                         spans: Vec::new(),

@@ -971,6 +971,7 @@ pub fn read_xml_spreadsheet(bytes: &[u8]) -> Result<Workbook> {
         ws.sheet_id = 1;
         reader.wb.sheets.push(ws);
     }
+    crate::implicit::mark(&mut reader.wb);
     Ok(reader.wb)
 }
 

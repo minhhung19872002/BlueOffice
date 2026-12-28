@@ -3,9 +3,9 @@
  * shows the choice on the selected cells while the pointer or the arrow keys rest on it.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { SheetCommand, SheetHost } from '@blueoffice/platform';
+import type { SheetCommand, SheetHost, StylePatch, WorkbookThemes } from '@blueoffice/platform';
 import { Icon } from '@blueoffice/ui';
-import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CellPreviewContext } from './cellPreview';
 import css from './fontBoxes.module.css';
@@ -13,6 +13,57 @@ import { SHEET_FONT_SIZES, SHEET_FONTS } from './homeFormat';
 
 /** The fonts the lists offer: those the engine has, then common names. */
 export const SheetFontsContext = createContext<readonly string[]>(SHEET_FONTS);
+
+/** The fonts of the theme: they head the lists, and what is set in one follows the theme. */
+export interface ThemeFonts {
+  major: string;
+  minor: string;
+}
+export const ThemeFontsContext = createContext<ThemeFonts | null>(null);
+
+/** The theme fonts of the open workbook; `seq` changes when another theme may be in use. */
+export function useThemeFonts(host: SheetHost | undefined, seq: number): ThemeFonts | null {
+  const [fonts, setFonts] = useState<ThemeFonts | null>(null);
+  useEffect(() => {
+    let live = true;
+    host
+      ?.exec<WorkbookThemes>({ cmd: 'workbookThemes' })
+      .then((r) => {
+        const { major, minor } = r?.current ?? {};
+        if (!live || !major || !minor) return;
+        setFonts((old) => (old?.major === major && old.minor === minor ? old : { major, minor }));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [host, seq]);
+  return fonts;
+}
+
+/** The entries of the theme fonts, `Name (Body)`, and what an entry or a typed name sets. */
+export function useThemeFontNames(): {
+  names: readonly string[];
+  patch: (typed: string) => Pick<StylePatch, 'fontName' | 'fontScheme'>;
+} {
+  const { t } = useTranslation();
+  const theme = useContext(ThemeFontsContext);
+  if (!theme) return { names: [], patch: (fontName) => ({ fontName }) };
+  const names = [
+    t('sheetEditor.themeFont.major', { font: theme.major }),
+    t('sheetEditor.themeFont.minor', { font: theme.minor }),
+  ];
+  return {
+    names,
+    patch: (typed) => {
+      const at = names.findIndex((n) => n.toLowerCase() === typed.trim().toLowerCase());
+      if (at < 0) return { fontName: typed };
+      return at === 0
+        ? { fontName: theme.major, fontScheme: 'major' }
+        : { fontName: theme.minor, fontScheme: 'minor' };
+    },
+  };
+}
 
 export function useSheetFonts(host: SheetHost | undefined): readonly string[] {
   const [fonts, setFonts] = useState<readonly string[]>(SHEET_FONTS);
@@ -55,19 +106,22 @@ function ComboBox({
   disabled,
   valid,
   ownFont,
+  headings,
   preview,
   onApply,
   onDone,
 }: {
   value: string;
   list: readonly string[];
+  /** Titles in the list, by the place of the choice under them. */
+  headings?: Readonly<Record<number, string>>;
   label: string;
   testId: string;
   width: number;
   disabled?: boolean;
   valid: (v: string) => boolean;
   /** Each choice is written in the font it names. */
-  ownFont?: boolean;
+  ownFont?: (v: string) => string;
   preview?: (v: string) => SheetCommand | null;
   onApply: (v: string) => void;
   onDone: () => void;
@@ -126,7 +180,7 @@ function ComboBox({
   const at = open?.at;
   useEffect(() => {
     if (at === undefined || at < 0) return;
-    items.current?.children[at]?.scrollIntoView({ block: 'nearest' });
+    items.current?.querySelectorAll('[role=option]')[at]?.scrollIntoView({ block: 'nearest' });
   }, [at]);
 
   const steps: Record<string, number> = {
@@ -218,18 +272,24 @@ function ComboBox({
             onMouseLeave={() => look(null)}
           >
             {list.map((v, i) => (
-              <div
-                key={v}
-                id={`${id}-${String(i)}`}
-                role="option"
-                aria-selected={i === open.at}
-                data-value={v}
-                style={ownFont ? { fontFamily: `"${v}", inherit` } : undefined}
-                onMouseEnter={() => look(v)}
-                onClick={() => apply(v)}
-              >
-                {v}
-              </div>
+              <Fragment key={v}>
+                {headings?.[i] && (
+                  <div role="presentation" className={css.heading}>
+                    {headings[i]}
+                  </div>
+                )}
+                <div
+                  id={`${id}-${String(i)}`}
+                  role="option"
+                  aria-selected={i === open.at}
+                  data-value={v}
+                  style={ownFont ? { fontFamily: `"${ownFont(v)}", inherit` } : undefined}
+                  onMouseEnter={() => look(v)}
+                  onClick={() => apply(v)}
+                >
+                  {v}
+                </div>
+              </Fragment>
             ))}
           </div>,
           open.root,
@@ -239,13 +299,29 @@ function ComboBox({
 }
 
 /** Font name of the active cell; any name can be typed (§18.8.22 font name). */
-export function FontNameBox(props: BoxProps<string>) {
+export function FontNameBox({
+  preview,
+  onApply,
+  ...props
+}: Omit<BoxProps<string>, 'preview' | 'onApply'> & {
+  preview?: (patch: StylePatch) => SheetCommand | null;
+  onApply: (patch: StylePatch) => void;
+}) {
   const { t } = useTranslation();
+  const fonts = useContext(SheetFontsContext);
+  const { names, patch } = useThemeFontNames();
   return (
     <ComboBox
       {...props}
-      ownFont
-      list={useContext(SheetFontsContext)}
+      ownFont={(v) => patch(v).fontName ?? v}
+      list={[...names, ...fonts]}
+      headings={
+        names.length
+          ? { 0: t('sheetEditor.themeFont.theme'), [names.length]: t('sheetEditor.themeFont.all') }
+          : undefined
+      }
+      preview={preview && ((v) => preview(patch(v)))}
+      onApply={(v) => onApply(patch(v))}
       label={t('sheetEditor.fontName')}
       testId="sheet-font-name"
       width={125}

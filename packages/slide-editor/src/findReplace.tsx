@@ -228,6 +228,8 @@ export interface FindReplaceProps {
   mode: 'find' | 'replace' | null;
   onClose: () => void;
   run: Run;
+  /** Many commands that the editor shows as one. */
+  together: <T>(work: (run: Run) => Promise<T>) => Promise<T | null>;
   count: number;
   current: number;
   onError: (e: unknown) => void;
@@ -241,6 +243,7 @@ function FindForm({
   mode,
   onClose,
   run,
+  together,
   count,
   current,
   onError,
@@ -285,7 +288,9 @@ function FindForm({
     await next();
   };
   const all = async () => {
-    const n = await replaceAll(run, count, current, query, replacement, opts);
+    const n = await together((r) => replaceAll(r, count, current, query, replacement, opts));
+    // It failed, and the reason is shown.
+    if (n === null) return;
     hit.current = null;
     setMessage(n ? t('slideEditor.find.replaced', { count: n }) : t('slideEditor.find.notFound'));
   };

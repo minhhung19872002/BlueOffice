@@ -6869,6 +6869,7 @@ function SlideEditorInner({
         mode={findMode}
         onClose={() => setFindMode(null)}
         run={(c) => ctrl[c.cmd === 'slideOutline' ? 'query' : 'run'](c)}
+        together={(work) => ctrl.together(work)}
         count={count}
         current={current}
         onError={fail}

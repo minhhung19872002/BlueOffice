@@ -95,6 +95,47 @@ export class SlideController {
   }
 
   /**
+   * Many commands with one report for all of them: the editor draws once, at the end, what any of
+   * them changed. `work` gets how to run one; when one fails the ones before it are reported.
+   */
+  together<T>(
+    work: (run: (cmd: SlideCommand) => Promise<SlideEditResult | null>) => Promise<T>,
+  ): Promise<T | null> {
+    this.sendTyped();
+    const p = this.queue.then(async () => {
+      const dirty = new Set<number>();
+      let slidesChanged = false;
+      let latest: SlideEditResult | null = null;
+      try {
+        return await work(async (cmd) => {
+          const r = await this.engine.slideCommand(cmd);
+          // The answer of a query says nothing about the deck.
+          if (!r.info) return r;
+          r.dirty.forEach((i) => dirty.add(i));
+          slidesChanged ||= r.slidesChanged;
+          latest = r;
+          return r;
+        });
+      } catch (e) {
+        this.onError(e);
+        return null;
+      } finally {
+        if (latest) {
+          const r: SlideEditResult = {
+            ...(latest as SlideEditResult),
+            dirty: [...dirty],
+            slidesChanged,
+          };
+          this.last = r;
+          this.onResult(r);
+        }
+      }
+    });
+    this.queue = p;
+    return p;
+  }
+
+  /**
    * A query after the queued commands whose answer is not reported as the editor's latest
    * result (it changes nothing; the shape boxes of a hit test in the editor, a dialog's state).
    */

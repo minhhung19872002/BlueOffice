@@ -221,6 +221,18 @@ describe('desktop clipboard', () => {
     });
   });
 
+  it('hands on the drawing other office programs share', async () => {
+    const calls: unknown[] = [];
+    const c = new DesktopClipboard((async (cmd: string, args?: unknown) => {
+      if (cmd === 'clipboard_write') calls.push(args);
+      return cmd === 'clipboard_read' ? { drawing: 'UEs=', own: [] } : null;
+    }) as never);
+    const drawing = new Uint8Array([80, 75]);
+    await c.writeItems({ text: '', drawing });
+    expect(calls).toMatchObject([{ content: { drawing: 'UEs=' } }]);
+    expect(await c.read()).toEqual({ drawing });
+  });
+
   it('reads text through the shell, not through the web view', async () => {
     const web = vi.fn(async () => 'from the web view');
     vi.stubGlobal('navigator', { clipboard: { readText: web } });

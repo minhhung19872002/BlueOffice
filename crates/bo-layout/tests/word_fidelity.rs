@@ -13,7 +13,7 @@ use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, ColumnDef, Columns,
     Document, Emu, HalfPoints, Image, Level, LineSpacing, Num, NumFormat, NumRef, Numbering,
     PageSetup, ParaProps, Paragraph, Run, RunContent, RunProps, Section, SectionBreak, Style,
-    StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Wrap,
+    StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Underline, Wrap,
 };
 use bo_text::FontManager;
 
@@ -656,6 +656,66 @@ fn a_list_label_raises_the_line_but_does_not_deepen_it() {
     assert!((above - 0.8325 * 20.0).abs() < 0.02, "{above}");
     let below = line.height - above;
     assert!(near(below, CALIBRI_LINE - CALIBRI_ASCENT), "{below}");
+}
+
+/// §17.3.1.29, §17.9.24: a number takes the look of the paragraph mark under that of its level,
+/// without the mark's underline; its letters are not kerned (measured, layout round 20).
+#[test]
+fn a_number_takes_the_look_of_the_paragraph_mark() {
+    let number = |mark: Option<RunProps>, level: RunProps| {
+        let mut item = calibri_para(&[("Calibri", "item")]);
+        if let Block::Paragraph(p) = &mut item {
+            p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
+            p.props.mark_run = mark.map(Box::new);
+        }
+        let mut d = doc(vec![item]);
+        d.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 0,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::None,
+                    text: "AV To".into(),
+                    align: Alignment::Left,
+                    ppr: ParaProps::default(),
+                    rpr: level,
+                    restart: None,
+                    suffix: "nothing".into(),
+                    pstyle: None,
+                    is_lgl: false,
+                    picture: None,
+                }],
+            }],
+            nums: vec![Num {
+                id: 1,
+                abstract_id: 0,
+                start_overrides: Vec::new(),
+            }],
+            ..Numbering::default()
+        };
+        let l = run(&d);
+        let f = lines(&l, 0)[0].fragments[0].clone();
+        (f.width, f.size, f.underline)
+    };
+    let look = |size: i32, kern: bool| RunProps {
+        size: Some(HalfPoints(size)),
+        kern: kern.then_some(HalfPoints(2)),
+        underline: Some(Underline::Single),
+        ..RunProps::default()
+    };
+    let plain = number(None, RunProps::default());
+    let marked = number(Some(look(40, false)), RunProps::default());
+    assert!(near(marked.1, 20.0), "{}", marked.1);
+    assert_eq!(marked.2, plain.2, "the mark's underline stays out");
+    // Kerning changes nothing, from the mark or from the level.
+    assert!(near(
+        number(Some(look(40, true)), RunProps::default()).0,
+        marked.0
+    ));
+    assert!(near(number(None, look(40, true)).0, marked.0));
+    // The level wins.
+    assert!(near(number(Some(look(40, false)), look(24, false)).1, 12.0));
 }
 
 /// Widow control in table cells (§17.3.1.44): a row split at the page end does not

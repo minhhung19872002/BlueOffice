@@ -76,6 +76,7 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
             None
         }
     };
+    let all: Vec<Vec<Item>> = pages.iter().map(|p| p.1.clone()).collect();
     let mut seen: HashMap<String, Vec<usize>> = HashMap::new();
     for (p, (h, items)) in pages.iter().enumerate() {
         for i in items.iter().filter(|i| edge(*h, i).is_some()) {
@@ -118,6 +119,13 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
             }
         }
         pages[p].1 = rest;
+    }
+    // Pages with nothing else on them: that is their text.
+    if pages.iter().all(|p| p.1.is_empty()) {
+        for (p, l) in pages.iter_mut().zip(all) {
+            p.1 = l;
+        }
+        return ((0..n).map(|_| Marks::default()).collect(), 1);
     }
     // Page numbers count up with the pages.
     let mut texts: HashMap<String, Vec<(usize, String)>> = HashMap::new();
@@ -183,6 +191,9 @@ pub(crate) fn take(pages: &mut [(f32, Vec<Item>)]) -> (Vec<Marks>, i32) {
                 number(s, &kind);
             }
         }
+    }
+    if std::env::var_os("DBG").is_some() {
+        eprintln!("FIRST {first:?} {texts:?}");
     }
     let first = first.unwrap_or(1).clamp(0, 100_000) as i32;
     (out, first)

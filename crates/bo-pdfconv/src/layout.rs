@@ -461,7 +461,9 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         } else {
             space < far
         };
-        if !fits {
+        // A line in the gap between two texts is not beside them.
+        let between = !many && !rule && !beside && within.len() > kept.len() && space > size;
+        if !fits || between {
             break;
         }
         gaps = g;
@@ -477,6 +479,31 @@ fn side_by_side(bands: &[Band], x0: f32, x1: f32) -> Option<(usize, Table)> {
         .iter()
         .filter(|b| b.items.len() == 1 && column(&kept, b.rect) > 0)
         .count();
+    if std::env::var_os("DBG").is_some() {
+        eprintln!(
+            "SBS n={n} multi={multi} kept={kept:?} first={:?} next={:?}",
+            first
+                .items
+                .iter()
+                .map(|i| if let Item::Text(s) = i {
+                    s.text()
+                } else {
+                    "-".into()
+                })
+                .collect::<Vec<_>>(),
+            bands.get(n).map(|b| (
+                b.rect,
+                b.items
+                    .iter()
+                    .map(|i| if let Item::Text(s) = i {
+                        s.text()
+                    } else {
+                        "-".into()
+                    })
+                    .collect::<Vec<_>>()
+            ))
+        );
+    }
     if kept.is_empty() || !(multi >= 2 || pic && n > 1 || multi == 1 && others > 0) {
         return None;
     }
@@ -527,6 +554,11 @@ fn build(run: &[Band], gaps: &Gaps, pic: bool, x0: f32, x1: f32) -> Table {
         plain: !by_rows,
         ..Table::default()
     };
+    // Below the text of the last row is as much room as in the others.
+    if let ([_, .., last], true) = (t.rows.as_mut_slice(), by_rows) {
+        let least = tops.windows(2).rev().skip(1).map(|w| w[1] - w[0]);
+        *last = last.max(least.fold(f32::MAX, f32::min).min(2.0 * *last));
+    }
     for (r, l) in rows.iter().enumerate() {
         for c in 0..cols {
             let items: Vec<Item> = l

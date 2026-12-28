@@ -116,8 +116,14 @@ impl Push {
 }
 
 /// Indices of the objects of `objs` that follow a paragraph with box `bbox` and font size
-/// `size` in `mode`.
-fn followers_of(objs: &[PageObject], bbox: [f32; 4], size: f32, mode: PushMode) -> Vec<usize> {
+/// `size` in `mode`; with `cells` only those in the same table cell.
+fn followers_of(
+    objs: &[PageObject],
+    bbox: [f32; 4],
+    size: f32,
+    mode: PushMode,
+    cells: bool,
+) -> Vec<usize> {
     let shown = |o: &PageObject| o.kind != ObjectKind::Text || !o.text.trim().is_empty();
     match mode {
         PushMode::Below => objs
@@ -141,6 +147,9 @@ fn followers_of(objs: &[PageObject], bbox: [f32; 4], size: f32, mode: PushMode) 
                 if b.bbox[1] - bottom > 2.0 * size.max(b.font_size) {
                     break;
                 }
+                if cells && cell_ends(objs, bbox, (bottom, b.bbox)) {
+                    break;
+                }
                 bottom = bottom.max(b.bbox[3]);
                 out.extend(b.ids.iter().copied().filter(|&i| shown(&objs[i])));
                 out.extend(marks_of(objs, b.bbox, b.font_size.max(1.0)));
@@ -148,6 +157,29 @@ fn followers_of(objs: &[PageObject], bbox: [f32; 4], size: f32, mode: PushMode) 
             out
         }
     }
+}
+
+/// Whether a line of a table lies between `above.0` (the bottom of what is above) and the
+/// paragraph with box `above.1`: a line across `bbox` with an upright one beside the text.
+fn cell_ends(objs: &[PageObject], bbox: [f32; 4], above: (f32, [f32; 4])) -> bool {
+    let (bottom, b) = above;
+    let paths = || objs.iter().filter(|o| o.kind == ObjectKind::Path);
+    let slack = 0.4 * (b[3] - b[1]);
+    let across = paths().any(|o| {
+        let r = o.bbox;
+        let y = f32::midpoint(r[1], r[3]);
+        r[3] - r[1] < 3.0
+            && r[0] <= bbox[0] + 1.0
+            && r[2] >= bbox[2] - 1.0
+            && y > bottom - slack
+            && y < b[1] + slack
+    });
+    let mid = f32::midpoint(b[1], b[3]);
+    across
+        && paths().any(|o| {
+            let r = o.bbox;
+            r[2] - r[0] < 3.0 && r[1] <= mid && r[3] >= mid && r[3] - r[1] > 5.0
+        })
 }
 
 /// What is drawn for a paragraph and has to stay with it (round 40; the reference editor leaves
@@ -188,7 +220,7 @@ fn leaders_box(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Option<[f32; 4
 /// The paragraphs around one with box `bbox`: those of its box before it and right after it.
 fn column_of(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
     let mut out = leaders(objs, bbox, size);
-    let ids = followers_of(objs, bbox, size, PushMode::Box);
+    let ids = followers_of(objs, bbox, size, PushMode::Box, false);
     out.extend(
         text_blocks(objs)
             .into_iter()
@@ -271,7 +303,7 @@ impl PdfDocument {
         let (base, inv_base) = self.bases(e.page)?;
         let objs = self.objects_in(e.page, Some(&e.prefix))?;
         let size = e.styles.first().map_or(10.0, |s| s.size).max(1.0);
-        let mut ids = followers_of(&objs, e.bbox, size, mode);
+        let mut ids = followers_of(&objs, e.bbox, size, mode, true);
         ids.sort_unstable();
         ids.dedup();
         let column = column_of(&objs, e.bbox, size);

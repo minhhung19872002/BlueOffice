@@ -186,14 +186,24 @@ impl Grid {
                 out.push((c0, r0, c1 - c0 + 1, r1 - r0 + 1));
                 continue;
             }
-            // Not a rectangle: whole stretches of each row.
+            // Not a rectangle: stretches of rows, as high as they stay the same.
+            let from = out.len();
             let mut k = 0;
             while k < set.len() {
                 let mut n = 1;
                 while k + n < set.len() && set[k + n] == set[k] + n && (set[k] + n) % w != 0 {
                     n += 1;
                 }
-                out.push((set[k] % w, set[k] / w, n, 1));
+                let (c, r) = (set[k] % w, set[k] / w);
+                // The same stretch in the row above belongs to it.
+                match out
+                    .iter_mut()
+                    .skip(from)
+                    .find(|s: &&mut Span| s.0 == c && s.2 == n && s.1 + s.3 == r)
+                {
+                    Some(s) => s.3 += 1,
+                    None => out.push((c, r, n, 1)),
+                }
                 k += n;
             }
         }

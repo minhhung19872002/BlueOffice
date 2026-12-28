@@ -177,7 +177,7 @@ impl EditorWindow {
                     bytes: blank_pdf(),
                 });
             }
-            "conv.word" | "conv.excel" | "conv.slides" => self.to_office40(cmd),
+            "conv.word" | "conv.excel" | "conv.slides" => self.office_out40(cmd),
             "conv.text" => {
                 let name = format!("{}.txt", self.doc_stem());
                 let r = self.with_doc(|d| Ok(document_text(d).into_bytes()));

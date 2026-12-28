@@ -199,6 +199,14 @@ fn continues(lines: &[VLine], n: &VLine) -> bool {
     (centres || rights) && !lefts
 }
 
+/// Whether three or more lines follow each other at one distance, give or take a tenth.
+fn even_steps(starts: &[(f32, f32)], across: &dyn Fn((f32, f32)) -> f32) -> bool {
+    let step = |w: &[(f32, f32)]| across(w[1]) - across(w[0]);
+    let mut all = starts.windows(2).map(step);
+    let first = all.next().unwrap_or(0.0);
+    starts.len() > 2 && all.all(|d| (d - first).abs() < 0.1 * first.abs())
+}
+
 fn alignment(lines: &[VLine]) -> Align {
     if lines.len() < 2 {
         return Align::Left;
@@ -814,6 +822,10 @@ impl PdfDocument {
         }
         let size = block.font_size.max(1.0);
         let pitch = match line_starts.as_slice() {
+            // Browsers put lines on whole pixels: the steps differ a little.
+            [a, _, .., z] if even_steps(&line_starts, &across) => {
+                (across(*z) - across(*a)) / (line_starts.len() - 1) as f32
+            }
             [a, b, ..] => across(*b) - across(*a),
             _ => {
                 let tl = rec0.text.as_ref().map_or(0.0, |t| t.tl);

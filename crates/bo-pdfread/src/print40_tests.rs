@@ -76,7 +76,7 @@ fn printed_pages_keep_their_text() {
     assert!(close(at, [80.0, 100.0]), "{at:?}");
     let i = n.page_info(0).expect("page");
     assert_eq!((i.width, i.height), (600.0, 800.0));
-    assert!(n.annotations().is_empty());
+    assert_eq!(n.annotations().len(), 0);
     // Without comments, and in grey.
     how.what = PrintWhat::Document;
     how.grey = true;

@@ -20,7 +20,7 @@ pub(crate) fn pdf_cells(d: &mut PdfDocument) -> Result<Vec<(u32, u32, String)>, 
 
 impl EditorWindow {
     /// To Word, To Excel, To PowerPoint.
-    pub(crate) fn to_office40(&mut self, cmd: &str) {
+    pub(crate) fn office_out40(&mut self, cmd: &str) {
         let ext = match cmd {
             "conv.excel" => "xlsx",
             "conv.slides" => "pptx",

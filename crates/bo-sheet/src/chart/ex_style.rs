@@ -384,6 +384,20 @@ impl ExStyle {
         grey_of(want)
     }
 
+    /// [`Self::inside`] on a part of a sunburst filled with `fill`, where also the colour of the style
+    /// part gives way ([`readable`]).
+    pub(crate) fn inside_ring(&self, own: Rgba, fill: Rgba) -> Rgba {
+        let ink = self.inside(own);
+        let shown = if Words::of(ink).is_some() {
+            self.inks[Words::Labels as usize].color
+        } else {
+            ink
+        };
+        Some(readable(shown, fill))
+            .filter(|c| *c != shown)
+            .unwrap_or(ink)
+    }
+
     /// The lines of a box whose fill `own` has no line around it.
     pub(crate) fn point_line(&self, own: Rgba) -> (Rgba, f64) {
         let of = |(f, w): &(ExFill, f64)| Some((f.along(own, 0.0)?, *w));

@@ -664,8 +664,7 @@ pub(crate) fn resolve_ink(d: &mut DataLabels, color: &dyn Fn(&ChartColor) -> Rgb
 }
 
 /// Text of a data label: series name, category, value and percentage joined by the separator
-/// (that of lists by default, measured: `", "`, or `"; "` where a comma begins the decimals),
-/// numbers in the label's number format.
+/// (`", "` by default, measured), numbers in the label's number format.
 pub(crate) fn label_text(
     d: &DataLabels,
     series: &str,
@@ -694,8 +693,7 @@ pub(crate) fn label_text(
             None => format!("{}%", (p * 100.0).round()),
         });
     }
-    let lists = if locale.decimal == ',' { "; " } else { ", " };
-    (!parts.is_empty()).then(|| parts.join(d.separator.as_deref().unwrap_or(lists)))
+    (!parts.is_empty()).then(|| parts.join(d.separator.as_deref().unwrap_or(", ")))
 }
 
 /// Least squares of `y − c0 = a₁x + … + a_k x^k` (a fit through the set intercept `c0`,

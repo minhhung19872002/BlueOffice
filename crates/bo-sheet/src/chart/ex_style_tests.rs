@@ -186,6 +186,11 @@ fn parts_of_a_sunburst_vary_the_palette() {
     let on = |v: [u8; 3]| ex_style::readable(WHITE, Rgba(v[0], v[1], v[2], 255)).0;
     assert_eq!(on([0x8B, 0xC1, 0x68]), 255);
     assert!(on([0xB7, 0xB7, 0xB7]) <= 8 && on([0xFF, 0xC0, 0]) < 0x40);
+    // So are the labels drawn, with a style part too.
+    for (fill, (_, ink)) in fills.iter().zip(texts.iter().map(|t| (&t.0, t.1))) {
+        assert_eq!(ink, ex_style::readable(WHITE, *fill), "{fill:?}");
+    }
+    assert_ne!(texts[3].1, WHITE);
 }
 
 // A negative value of a funnel has a name but neither bar nor label.

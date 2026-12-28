@@ -1147,7 +1147,9 @@ pub(super) fn draw(
                     };
                     let (y0, y1) = (vs(v0.clamp(vmin, vmax)), vs(v1.clamp(vmin, vmax)));
                     let high = if stacked { f64::midpoint(y0, y1) } else { y1 };
-                    marks.push((j, i, [cx, high, cz]));
+                    // On the front of the bar.
+                    let front = if z_near < z_far { cz - hz } else { cz + hz };
+                    marks.push((j, i, [cx, high, front]));
                     if (y1 - y0).abs() < 1e-9 {
                         continue;
                     }
@@ -1359,6 +1361,10 @@ pub(super) fn draw(
     // Rows part the solids first, then the categories, then what stands on each other.
     let order = if horizontal { [2, 1, 0] } else { [2, 0, 1] };
     draw_solids(&cam, objs, order, None, out);
+    // Labels stand in the middle of a part of a stack, over a column, and beside a bar that lies or a
+    // point of a line, 5.2 pt from it (measured at 12 pt).
+    let over = plot.kind == ChartKind::Bar && !stacked && !horizontal;
+    let beside = plot.kind == ChartKind::Line || (horizontal && !stacked);
     for (j, i, p) in marks {
         let s = &ss[j];
         let labels = elements::labels_at(look.labels.as_ref(), s, i).filter(|_| s.shown(i));
@@ -1368,7 +1374,12 @@ pub(super) fn draw(
         };
         let cat = s.cats.get(i).map_or("", String::as_str);
         if let Some(text) = elements::label_text(d, &s.name, cat, v, None, locale) {
-            let (x, y) = at(p);
+            let (mut x, mut y) = at(p);
+            if over {
+                y -= auto_layout::line(font) / 2.0 + 5.2;
+            } else if beside {
+                x += text_width(label, &text, font) / 2.0 + 5.2;
+            }
             super::look::put_label(&text, x, y, font, elements::ink(d), label, out);
         }
     }
@@ -1383,7 +1394,11 @@ pub(super) fn draw(
             } else {
                 let (x, y) = at([cx(i), 0.0, z_near]);
                 // Names seen in perspective stand a little lower.
-                let more = if view.r_ang_ax { 0.0 } else { 0.2 * font };
+                let more = if view.r_ang_ax || top_view {
+                    0.0
+                } else {
+                    0.2 * font
+                };
                 if let Some(names) = &names {
                     names.draw(i, (x, y + more), font, label, out);
                     continue;
@@ -1405,12 +1420,19 @@ pub(super) fn draw(
             at([x_open, 0.0, z])
         };
         // Names that stand close are left out. Measured on 40 surfaces of 8 to 12.5 pt letters: the
-        // reference app decides between 1.5 and 2 em, mostly as if at 1.75.
+        // reference app decides between 1.5 and 2 em, mostly as if at 1.75; columns, lines and areas
+        // 1.69 em apart still have all of them.
+        let close = if plot.kind == ChartKind::Surface {
+            1.75
+        } else {
+            1.65
+        };
         let pitch = (foot(1).1 - foot(0).1).abs().max(1e-6);
-        let every = (1.75 * font / pitch).ceil().clamp(1.0, 1e6) as usize;
+        let every = (close * font / pitch).ceil().clamp(1.0, 1e6) as usize;
         for (j, s) in ss.iter().enumerate().step_by(every) {
             let (x, y) = foot(j);
-            let gap = 0.9 * font;
+            // Seen from above they stand nearer.
+            let gap = if top_view { 0.45 * font } else { 0.9 * font };
             let (r, side) = if at_left {
                 ([x + gap, y - font, x + font * 14.0, y + font], Align::Left)
             } else {

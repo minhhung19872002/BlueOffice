@@ -1896,6 +1896,9 @@ pub struct Presentation {
     pub extra: Vec<Extra>,
     /// Every other package part (media, notes master, docProps, presProps, …), verbatim.
     pub parts: Vec<RawPart>,
+    /// What the file had unused when it was read.
+    #[serde(default)]
+    pub as_read: crate::as_read::AsRead,
 }
 
 impl Presentation {

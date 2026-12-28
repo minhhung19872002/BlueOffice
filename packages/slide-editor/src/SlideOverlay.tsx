@@ -1683,6 +1683,20 @@ export function TextEditor({
       onNextPlaceholder();
       return;
     }
+    if (e.altKey && e.shiftKey && !mod && e.key.startsWith('Arrow')) {
+      // Alt+Shift+arrows: the paragraphs up or down, a list level out or in.
+      e.preventDefault();
+      sendSelect();
+      const across = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      staleText.current = null;
+      sent.current = [];
+      void controller.run(
+        across
+          ? { cmd: 'formatText', format: { kind: 'level', delta: across } }
+          : { cmd: 'moveParagraphs', up: e.key === 'ArrowUp' },
+      );
+      return;
+    }
     if (e.key === 'Backspace' && !mod && !e.altKey && takesBullet(e.currentTarget)) {
       // The paragraph and its text stay (the next Backspace joins the paragraphs).
       e.preventDefault();
@@ -1736,7 +1750,8 @@ export function TextEditor({
       else void controller.run({ cmd: redo ? 'redo' : 'undo' });
       return;
     }
-    if ((mod || /^F\d+$/.test(e.key)) && onShortcut?.(e.nativeEvent)) e.preventDefault();
+    if ((mod || e.altKey || /^F\d+$/.test(e.key)) && onShortcut?.(e.nativeEvent))
+      e.preventDefault();
   };
 
   return (

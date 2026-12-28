@@ -273,12 +273,25 @@ pub(super) fn draw(
         let text_at = if any_line { line_text(entries) } else { at };
         let long = any_line.then(|| line_key(entries));
         let gap = if any_line { 6.5 + 0.36 * font } else { gap };
-        let total: f64 = entries
+        // Names of less than four letters stand closer (measured at 12 pt: 3.4 pt for one, 2.4 for
+        // two, none from four on).
+        let gaps: Vec<f64> = entries
             .iter()
-            .zip(&widths)
-            .map(|(_, wi)| text_at + wi + gap)
+            .map(|e| {
+                let short = 4_usize.saturating_sub(e.name.chars().count().max(1));
+                gap - if page {
+                    0.097 * font * short as f64
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let total: f64 = widths
+            .iter()
+            .zip(&gaps)
+            .map(|(wi, gap)| text_at + wi + gap)
             .sum::<f64>()
-            - gap;
+            - gaps.last().unwrap_or(&gap);
         if let Some(g) = grid(&widths, text_at, total, w) {
             let high = g.rows as f64 * row;
             // The last row stands a little nearer to the edge than a single one.
@@ -319,7 +332,7 @@ pub(super) fn draw(
             (true, false) => 0.14 * font + 0.55,
         };
         let mut x = ((w - total) / 2.0 + shift).max(4.0);
-        for (e, wi) in entries.iter().zip(&widths) {
+        for ((e, wi), gap) in entries.iter().zip(&widths).zip(&gaps) {
             key(e, (x, y + row / 2.0), (size, long), (look, font), out);
             let tx = x + text_at;
             label(

@@ -55,7 +55,8 @@ export function Field({
     setTyping(false);
     if (twips === null && !raw.trim()) return;
     const n = Number(raw.replace(',', '.'));
-    if (!Number.isFinite(n)) return setText(String(shown));
+    // The box shows two decimals: leaving it as it is changes nothing.
+    if (!Number.isFinite(n) || n === shown) return setText(String(shown));
     const tw = Math.round(Math.max(min, n) * per);
     if (twips === null || tw !== Math.round(twips)) onCommit(tw);
     else setText(String(shown));

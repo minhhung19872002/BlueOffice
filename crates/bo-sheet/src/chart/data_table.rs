@@ -1,5 +1,5 @@
 //! §21.2.2.54 dTable: a table of the values under the plot, measured in the reference spreadsheet on
-//! ten charts of 418 × 242 and 338 × 282 pt.
+//! ten charts of 418 × 242 and 338 × 282 pt, and at 12 pt with titles of the axes on slides.
 
 use super::{
     auto_layout, elements, fmt_num, hline, legend, text_width, vline, Align, LabelFn, Look, Ser,
@@ -11,10 +11,12 @@ use bo_render::{Command, Rgba};
 
 /// What a row is higher than its line of text.
 const ROW: f64 = 3.35;
-/// The same of the head, once however many lines it has.
-const HEAD: f64 = 2.87;
+/// The same of the head, once however many lines it has, in sizes of the font.
+const HEAD: f64 = 0.316;
 /// From the plot of bars that lie to the table, beside the room for the numbers under the plot.
 const UNDER_NUMBERS: f64 = 18.1;
+/// The same with a title under the table.
+const UNDER_NUMBERS_TITLED: f64 = 12.0;
 /// Lines and sides of columns without a look.
 const PLAIN_LINE: Rgba = Rgba(0x8A, 0x8A, 0x8A, 255);
 
@@ -28,6 +30,8 @@ pub(super) struct Table<'a> {
     names: f64,
     /// Where the names start in it.
     indent: f64,
+    /// How far it reaches beyond a plot of bars that lie.
+    over: f64,
     /// Top and bottom.
     span: (f64, f64),
     /// The lowest the plot (with the numbers of bars that lie) reaches.
@@ -37,10 +41,11 @@ pub(super) struct Table<'a> {
 }
 
 /// Lays the table out in a chart `h` points high whose plot may reach from `left` to `right` and down
-/// to `bottom`.
+/// to `bottom`, over the title of an axis if `titled`. The names may reach to `edge`, beside such
+/// titles.
 pub(super) fn set<'a>(
     plots: &'a [(&'a ChartPlot, Vec<Ser>)],
-    [left, right, bottom, h]: [f64; 4],
+    ([edge, left, right, bottom, h], titled): ([f64; 5], bool),
     chart: &Chart,
     font: f64,
     look: &Look,
@@ -71,18 +76,25 @@ pub(super) fn set<'a>(
     let lines = keys && entries.iter().any(|e| e.line.is_some());
     let indent = match (keys, lines) {
         (false, _) => 1.9,
-        (true, false) => 10.3,
+        (true, false) => 0.7 + 1.067 * font,
         (true, true) => 24.4,
     };
     let widest = series
         .iter()
         .fold(0.0_f64, |w, s| w.max(text_width(label, &s.name, font)));
-    let names = (indent + widest + 2.2).min((right - left) / 2.0);
+    let names = (indent + widest + 1.3 + 0.1 * font).min((right - left) / 2.0);
     // 5 pt from the edge of the chart, 11 with the numbers of bars that lie over it.
     let free = (h - bottom - auto_layout::MARGIN).abs() < 0.1;
     let out = auto_layout::MARGIN - 5.0;
-    let foot = if free && !lies { bottom + out } else { bottom };
-    let plot_left = left + names + if lies { 0.0 } else { out };
+    let foot = match (lies, titled) {
+        (true, true) => bottom - 1.8,
+        (false, true) => bottom + 4.2,
+        (false, false) if free => bottom + out,
+        _ => bottom,
+    };
+    let over = if lies && titled { 0.73 * font } else { 0.0 };
+    // The numbers and the title of the axis stand between, and the names may cover the title.
+    let plot_left = edge + names + if lies { over } else { out };
     let n = series.iter().map(|s| s.vals.len()).max().unwrap_or(0);
     let slot = (right - plot_left).max(1.0) / n.max(1) as f64;
     let own = chart.axes.cat.num_fmt.as_deref().filter(|f| !f.is_empty());
@@ -103,7 +115,7 @@ pub(super) fn set<'a>(
         .collect();
     let line = auto_layout::line(font);
     let deep = head.iter().map(Vec::len).max().unwrap_or(1).max(1) as f64;
-    let head_h = deep * line + if lies { 0.0 } else { HEAD };
+    let head_h = deep * line + if lies { 0.0 } else { HEAD * font };
     let top = foot - series.len() as f64 * (line + ROW) - head_h;
     let mut entries = if keys && entries.len() == series.len() {
         entries
@@ -116,8 +128,13 @@ pub(super) fn set<'a>(
         rows: series.into_iter().map(|s| (s, entries.next())).collect(),
         names,
         indent,
+        over,
         span: (top, foot),
-        plot_bottom: if lies { top - UNDER_NUMBERS } else { top },
+        plot_bottom: match (lies, titled) {
+            (true, true) => top - UNDER_NUMBERS_TITLED,
+            (true, false) => top - UNDER_NUMBERS,
+            _ => top,
+        },
         plot_left,
     }
 }
@@ -187,6 +204,7 @@ impl Table<'_> {
             (GRID, 0.75)
         };
         let (top, foot) = self.span;
+        let (pl, pr) = (pl - self.over, pr + self.over);
         let line = auto_layout::line(font);
         let row = line + ROW;
         let slot = (pr - pl) / n.max(1) as f64;
@@ -212,7 +230,12 @@ impl Table<'_> {
             let mid = y + row / 2.0;
             out.push(hline(left, pr, y, color, width));
             if let Some(e) = key {
-                let at = (left + 3.2, mid);
+                let square = if e.line.is_some() {
+                    3.2
+                } else {
+                    0.8 + 0.267 * font
+                };
+                let at = (left + square, mid);
                 legend::key(e, at, (0.549 * font, None), (look, font), out);
             }
             let room = self.names - self.indent + font;

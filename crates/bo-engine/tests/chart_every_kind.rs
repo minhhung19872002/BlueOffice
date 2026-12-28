@@ -341,7 +341,8 @@ fn a_choice_as_excel_saves_it() {
 /// Where the texts of a page start on their base line.
 fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
     let mut at = vec![[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]];
-    let mut out = Vec::new();
+    let mut out: Vec<(String, f64, f64)> = Vec::new();
+    let mut open = false;
     for c in &e.page(page).unwrap().commands {
         let m = *at.last().unwrap();
         match c {
@@ -362,7 +363,12 @@ fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
             Command::Glyphs { x, y, text, .. } => {
                 let (x, y) = (f64::from(*x), f64::from(*y));
                 let place = (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
-                out.push((text.trim().to_owned(), place.0, place.1));
+                // A text is drawn word by word.
+                match out.last_mut() {
+                    Some((t, _, _)) if open => t.push_str(text),
+                    _ => out.push((text.clone(), place.0, place.1)),
+                }
+                open = text.ends_with(' ');
             }
             _ => {}
         }
@@ -374,7 +380,7 @@ fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
 type Place = (&'static str, f64, f64);
 
 /// Read off a PDF export of PowerPoint of the charts of [`on_slides`]: where some of their texts
-/// start. Labels of shares, of flat bars over a second axis, of rings, along the spokes of a radar
+/// start. Names in data tables and legends, labels of shares, of flat bars over a second axis, of rings, along the spokes of a radar
 /// chart, of prices and of solids.
 #[test]
 fn texts_stand_where_powerpoint_puts_them() {
@@ -393,6 +399,16 @@ fn texts_stand_where_powerpoint_puts_them() {
         ("column3D", &[("S2; 1; 44", 274.6, 331.6), ("S5; 5; 59", 669.3, 249.8)]),
         ("line3D", &[("S2; 1; 44", 306.7, 339.3), ("S5; 5; 59", 701.5, 257.5)]),
         ("stackedArea3D", &[("S2; 1; 44", 257.2, 297.0), ("S5; 3; 42", 470.9, 147.8)]),
+        ("column", &[("S3", 205.2, 347.1), ("150", 474.0, 311.4), ("X", 479.9, 401.8), ("S5; 1; 48", 251.4, 149.5)]),
+        ("bar", &[("S3", 184.6, 323.1), ("150", 484.8, 359.4)]),
+        ("clusteredColumn3D", &[("S2; 1; 44", 225.1, 329.6), ("S5; 5; 59", 728.0, 300.5)]),
+        ("stackedColumn3D", &[("S3; 3; 57", 463.6, 227.9)]),
+        ("bar3D", &[("S2; 1; 44", 355.9, 406.5), ("90,0", 521.2, 352.8)]),
+        ("stackedBar3D", &[("S3; 2; 58", 443.3, 333.3)]),
+        ("column3D", &[("S4", 722.0, 359.8), ("S4", 510.1, 470.6)]),
+        ("surface", &[("3", 471.4, 442.7), ("S3", 641.5, 268.0)]),
+        ("pie", &[("2", 461.6, 470.6)]),
+        ("pareto", &[("S2", 451.7, 469.2), ("20", 178.1, 390.4)]),
     ];
     let mut wrong = String::new();
     for (kind, texts) in places {

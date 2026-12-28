@@ -170,6 +170,13 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
             let ext = anchor.child("ext").and_then(|e| emu(e, "cx", "cy"));
             let mut refs = Vec::new();
             anchor.descendants("chart", &mut refs);
+            let mut props = Vec::new();
+            if refs.len() == 1 {
+                anchor.descendants("cNvPr", &mut props);
+            }
+            let descr = (props.first().and_then(|p| p.attr("descr")))
+                .filter(|d| !d.is_empty())
+                .map(str::to_owned);
             for c in refs {
                 let Some(id) = c.attr("id") else { continue };
                 let Some(crel) = drels.iter().find(|r| r.id == id) else {
@@ -185,6 +192,7 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
                         chart.to = to;
                         (chart.from_off, chart.to_off) = (from_off, to_off);
                         chart.anchor = kind;
+                        chart.descr.clone_from(&descr);
                         if kind != ChartAnchor::TwoCell {
                             chart.pos = pos;
                             chart.ext = ext;

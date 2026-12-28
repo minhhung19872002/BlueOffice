@@ -10818,6 +10818,8 @@
     }
   },
   "contextMenu": {
+    "search": "Search the menus",
+    "pasteHeading": "Paste Options:",
     "menu_chartData": "Edit Data",
     "menu_changePicture": "Change Picture",
     "picture_fromFile": "From a File…",

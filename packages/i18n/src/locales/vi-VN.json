@@ -10818,6 +10818,8 @@
     }
   },
   "contextMenu": {
+    "search": "Tìm trong các menu",
+    "pasteHeading": "Tuỳ chọn dán:",
     "menu_chartData": "Sửa dữ liệu",
     "menu_changePicture": "Đổi ảnh",
     "picture_fromFile": "Từ tệp…",

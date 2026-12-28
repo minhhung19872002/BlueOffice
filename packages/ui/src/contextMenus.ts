@@ -371,10 +371,9 @@ export const SLIDE_MENU_OPTIONAL: ReadonlySet<string> = new Set([
   'shape.editText',
   'shape.editPoints',
   'shape.setDefault',
-  'slide.pasteKeep',
 ]);
 
-const SLIDE_PASTE = [...CLIPBOARD, 'edit.pasteOptions'] as const;
+const SLIDE_PASTE = CLIPBOARD;
 const SLIDE_ORDER = ['menu.group', 'menu.front', 'menu.back'] as const;
 
 export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
@@ -482,7 +481,6 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'slide.cut',
     'slide.copy',
     'slide.paste',
-    'slide.pasteKeep',
     '-',
     'slide.selectAll',
     '-',
@@ -516,7 +514,6 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
   ],
   canvas: [
     'edit.paste',
-    'edit.pasteOptions',
     '-',
     'slide.new',
     'slide.duplicate',

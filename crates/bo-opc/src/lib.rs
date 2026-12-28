@@ -15,6 +15,7 @@ mod content_types;
 pub mod custom;
 mod embedded_book;
 pub mod flat;
+pub mod links;
 pub mod namespaces;
 mod package;
 mod rels;

@@ -7,6 +7,10 @@ import type { SlideInkStroke } from '@blueoffice/platform';
 
 export type PresenterTool = 'pointer' | 'pen' | 'highlighter' | 'laser' | 'eraser' | 'zoom';
 
+/** Tools that draw or take away ink: it shows while they are in use. */
+export const isInkTool = (t: PresenterTool): boolean =>
+  t === 'pen' || t === 'highlighter' || t === 'eraser';
+
 /** Line widths in points (BlueSlide's own choice). */
 export const PEN_WIDTH = 2;
 export const HIGHLIGHTER_WIDTH = 14;

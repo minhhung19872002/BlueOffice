@@ -5,13 +5,13 @@
 //! structural ones (layout, master, theme, notes) re-targeted. Every other part
 //! is copied byte-for-byte.
 
-use crate::pml::{write_clr_map_ovr, write_csld};
+use crate::pml::{write_clr_map_ovr, write_csld, write_node};
 use crate::read::{LAYOUT, MASTER, NOTES, PRES, SLD, TX_STYLES};
 use crate::{rel_is, Result, REL_NS};
 use bo_drawingml::dom::{self, El, Kids};
 use bo_drawingml::text::write_list_style;
 use bo_drawingml::theme::write_theme;
-use bo_model::slide::{Attrs, Extra, Presentation, Rel, SlideSize, XmlElement, XmlNode};
+use bo_model::slide::{Attrs, Extra, Presentation, Rel, ShapeNode, SlideSize, XmlElement, XmlNode};
 use bo_opc::{ContentTypes, Package, Relationship, TargetMode};
 use std::collections::HashSet;
 
@@ -262,6 +262,52 @@ fn size_el(name: &str, s: &SlideSize) -> bo_model::slide::XmlElement {
         .a("cy", s.cy)
         .opt("type", s.kind.as_ref())
         .done()
+}
+
+/// Fingerprint of what the preview of a deck shows: the first slide with what is behind it.
+pub(crate) fn first_slide(pres: &Presentation, pkg: &Package) -> u64 {
+    let Some(s) = pres.slides.first() else {
+        return 0;
+    };
+    let layout = pres.layouts.get(s.layout);
+    let master = layout.and_then(|l| pres.masters.get(l.master));
+    let mut all = vec![dom::to_part_xml(&write_csld(&s.data))];
+    all.extend(layout.map(|l| dom::to_part_xml(&write_csld(&l.data))));
+    all.extend(master.map(|m| dom::to_part_xml(&write_csld(&m.data))));
+    // Pictures, charts and diagrams of the slide.
+    for r in s.info.rels.iter().filter(|r| !r.external) {
+        let name = bo_opc::resolve_target(&s.info.part_name, &r.target);
+        let kept = pres.part_data(&name).map(<[u8]>::to_vec);
+        all.extend(kept.or_else(|| {
+            let modelled = ["slideLayout", "notesSlide", "slide"];
+            let shown = !modelled.iter().any(|k| rel_is(&r.rel_type, k));
+            Some(pkg.part(&name).filter(|_| shown)?.data.clone())
+        }));
+    }
+    bo_model::fingerprint(&all)
+}
+
+/// Fingerprint of the slides and their titles.
+pub(crate) fn titles(pres: &Presentation) -> u64 {
+    fn text(el: &XmlElement, out: &mut String) {
+        if el.local() == "t" {
+            out.push_str(&el.text());
+        }
+        el.elements().for_each(|c| text(c, out));
+    }
+    let title = |n: &ShapeNode| match n {
+        ShapeNode::Shape(s) => (s.nv.placeholder.as_ref())
+            .is_some_and(|p| matches!(p.kind.as_deref(), Some("title" | "ctrTitle"))),
+        _ => false,
+    };
+    let mut out = String::new();
+    for s in &pres.slides {
+        for n in s.data.shapes.iter().filter(|n| title(n)) {
+            text(&write_node(n), &mut out);
+        }
+        out.push_str(&format!("\n{}\n", s.slide_id));
+    }
+    bo_model::fingerprint(&out)
 }
 
 /// Write a presentation as `.pptx` bytes.
@@ -629,6 +675,15 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
     ct.overrides
         .retain(|(n, _)| present.contains(&n.to_ascii_lowercase()));
     pkg.set_content_types(&ct);
+    // What was deleted does not go along unseen, nor a picture or list of what was there.
+    let was = &pres.as_read;
+    if was.preview.is_some_and(|p| p != first_slide(pres, &pkg)) {
+        bo_opc::links::drop_preview(&mut pkg)?;
+    }
+    if was.titles.is_some_and(|t| t != titles(pres)) {
+        bo_opc::links::drop_titles(&mut pkg);
+    }
+    bo_opc::links::drop_unused(was, &mut pkg)?;
     bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
 }

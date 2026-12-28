@@ -1375,7 +1375,7 @@ export function designTab(c: RibbonContext): RibbonTab {
   const { drop } = kit(c);
   const design = edit?.design;
   const themes = (design?.themes ?? []).map((x) => {
-    const name = t(`slideEditor.design.theme.${x.id}`);
+    const name = t(`design.themes.${x.id}`);
     return {
       ...item(`design.theme.${x.id}`, name, <ThemeTile choice={x} name={name} />),
       iconName: '',
@@ -1384,7 +1384,7 @@ export function designTab(c: RibbonContext): RibbonTab {
   const colors = (design?.colorVariants ?? []).map((x) => ({
     ...item(
       `design.colors.${x.id}`,
-      t(`slideEditor.design.theme.${x.id}`),
+      t(`design.themes.${x.id}`),
       null,
       'large',
       [`blueoffice ${x.id}`, x.id].includes(design?.colors.toLowerCase() ?? ''),

@@ -11,7 +11,7 @@ import type {
   ClipboardContent,
   SelRect,
 } from '@blueoffice/platform';
-import { CLIP_MIME, ownForm } from '@blueoffice/platform';
+import { CLIP_MIME, inTextBox, ownForm } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
 import type { DocShapeTool } from './shapeFormat/catalog';
 import { keyOf } from './DocSelectionPane';
@@ -201,7 +201,7 @@ export class DocController {
     const sel = JSON.stringify(r.selection);
     if (r.drawing) this.drawing = { d: r.drawing, sel };
     else if (this.drawing && this.drawing.sel !== sel) this.drawing = null;
-    this.showHandles(r.story?.kind !== 'textBox');
+    this.showHandles(!inTextBox(r.story));
   }
 
   private showHandles(sizes = true): void {
@@ -611,7 +611,9 @@ export class DocController {
     const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     try {
       // The anchor goes to the paragraph under the press; the frame then moves to the point.
-      if (from)
+      // With a header or footer open it belongs there, wherever it is drawn.
+      const kind = this.last?.story?.kind;
+      if (from && kind !== 'header' && kind !== 'footer')
         await steps.run({
           cmd: 'click',
           page: from.page,
@@ -1203,7 +1205,7 @@ export class DocController {
       void this.atomic((steps) => this.drawObject(steps, cmd)).finally(onEnd);
       return true;
     }
-    if (!this.drawing?.d.anchored || this.last?.story?.kind === 'textBox') return false;
+    if (!this.drawing?.d.anchored || inTextBox(this.last?.story)) return false;
     const action = objectKey(e);
     if (!action) return false;
     if (action.do === 'move' && this.picked().length > 1) {

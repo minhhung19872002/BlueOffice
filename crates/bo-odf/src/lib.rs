@@ -35,6 +35,7 @@ mod odt_fields;
 mod odt_objects;
 mod odt_read;
 mod odt_revision;
+mod odt_toc;
 mod odt_write;
 mod outline;
 mod package;
@@ -55,8 +56,8 @@ pub use odp_shapes::{
 pub use odp_write::write_odp_deck;
 pub use ods::{
     read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, DatabaseRange,
-    FilterCondition, MergedRange, NamedExpression, NumberStyle, Protection, RowRange, Sheet,
-    SheetImage, SpreadsheetDoc, StyleMap, TextSpan, TextStyle,
+    FilterCondition, Matrix, MergedRange, NamedExpression, NumberStyle, Protection, RowRange,
+    Sheet, SheetImage, SpreadsheetDoc, StyleMap, TextSpan, TextStyle,
 };
 pub use ods_chart::{OdpChart, OdsChartSeries, SheetChart};
 pub use ods_cond::{CondBar, CondEntry, CondFormat, CondRule};

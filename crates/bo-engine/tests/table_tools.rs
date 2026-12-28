@@ -181,3 +181,41 @@ fn paragraphs_after_merged_cells_keep_their_caret() {
         assert_eq!(cmd(&mut e, &click)["selection"]["focus"]["p"], p);
     }
 }
+
+/// Insert Cells › Shift cells down and Delete Cells › Shift cells up: only the column of the
+/// selected cell moves; the table grows by a row and keeps it.
+#[test]
+fn cells_shift_down_and_up() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").unwrap();
+    cmd(&mut e, r#"{"cmd":"insertText","text":"a\tb\nc\td\ne\tf"}"#);
+    cmd(&mut e, r#"{"cmd":"selectAll"}"#);
+    cmd(
+        &mut e,
+        r#"{"cmd":"tableEdit","edit":{"kind":"fromText","separator":"\t"}}"#,
+    );
+    let text = |e: &Engine| -> Vec<String> {
+        let t = table(e.document().unwrap());
+        (0..t.rows.len())
+            .map(|r| format!("{}|{}", cell(t, r, 0), cell(t, r, 1)))
+            .collect()
+    };
+    // The caret in "d".
+    cmd(
+        &mut e,
+        r#"{"cmd":"setSelection","selection":{"anchor":{"p":3,"o":0},"focus":{"p":3,"o":0}}}"#,
+    );
+    cmd(
+        &mut e,
+        r#"{"cmd":"tableEdit","edit":{"kind":"insertCellDown"}}"#,
+    );
+    assert_eq!(text(&e), ["a|b", "c|", "e|d", "|f"]);
+    cmd(
+        &mut e,
+        r#"{"cmd":"tableEdit","edit":{"kind":"deleteCellUp"}}"#,
+    );
+    assert_eq!(text(&e), ["a|b", "c|d", "e|f", "|"]);
+    cmd(&mut e, r#"{"cmd":"undo"}"#);
+    cmd(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(text(&e), ["a|b", "c|d", "e|f"]);
+}

@@ -1,0 +1,55 @@
+.columns {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pages {
+  display: grid;
+  grid-template-columns: repeat(4, 24px);
+  gap: 3px;
+}
+
+/* A small sheet each. */
+.pages button {
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--bo-gray-9);
+  background: #fff;
+  cursor: pointer;
+}
+
+.pages button[data-on] {
+  border-color: var(--bo-app-accent);
+  background: var(--bo-app-accent);
+}
+
+.pages button:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: 1px;
+}
+
+/* Paper: its colours do not follow the theme of the window. */
+.paper {
+  height: 110px;
+  overflow: hidden;
+  padding: 8px;
+  border: 1px solid var(--bo-gray-9);
+  background: #fff;
+  color: #1b1b1b;
+  font-family: 'Times New Roman', Tinos, serif;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.paper span {
+  display: block;
+}

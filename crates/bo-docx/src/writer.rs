@@ -137,6 +137,8 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         ),
         None => (Package::new(), "/word/document.xml".to_owned()),
     };
+    let as_read = bo_opc::links::as_read(&pkg);
+    let body = pkg.part(&main).map(|p| p.data.clone());
     let existing = pkg.relationships(&main)?;
     let mut w = Writer {
         doc,
@@ -159,6 +161,9 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         as_read: false,
     };
     w.write_main(&main)?;
+    let trimmed = without_unshown(doc, &w.pkg, &main, body.as_deref())?;
+    let doc = trimmed.as_ref().unwrap_or(doc);
+    w.doc = doc;
     w.write_styles(&main)?;
     w.write_numbering(&main)?;
     w.write_comments(&main)?;
@@ -211,6 +216,16 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         let rels = w.rels.list.clone();
         w.pkg.set_relationships(&main, &rels);
     }
+    // What was cut or deleted does not go along unseen.
+    if body.is_some() && body.as_ref() != w.pkg.part(&main).map(|p| &p.data) {
+        if bo_opc::links::has_preview(&w.pkg) {
+            bo_opc::links::drop_preview(&mut w.pkg)?;
+        }
+        if titles_gone(&body.unwrap_or_default(), &w.pkg, &main) {
+            bo_opc::links::drop_titles(&mut w.pkg);
+        }
+    }
+    bo_opc::links::drop_unused(&as_read, &mut w.pkg)?;
     bo_opc::chart_style::complete(&mut w.pkg)?;
     let fixed: Vec<(String, String)> = (w.pkg.parts().iter())
         .filter(|p| p.name.starts_with("/word/") && p.name.ends_with(".xml"))
@@ -227,6 +242,99 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         }
     }
     Ok(w.pkg.write()?)
+}
+
+/// The ids (§17.11.14 footnoteReference `w:id` and alike) on the elements `name` of `xml`.
+fn ids_on(xml: &[u8], name: &str) -> std::collections::BTreeSet<i32> {
+    let xml = String::from_utf8_lossy(xml);
+    let open = format!("<w:{name} ");
+    (xml.split(open.as_str()).skip(1))
+        .filter_map(|t| {
+            let tag = t.split('>').next()?;
+            let at = tag.find("w:id=")? + "w:id=".len() + 1;
+            let value = tag.get(at..)?;
+            value.split(['"', '\'']).next()?.trim().parse().ok()
+        })
+        .collect()
+}
+
+/// `doc` without the notes and comments whose place in the text was deleted; `None` when there
+/// are none. `body` is the main part as it was read. Those without a place already then stay.
+fn without_unshown(
+    doc: &Document,
+    pkg: &Package,
+    main: &str,
+    body: Option<&[u8]>,
+) -> Result<Option<Document>> {
+    if doc.footnotes.is_empty() && doc.endnotes.is_empty() && doc.comments.is_empty() {
+        return Ok(None);
+    }
+    let now = pkg.part(main).map(|p| p.data.as_slice());
+    if body.is_some() && body == now {
+        return Ok(None);
+    }
+    let now = now.unwrap_or_default();
+    let gone = |mark: &str, rel: &str, item: &str| -> Result<_> {
+        let shown = ids_on(now, mark);
+        let before = ids_on(body.unwrap_or_default(), mark);
+        let part = pkg.related_part(main, rel)?.and_then(|n| pkg.part(&n));
+        let kept = part.map(|p| ids_on(&p.data, item)).unwrap_or_default();
+        Ok(move |id: i32| {
+            (
+                !shown.contains(&id) && before.contains(&id),
+                !shown.contains(&id) && !kept.contains(&id),
+            )
+        })
+    };
+    let foot = gone("footnoteReference", REL_FOOTNOTES, "footnote")?;
+    let end = gone("endnoteReference", REL_ENDNOTES, "endnote")?;
+    let comment = gone("commentReference", crate::reader::REL_COMMENTS, "comment")?;
+    let either = |(deleted, new): (bool, bool)| deleted || new;
+    // A reply goes with what it answers; one without a mark of its own is no error.
+    let mut lost: Vec<(i32, Option<&String>)> = Vec::new();
+    for c in &doc.comments {
+        let (deleted, new) = comment(c.id);
+        let parent = c.parent_para_id.as_ref();
+        let answered = parent.is_some() && lost.iter().any(|(_, p)| *p == parent);
+        if deleted || answered || (new && parent.is_none()) {
+            lost.push((c.id, c.para_id.as_ref()));
+        }
+    }
+    let lost: Vec<i32> = lost.into_iter().map(|(id, _)| id).collect();
+    let mut out = None;
+    if doc.footnotes.keys().any(|i| either(foot(*i)))
+        || doc.endnotes.keys().any(|i| either(end(*i)))
+        || !lost.is_empty()
+    {
+        let mut d = doc.clone();
+        d.footnotes.retain(|i, _| !either(foot(*i)));
+        d.endnotes.retain(|i, _| !either(end(*i)));
+        d.comments.retain(|c| !lost.contains(&c.id));
+        out = Some(d);
+    }
+    Ok(out)
+}
+
+/// Whether the extended properties list a title that stood in the text (`before`) and is gone.
+fn titles_gone(before: &[u8], pkg: &Package, main: &str) -> bool {
+    let words = |xml: &str| {
+        let mut out = String::new();
+        for piece in xml.split('<') {
+            out.push_str(piece.split_once('>').map_or("", |(_, t)| t));
+        }
+        out
+    };
+    let Some(titles) = bo_opc::links::titles(pkg) else {
+        return false;
+    };
+    let now = (pkg.part(main)).map(|p| words(&String::from_utf8_lossy(&p.data)));
+    let before = words(&String::from_utf8_lossy(before));
+    titles
+        .split('<')
+        .filter_map(|t| Some(t.split_once('>')?.1.trim()))
+        .any(|t| {
+            !t.is_empty() && before.contains(t) && !now.as_ref().is_some_and(|n| n.contains(t))
+        })
 }
 
 /// `fixed` (parts to write differently, by name) with the repeated ids of the parts that are
@@ -498,6 +606,29 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
         s.insert_str(at, el);
     }
     s
+}
+
+/// `xml` (a settings part) with `names` as the special notes in its §17.11.11 footnotePr /
+/// §17.11.4 endnotePr, after the properties of the numbers there.
+fn with_special_notes(xml: &str, item: &str, names: &str) -> String {
+    let tag = format!("{item}Pr");
+    let mut props = String::new();
+    let mut s = xml.to_owned();
+    if let Some(at) = find_element(xml, &format!("w:{tag}")) {
+        let close = format!("</w:{tag}>");
+        let inside = xml[at..].find('>').map(|gt| at + gt + 1);
+        if let Some(from) = inside.filter(|e| !xml[..*e].ends_with("/>")) {
+            if let Some(len) = xml[from..].find(&close) {
+                props = remove_empty_element(&xml[from..from + len], &format!("w:{item}"));
+            }
+        }
+        s = remove_empty_element(&s, &format!("w:{tag}"));
+    }
+    insert_setting(
+        &s,
+        &format!("<w:{tag}>{props}{names}</w:{tag}>"),
+        settings_after_even_odd(&tag),
+    )
 }
 
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
@@ -2641,7 +2772,9 @@ impl Writer<'_> {
     fn write_notes(&mut self, main: &str) -> Result<()> {
         let doc = self.doc;
         for (end, notes) in [(false, &doc.footnotes), (true, &doc.endnotes)] {
-            if notes.is_empty() {
+            // Without notes the part of the file keeps the separators the settings name.
+            let rel = if end { REL_ENDNOTES } else { REL_FOOTNOTES };
+            if notes.is_empty() && self.pkg.related_part(main, rel)?.is_none() {
                 continue;
             }
             let (root, item, ct, rel, default_part) = if end {
@@ -2685,10 +2818,12 @@ impl Writer<'_> {
                 s,
                 "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p>{tight}<w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p>{tight}<w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"
             );
+            let mut special = vec![-1, 0];
             // §17.18.33 continuationNotice (footnotes only in the model): the first
             // id ≥ 1 no note uses (Word files give it 1 and number notes from 2).
             if let (false, Some(blocks)) = (end, &doc.continuation_notice) {
                 let id = (1..i32::MAX).find(|i| !notes.contains_key(i)).unwrap_or(1);
+                special.push(id);
                 let body = self.blocks(blocks);
                 let _ = write!(
                     s,
@@ -2712,8 +2847,28 @@ impl Writer<'_> {
             let s = ignorable_ext(&s, &format!("w:{root}"), &s);
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
+            self.name_special_notes(main, item, &special)?;
         }
         self.in_endnote = false;
+        Ok(())
+    }
+
+    /// Names the separators and the notice of a notes part in the settings (§17.11.9 footnote,
+    /// §17.11.3 endnote: the special notes of the document). The word processor shows its own
+    /// separators and no notice when they are not named there.
+    fn name_special_notes(&mut self, main: &str, item: &str, ids: &[i32]) -> Result<()> {
+        let part = self.pkg.related_part(main, REL_SETTINGS)?;
+        let part = part.unwrap_or_else(|| "/word/settings.xml".to_owned());
+        let Some(p) = self.pkg.part(&part) else {
+            return Ok(());
+        };
+        let xml = String::from_utf8_lossy(&p.data);
+        let names: String = ids
+            .iter()
+            .map(|id| format!("<w:{item} w:id=\"{id}\"/>"))
+            .collect();
+        let s = with_special_notes(&xml, item, &names);
+        self.pkg.put_part(&part, s.into_bytes());
         Ok(())
     }
 
@@ -3330,7 +3485,7 @@ impl Writer<'_> {
     }
 
     fn write_media(&mut self) -> Result<()> {
-        self.drop_removed_media();
+        self.drop_removed_ink();
         let mut ct = self.pkg.content_types()?;
         // Chart parts BlueOffice wrote (§21.2.2.29 chartSpace, [MS-ODRAWXML] chartex) with their
         // content types and the relationship to the embedded workbook (§21.2.2.63 externalData,
@@ -3450,11 +3605,10 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Pictures of the source package that the document no longer holds (replaced by
-    /// "Compress pictures" / "Change picture", CORE-PIC-001) are left out together
-    /// with the main part's relationships to them, unless the written main part or
-    /// another part still refers to them.
-    fn drop_removed_media(&mut self) {
+    /// Ink of the source package that was erased or edited is left out together with the main
+    /// part's relationships to it, before what replaces it is written, unless the written main
+    /// part or another part still refers to it. Other content: [`bo_opc::links`].
+    fn drop_removed_ink(&mut self) {
         if self.doc.source.is_none() {
             return;
         }
@@ -3463,11 +3617,7 @@ impl Writer<'_> {
             .parts()
             .iter()
             .map(|p| p.name.clone())
-            // Ink that was erased or edited does not stay behind in the file.
-            .filter(|n| {
-                (n.starts_with("/word/media/") && !self.doc.media.contains_key(n))
-                    || (bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
-            })
+            .filter(|n| bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
             .collect();
         for name in gone {
             let other = self

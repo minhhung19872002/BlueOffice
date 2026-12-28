@@ -369,3 +369,52 @@ fn continuation_notice_survives_a_footnote_edit() {
     assert_eq!(back.continuation_notice.as_ref(), Some(&notice));
     assert_eq!(back.footnotes.len(), doc.footnotes.len());
 }
+
+/// §17.11.9 footnote / §17.11.3 endnote in the settings: the word processor shows the separators
+/// and the notice of the notes part only when they are named there.
+#[test]
+fn special_notes_are_named_in_the_settings() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/doc/notes-06-continuation-notice.docx");
+    let file = std::fs::read(path).unwrap();
+    let settings = |doc: &Document| {
+        let mut all = parts(&write_docx(doc).unwrap());
+        String::from_utf8(all.remove("/word/settings.xml").unwrap()).unwrap()
+    };
+    let named = r#"<w:footnotePr><w:numFmt w:val="lowerRoman"/><w:footnote w:id="-1"/><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>"#;
+    // A new document: notes from 2, as in the file, leave 1 to the notice.
+    let mut doc = read_docx(&file).unwrap();
+    doc.source = None;
+    doc.footnote_pr.fmt = Some(bo_model::NumFormat::parse("lowerRoman"));
+    let first = *doc.footnotes.keys().next().unwrap();
+    assert!(first > 1);
+    doc.endnotes.insert(1, doc.footnotes[&first].clone());
+    let xml = settings(&doc);
+    let ends = r#"<w:endnotePr><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr>"#;
+    assert!(xml.contains(&format!("{named}{ends}")), "{xml}");
+    // Notes changed in a file that names others: the names follow the part written anew.
+    let other = with_part(&file, "/word/settings.xml", |x| {
+        let from = x.find("<w:footnotePr>").unwrap();
+        let to = x.find("</w:footnotePr>").unwrap();
+        format!(
+            r#"{}<w:footnotePr><w:numFmt w:val="lowerRoman"/><w:footnote w:id="5"/><w:footnote w:id="6"/>{}"#,
+            &x[..from],
+            &x[to..]
+        )
+    });
+    let mut doc = read_docx(&other).unwrap();
+    let last = doc.footnotes[&first].clone();
+    let next = doc.footnotes.keys().max().unwrap() + 1;
+    doc.footnotes.insert(next, last);
+    let xml = settings(&doc);
+    assert_eq!(xml.matches("<w:footnotePr>").count(), 1);
+    assert!(xml.contains(named), "{xml}");
+}
+
+/// The package with the text of one part changed.
+fn with_part(file: &[u8], name: &str, change: impl Fn(&str) -> String) -> Vec<u8> {
+    let mut pkg = Package::read(file, &Limits::default()).unwrap();
+    let old = String::from_utf8(pkg.part(name).unwrap().data.clone()).unwrap();
+    pkg.put_part(name, change(&old).into_bytes());
+    pkg.write().unwrap()
+}

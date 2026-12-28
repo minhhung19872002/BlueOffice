@@ -162,6 +162,41 @@ fn a_cut_takes_the_comment_along() {
     assert_eq!(s.comments()[0].quote, "alpha beta");
 }
 
+/// Measured in Word with Delete, Backspace and typing over the text.
+#[test]
+fn deleted_text_takes_its_comment_and_bookmark_along() {
+    type Edit = fn(&mut Session) -> crate::Result<crate::Selection>;
+    let edits: [(&str, Edit); 3] = [
+        ("delete", |s| s.delete_forward()),
+        ("backspace", |s| s.delete_backward()),
+        ("type", |s| s.insert_text("n")),
+    ];
+    for (name, edit) in edits {
+        for comments in [true, false] {
+            let left = |s: &Session| s.doc().comments.len() + names(s).len();
+            let mut s = session(document(comments), "a");
+            let all = left(&s);
+            assert!(all > 0);
+            // The first half of it leaves the comment on the rest.
+            select(&mut s, 2, 7);
+            edit(&mut s).unwrap();
+            assert_eq!(left(&s), all, "{name}");
+            s.undo();
+            select(&mut s, 2, 12);
+            edit(&mut s).unwrap();
+            assert_eq!(left(&s), 0, "{name}");
+            // One step back brings the text and the comment.
+            s.undo();
+            assert_eq!(left(&s), all, "{name}");
+            // A tracked deletion can still be rejected.
+            s.set_track_changes(true);
+            select(&mut s, 2, 12);
+            edit(&mut s).unwrap();
+            assert_eq!(left(&s), all, "{name}");
+        }
+    }
+}
+
 #[test]
 fn a_bookmark_goes_where_its_name_is_free() {
     let was = ("Mark".to_owned(), 0, 2, 12);
@@ -220,4 +255,104 @@ fn marks_that_do_not_match_stay_behind() {
     let p = s.doc().sections[0].blocks[1].as_paragraph().unwrap();
     let all: Vec<&RunContent> = p.runs.iter().flat_map(|r| &r.content).collect();
     assert_eq!(all, [&text("tot")]);
+}
+
+/// An object the model does not know has no place in the text; what is around it takes it along.
+#[test]
+fn unseen_objects_go_with_the_text_around_them() {
+    let xml = "<mc:AlternateContent><mc:Choice Requires=\"x\"><w:t>secret</w:t></mc:Choice></mc:AlternateContent>";
+    let object = || RunContent::Opaque(Raw::new(xml, 0));
+    let doc = || {
+        let mut d = document(false);
+        d.sections[0].blocks = vec![
+            para(vec![object()]),
+            para(vec![text("ab"), object(), text("cd")]),
+            para(vec![object(), text("e")]),
+            para(vec![object()]),
+        ];
+        d
+    };
+    let left = |s: &Session| {
+        let all = serde_json::to_string(s.doc()).unwrap();
+        all.matches("secret").count()
+    };
+    let run = |a: Pos, b: Pos, typed: bool| {
+        let mut s = session(doc(), "a");
+        s.set_selection(Selection {
+            anchor: a,
+            focus: b,
+        });
+        if typed {
+            s.insert_text("x").unwrap();
+        } else {
+            s.delete_backward().unwrap();
+        }
+        let n = left(&s);
+        s.undo();
+        assert_eq!(left(&s), 4);
+        n
+    };
+    for typed in [false, true] {
+        // Everything.
+        assert_eq!(run(Pos::new(0, 0), Pos::new(3, 0), typed), 0);
+        // Around the one in the middle, up to it and after it.
+        assert_eq!(run(Pos::new(1, 1), Pos::new(1, 3), typed), 3);
+        assert_eq!(run(Pos::new(1, 0), Pos::new(1, 2), typed), 4);
+        assert_eq!(run(Pos::new(1, 2), Pos::new(1, 4), typed), 4);
+        // A whole paragraph with its mark: not what is at the start of the next one.
+        assert_eq!(run(Pos::new(1, 0), Pos::new(2, 0), typed), 3);
+    }
+    // Tracked: they stay until it is accepted, as one revision with the text.
+    for (a, b, gone) in [
+        (Pos::new(0, 0), Pos::new(3, 0), 4),
+        (Pos::new(1, 1), Pos::new(1, 3), 1),
+        (Pos::new(1, 0), Pos::new(2, 0), 1),
+        (Pos::new(1, 0), Pos::new(1, 2), 0),
+    ] {
+        for accept in [true, false] {
+            let mut s = session(doc(), "a");
+            let was = s.doc().clone();
+            s.set_track_changes(true);
+            s.set_selection(Selection {
+                anchor: a,
+                focus: b,
+            });
+            s.delete_backward().unwrap();
+            assert_eq!(left(&s), 4);
+            let deleted: Vec<i32> = (s.revisions().iter())
+                .filter(|r| r.kind == crate::revisions::RevKind::Delete)
+                .map(|r| r.id)
+                .collect();
+            assert_eq!(deleted.len(), 1, "{deleted:?}");
+            s.resolve_revisions(None, accept).unwrap();
+            assert_eq!(left(&s), if accept { 4 - gone } else { 4 });
+            if !accept {
+                assert_eq!(s.doc(), &was);
+            }
+            s.undo();
+            s.undo();
+            assert_eq!(s.doc(), &was);
+        }
+    }
+    // What is cut comes back when it is pasted.
+    for (a, b, stay) in [
+        (Pos::new(0, 0), Pos::new(3, 0), 0),
+        (Pos::new(1, 1), Pos::new(1, 3), 3),
+        (Pos::new(1, 0), Pos::new(2, 0), 3),
+    ] {
+        let mut s = session(doc(), "a");
+        s.set_selection(Selection {
+            anchor: a,
+            focus: b,
+        });
+        let clip = s.cut().unwrap();
+        assert_eq!(left(&s), stay);
+        paste(&mut s, &clip.internal);
+        assert_eq!(left(&s), 4, "{a:?} {b:?}");
+    }
+    // One character without a selection.
+    let mut s = session(doc(), "a");
+    s.set_selection(Selection::caret(Pos::new(2, 1)));
+    s.delete_backward().unwrap();
+    assert_eq!(left(&s), 4);
 }

@@ -250,6 +250,9 @@ pub struct Opaque {
     pub workbook_rels: Vec<OpaqueRel>,
     /// Content type of the workbook part (e.g. macro-enabled), when not the default.
     pub workbook_content_type: Option<String>,
+    /// What the file had unused when it was read.
+    #[serde(default)]
+    pub as_read: crate::as_read::AsRead,
 }
 
 /// An attribute kept verbatim (qualified name, unescaped value).

@@ -5,6 +5,7 @@
 //! their window.
 
 use crate::sheet_cmds::SheetState;
+use crate::waiting::Waiting;
 use bo_engine::sheet::SheetEngine;
 use bo_engine::{Engine, PendingSave, SystemFontIndex};
 use std::collections::HashMap;
@@ -48,7 +49,7 @@ pub(crate) struct Engines {
     docs: Mutex<HashMap<String, Cell<Engine>>>,
     sheets: Mutex<HashMap<String, Cell<SheetEngine>>>,
     /// Contents taken for a recovery copy and not written yet, by window label.
-    taken: Mutex<HashMap<String, Vec<(u32, PendingSave)>>>,
+    taken: Mutex<HashMap<String, Waiting<PendingSave>>>,
     /// Installed fonts, once scanned; engines created later start with them.
     fonts: Arc<Mutex<Option<SystemFontIndex>>>,
 }
@@ -110,24 +111,13 @@ impl Engines {
 
     /// Keeps what was taken of the file in `window`; the number is for [`Engines::claim`].
     pub(crate) fn keep_taken(&self, window: &str, copy: PendingSave) -> u32 {
-        /// One being asked for by a timer, one because the session ends.
-        const MOST: usize = 2;
         let mut all = lock(&self.taken);
-        let list = all.entry(window.to_owned()).or_default();
-        let id = list.last().map_or(1, |(id, _)| id.wrapping_add(1));
-        if list.len() == MOST {
-            list.remove(0);
-        }
-        list.push((id, copy));
-        id
+        all.entry(window.to_owned()).or_default().keep(copy)
     }
 
     /// What was taken as `id`, once.
     pub(crate) fn claim(&self, window: &str, id: u32) -> Option<PendingSave> {
-        let mut all = lock(&self.taken);
-        let list = all.get_mut(window)?;
-        let at = list.iter().position(|(i, _)| *i == id)?;
-        Some(list.remove(at).1)
+        lock(&self.taken).get_mut(window)?.claim(id)
     }
 }
 
@@ -203,15 +193,15 @@ mod tests {
                 bytes,
             )
         };
-        let (one, _) = take("one");
-        let (two, bytes) = take("two");
+        let (one, bytes) = take("one");
+        let (two, _) = take("two");
         let (three, _) = take("three");
-        assert!(engines.claim("doc-1", two).is_none());
-        // Only the last two are kept.
-        assert!(engines.claim(MAIN, one).is_none());
-        // Another document is open since: the copy is that of its moment.
-        assert_eq!(engines.claim(MAIN, two).unwrap().write().unwrap(), bytes);
+        assert!(engines.claim("doc-1", one).is_none());
+        // The next one and the newest are kept.
         assert!(engines.claim(MAIN, two).is_none());
+        // Another document is open since: the copy is that of its moment.
+        assert_eq!(engines.claim(MAIN, one).unwrap().write().unwrap(), bytes);
+        assert!(engines.claim(MAIN, one).is_none());
         engines.remove(MAIN);
         assert!(engines.claim(MAIN, three).is_none());
     }

@@ -3001,7 +3001,11 @@
     "saveTitle": "Save changes",
     "savePrompt": "Do you want to save the changes to “{{name}}” before “{{copy}}” is opened?",
     "save": "Save",
-    "dontSave": "Don't Save"
+    "dontSave": "Don't Save",
+    "full": "There is no room on the disk for a recovery copy of your changes. Free some space or save the file somewhere else.",
+    "failed": "No recovery copy of your changes could be stored. Save the file to be safe.",
+    "last": "The copy from {{time}} is still there.",
+    "noLast": "There is no copy of these changes yet."
   },
   "find": {
     "title": "Find",

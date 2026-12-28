@@ -239,6 +239,23 @@ impl ClipBlocks {
     }
 }
 
+/// Content the model does not know, with something of its own in it (ECMA-376 Part 1, §17.3.3.19
+/// object, §17.3.3.21 pict, §17.3.3.9 drawing, Part 3, §7.5 `AlternateContent`).
+pub(crate) fn unseen_object(c: &RunContent) -> bool {
+    let RunContent::Opaque(raw) = c else {
+        return false;
+    };
+    let name = raw.xml.trim_start().trim_start_matches('<');
+    let name = name
+        .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .next();
+    crate::para::atom_len(c) == 0
+        && matches!(
+            name,
+            Some("w:object" | "w:pict" | "w:drawing" | "mc:AlternateContent")
+        )
+}
+
 impl Session {
     /// The comments and bookmarks copied content `c` of this document takes along.
     pub(crate) fn copy_marks(&self, c: &mut ClipBlocks) {
@@ -321,6 +338,70 @@ impl Session {
             _ => true,
         });
         Some(all)
+    }
+
+    /// Comments and bookmarks whose whole range is selected go with the text that is deleted or
+    /// typed over, not when that is tracked. Returns whether there were any.
+    pub(crate) fn drop_deleted_marks(&mut self) -> Result<bool> {
+        if self.keep_marks || self.selection.is_collapsed() {
+            return Ok(false);
+        }
+        let depth = self.undo.len();
+        if self.track {
+            self.drop_unseen_objects()?;
+            return Ok(self.undo.len() > depth);
+        }
+        let mut c = ClipBlocks {
+            blocks: self.clip_content(self.selection),
+            ..ClipBlocks::default()
+        };
+        self.copy_marks(&mut c);
+        self.cut_marks(c)?;
+        self.drop_unseen_objects()?;
+        Ok(self.undo.len() > depth)
+    }
+
+    /// Objects that are kept as the file has them and take no place in the text go with the
+    /// selection around them; one that lies just at its edge only when the edge is that of the
+    /// paragraph too. In track-changes mode they are marked as deleted (§17.13.5.14 del).
+    fn drop_unseen_objects(&mut self) -> Result<()> {
+        let (a, b) = self.selection.ordered();
+        self.edit(|tx, sel| {
+            let last = tx.paths().len().saturating_sub(1);
+            let mark = tx.track.as_mut().map(crate::revisions::Tracker::mark);
+            for id in a.para..=b.para {
+                let (path, p, atoms) = tx.atoms(id)?;
+                let len = crate::para::len(&atoms);
+                let mut changed = false;
+                let mut at = 0;
+                let mut kept = Vec::with_capacity(atoms.len());
+                for mut atom in atoms {
+                    let after = id > a.para || a.offset == 0 || at > a.offset;
+                    let before = id < b.para
+                        || at < b.offset
+                        || (b.offset == len && (len > 0 || id == last));
+                    at += crate::para::atom_len(&atom.1);
+                    if after && before && unseen_object(&atom.1) {
+                        let own = tx.track.as_ref().is_some_and(|t| t.owns(&atom.0));
+                        if atom.0.del.is_some() && mark.is_some() {
+                            kept.push(atom);
+                            continue;
+                        }
+                        changed = true;
+                        if own || mark.is_none() {
+                            continue;
+                        }
+                        atom.0.del.clone_from(&mark);
+                    }
+                    kept.push(atom);
+                }
+                if changed {
+                    tx.replace_para(&path, crate::para::with_atoms(&p, kept))?;
+                }
+            }
+            Ok(sel)
+        })?;
+        Ok(())
     }
 
     /// The comments and bookmarks of `c`, which is cut from here, go with it.

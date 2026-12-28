@@ -1902,6 +1902,23 @@ fn own_box(spec: Option<&MasterSpec>, ph: Placeholder) -> Option<&ShapeSpec> {
     spec?.shapes.iter().find(|s| s.placeholder == Some(ph))
 }
 
+/// The levels of text that is neither title nor body (§19.3.1.35 otherStyle).
+fn other_text(spec: Option<&MasterSpec>) -> String {
+    let own = spec.map_or_else(String::new, |m| LevelSpec::all(&m.other, "mn"));
+    if !own.is_empty() {
+        return own;
+    }
+    (0..9)
+        .map(|i| {
+            format!(
+                r#"<a:lvl{n}pPr marL="{mar}" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl{n}pPr>"#,
+                n = i + 1,
+                mar = 457_200 * i,
+            )
+        })
+        .collect()
+}
+
 /// Master `m` (from 0) of the deck: `tree` are its own shapes, `bg` its background.
 fn master(w: i64, h: i64, m: usize, spec: Option<&MasterSpec>, tree: &str, bg: &str) -> String {
     let id = |k: usize| FIRST_MASTER + 4 * m + k;
@@ -1962,11 +1979,7 @@ fn master(w: i64, h: i64, m: usize, spec: Option<&MasterSpec>, tree: &str, bg: &
                 .map(|n| lvl(n, 228_600 + 457_200 * i64::from(n - 1), 1800))
                 .collect::<String>(),
     );
-    let others = style(
-        spec.map(|m| &m.other),
-        "mn",
-        r#"<a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr>"#.to_owned(),
-    );
+    let others = other_text(spec);
     let bg = if bg.is_empty() {
         r#"<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>"#
     } else {
@@ -2502,9 +2515,11 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     if !shows.is_empty() {
         shows = format!("<p:custShowLst>{shows}</p:custShowLst>");
     }
+    // §19.2.1.8: what text boxes, footers, dates and numbers take, see `inherit::TextStyleStack`.
+    let others = other_text(deck.masters.first());
     pkg.put_part(
         "/ppt/presentation.xml",
-        format!(r#"{DECL}<p:presentation {NS}><p:sldMasterIdLst>{master_ids}</p:sldMasterIdLst>{notes_lst}{sld_lst}<p:sldSz cx="{w}" cy="{h}"/><p:notesSz cx="6858000" cy="9144000"/>{shows}<p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr></p:defaultTextStyle></p:presentation>"#).into_bytes(),
+        format!(r#"{DECL}<p:presentation {NS}><p:sldMasterIdLst>{master_ids}</p:sldMasterIdLst>{notes_lst}{sld_lst}<p:sldSz cx="{w}" cy="{h}"/><p:notesSz cx="6858000" cy="9144000"/>{shows}<p:defaultTextStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr>{others}</p:defaultTextStyle></p:presentation>"#).into_bytes(),
     );
     pkg.put_part("/ppt/_rels/presentation.xml.rels", rels_xml(&prels));
     let mut media = Media::default();
@@ -2814,6 +2829,28 @@ mod tests {
         assert!(s1.contains(r#"<p:ph type="ctrTitle"/>"#));
         // Saved again by the regular writer.
         assert!(crate::write_pptx(&p).is_ok());
+    }
+
+    /// §19.2.1.8 defaultTextStyle says how text outside titles and bodies looks, §19.3.1.35
+    /// otherStyle does not (measured).
+    #[test]
+    fn text_boxes_take_the_style_of_the_presentation() {
+        let mut p = crate::read_pptx(&build_pptx(&deck()).unwrap()).unwrap();
+        let shape = bo_model::slide::Shape::default();
+        let para = bo_model::slide::Paragraph::default();
+        let font = |p: &bo_model::slide::Presentation| {
+            let at = crate::inherit::Level::Slide(0);
+            let stack = crate::inherit::TextStyleStack::new(p, at, &[&shape]);
+            let look = stack.paragraph(&para).def_rpr.unwrap();
+            look.latin.unwrap().typeface
+        };
+        assert_eq!(font(&p), "+mn-lt");
+        let levels = &p.default_text_style.as_ref().unwrap().levels;
+        assert_eq!(levels[8].as_ref().unwrap().mar_l, Some(8 * 457_200));
+        // A file without one: Arial, whatever its master says of other text.
+        p.default_text_style = None;
+        assert!(p.masters[0].text_styles.other.is_some());
+        assert_eq!(font(&p), "Arial");
     }
 
     /// A deck of several masters, with notes and without: every relationship of the presentation

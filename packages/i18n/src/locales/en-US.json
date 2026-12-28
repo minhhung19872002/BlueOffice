@@ -365,6 +365,10 @@
     "comingLater": "Coming in a later release"
   },
   "commands": {
+    "anim": {
+      "copy": "Copy Animation",
+      "paste": "Paste Animation"
+    },
     "hf": {
       "showText": "Show Document Text"
     },
@@ -723,6 +727,7 @@
       "exportPdfOptions": "Export PDF/A, tagged PDF…"
     },
     "edit": {
+      "findNext": "Find Next",
       "blockSelect": "Block selection",
       "paste": "Paste",
       "copy": "Copy",
@@ -3162,6 +3167,57 @@
       "fine": "Fine",
       "medium": "Medium",
       "bold": "Bold"
+    }
+  },
+  "showMenu": {
+    "label": "Slide show menu",
+    "next": "Next",
+    "previous": "Previous",
+    "lastViewed": "Last Viewed",
+    "allSlides": "See All Slides",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "customShow": "Custom Show",
+    "presenter": "Show Presenter View",
+    "screen": "Screen",
+    "black": "Black Screen",
+    "white": "White Screen",
+    "ink": "Show Ink",
+    "pointerOptions": "Pointer Options",
+    "clearInk": "Erase All Ink on Slide",
+    "keys": "Slide show keys",
+    "pause": "Pause",
+    "resume": "Resume",
+    "end": "End Show",
+    "key": {
+      "next": "Next effect or slide",
+      "previous": "Previous effect or slide",
+      "goTo": "Go to the slide with this number",
+      "firstLast": "First, last slide",
+      "nextHidden": "Next slide, if it is hidden",
+      "allSlides": "See all slides",
+      "black": "Black screen on or off",
+      "white": "White screen on or off",
+      "pause": "Stop or restart the automatic show",
+      "pen": "Pen",
+      "highlighter": "Highlighter",
+      "laser": "Laser dot",
+      "eraser": "Ink eraser",
+      "pointer": "Mouse pointer",
+      "clearInk": "Erase the ink on this slide",
+      "ink": "Show or hide the ink",
+      "pointerShown": "Show or hide the pointer",
+      "zoomIn": "Zoom in or out",
+      "captions": "Subtitles on or off",
+      "media": "Play or pause the clip",
+      "mediaStop": "Stop the clip",
+      "mediaMark": "Previous, next bookmark of the clip",
+      "mediaVolume": "Louder, quieter",
+      "mediaMute": "Sound of the clip on or off",
+      "mediaSkip": "3 seconds back, forward",
+      "mediaStep": "A quarter of a second back, forward, then pause",
+      "menu": "Open the menu",
+      "end": "End the show"
     }
   },
   "showTools": {
@@ -10227,6 +10283,12 @@
       "modifyNamed": "Modify {{name}}"
     },
     "selection": {
+      "showAll": "Show All",
+      "hideAll": "Hide All",
+      "show": "Show",
+      "hide": "Hide",
+      "rename": "Name of the object",
+      "isHidden": "{{name}} (hidden)",
       "title": "Selection",
       "empty": "This slide has no objects yet.",
       "hint": "The top object is listed first; Ctrl+click to add to the selection.",
@@ -10760,6 +10822,7 @@
     "spelling": "Spelling suggestions",
     "menu_tableInsert": "Insert",
     "menu_tableDelete": "Delete",
+    "menu_tableSelect": "Select",
     "menu_autoFit": "AutoFit",
     "menu_front": "Bring to Front",
     "menu_back": "Send to Back",
@@ -10783,6 +10846,14 @@
     "picture_altText": "Edit Alt Text…",
     "picture_sizeDialog": "Size and Position…",
     "picture_adjust": "Format Picture…",
+    "picture_change": "Change Picture…",
+    "slide_cut": "Cut",
+    "slide_copy": "Copy",
+    "slide_paste": "Paste",
+    "slide_duplicate": "Duplicate Slide",
+    "slide_delete": "Delete Slide",
+    "section_add": "Add Section",
+    "show_fromCurrent": "Slide Show",
     "references_updateFields": "Update Field",
     "fields_toggleOne": "Toggle Field Codes",
     "references_noteDialog": "Note Options…"

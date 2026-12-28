@@ -378,15 +378,27 @@ pub(crate) fn outline(props: &Props, cx: i64, cy: i64) -> Option<Vec<PptPath>> {
     let mut points = std::iter::once(first).chain(points);
     let mut at = first;
     let mut start = first;
+    // The control point of a quadratic curve whose end is still to come.
+    let mut bend = None;
     for i in info {
         // MSOPATHINFO (§2.2.57): type and number of segments.
         let v = u16_at(i, 0).ok()?;
         let count = usize::from(v & 0x1FFF);
+        // The end of a quadratic curve is the point of the line written after it; when no line
+        // follows it is a point of its own (measured in files of the reference application).
+        if let (Some(c), true) = (bend, v >> 13 != 0 && v >> 8 != 0xA9) {
+            let Some(p) = points.next() else { break };
+            path.segs.push(quadratic(at, c, p));
+            (at, bend) = (p, None);
+        }
         match v >> 13 {
             0 => {
                 for _ in 0..count.max(1) {
                     let Some(p) = points.next() else { break };
-                    path.segs.push(PptSeg::Line(p.0, p.1));
+                    path.segs.push(match bend.take() {
+                        Some(c) => quadratic(at, c, p),
+                        None => PptSeg::Line(p.0, p.1),
+                    });
                     at = p;
                 }
             }
@@ -425,6 +437,34 @@ pub(crate) fn outline(props: &Props, cx: i64, cy: i64) -> Option<Vec<PptPath>> {
                         at = p;
                     }
                 }
+                k @ 3..=6 => {
+                    // Arcs: the box of the ellipse and two points on the rays where the arc begins
+                    // and ends; 3 and 4 against the clock, 5 and 6 with it; 4 and 6 do not join it.
+                    for _ in 0..(v & 0xFF).div_ceil(4) {
+                        let mut p = [(0, 0); 4];
+                        if p.iter_mut()
+                            .any(|p| points.next().map(|n| *p = n).is_none())
+                        {
+                            break;
+                        }
+                        let join = k % 2 == 1 && !path.segs.is_empty();
+                        at = arc(p, k > 4, join, &mut path.segs);
+                        if !join {
+                            start = (p[2].0, p[2].1);
+                        }
+                    }
+                }
+                9 => {
+                    // Control points of quadratic curves, which meet half-way between two.
+                    for _ in 0..(v & 0xFF) {
+                        let Some(c) = points.next() else { break };
+                        if let Some(b) = bend.replace(c) {
+                            let p = ((b.0 + c.0) / 2, (b.1 + c.1) / 2);
+                            path.segs.push(quadratic(at, b, p));
+                            at = p;
+                        }
+                    }
+                }
                 10 => path.no_fill = true,
                 11 => path.no_line = true,
                 0 | 12..=16 => {}
@@ -440,6 +480,57 @@ pub(crate) fn outline(props: &Props, cx: i64, cy: i64) -> Option<Vec<PptPath>> {
         out.push(path);
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// A quadratic curve from `a` to `b` with the control point `c`, with two control points.
+fn quadratic(a: (i64, i64), c: (i64, i64), b: (i64, i64)) -> PptSeg {
+    let near = |e: i64, c: i64| (e + 2 * c).div_euclid(3);
+    PptSeg::Curve([
+        near(a.0, c.0),
+        near(a.1, c.1),
+        near(b.0, c.0),
+        near(b.1, c.1),
+        b.0,
+        b.1,
+    ])
+}
+
+/// The arc of the ellipse in the box of the first two points from the ray through the third to the
+/// ray through the last, in curves of at most a quarter; returns where it ends.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+fn arc(p: [(i64, i64); 4], clockwise: bool, join: bool, out: &mut Vec<PptSeg>) -> (i64, i64) {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    let mid = |a: i64, b: i64| f64::midpoint(a as f64, b as f64);
+    let half = |a: i64, b: i64| ((b as f64 - a as f64) / 2.0).abs().max(1.0);
+    let (cx, cy) = (mid(p[0].0, p[1].0), mid(p[0].1, p[1].1));
+    let (rx, ry) = (half(p[0].0, p[1].0), half(p[0].1, p[1].1));
+    let angle = |q: (i64, i64)| ((q.1 as f64 - cy) / ry).atan2((q.0 as f64 - cx) / rx);
+    let (from, to) = (angle(p[2]), angle(p[3]));
+    // y goes down: with the clock is towards larger angles.
+    let mut sweep = if clockwise { to - from } else { from - to }.rem_euclid(TAU);
+    if sweep < 1e-9 {
+        sweep = TAU;
+    }
+    let n = (sweep / FRAC_PI_2 - 1e-9).ceil().max(1.0);
+    let step = if clockwise { sweep / n } else { -sweep / n };
+    let place = |x: f64, y: f64| ((cx + rx * x).round() as i64, (cy + ry * y).round() as i64);
+    let first = place(from.cos(), from.sin());
+    out.push(if join {
+        PptSeg::Line(first.0, first.1)
+    } else {
+        PptSeg::Move(first.0, first.1)
+    });
+    let k = 4.0 / 3.0 * (step / 4.0).tan();
+    let (mut a, mut end) = (from, first);
+    for _ in 0..n as usize {
+        let b = a + step;
+        let c1 = place(a.cos() - k * a.sin(), a.sin() + k * a.cos());
+        let c2 = place(b.cos() + k * b.sin(), b.sin() - k * b.cos());
+        end = place(b.cos(), b.sin());
+        out.push(PptSeg::Curve([c1.0, c1.1, c2.0, c2.1, end.0, end.1]));
+        a = b;
+    }
+    end
 }
 
 /// A quarter of an ellipse from `a` to `b` that leaves `a` along the x axis or the y axis.
@@ -528,6 +619,106 @@ mod tests {
                 PptSeg::Line(1000, 0),
                 PptSeg::Curve([1000, 1000, 500, 2000, 0, 2000]),
                 PptSeg::Close
+            ]
+        );
+    }
+
+    /// The vertices and segments the reference application writes for a figure of a cubic and a
+    /// quadratic curve and one of half an ellipse, in a box of 200 × 200.
+    #[test]
+    fn quadratic_curves_and_arcs() {
+        let pt = |(x, y): &(i32, i32)| [x.to_le_bytes(), y.to_le_bytes()].concat();
+        let points = [
+            (0, 200),
+            (50, 0),
+            (150, 0),
+            (200, 200),
+            (100, 120),
+            (0, 200),
+            (0, 0),
+            (0, -50),
+            (200, 50),
+            (0, 0),
+            (200, 0),
+        ];
+        let mut p = Props::default();
+        p.set(0x0142, 200);
+        p.set(0x0143, 200);
+        p.set_complex(0x0145, arr(8, &points.iter().map(pt).collect::<Vec<_>>()));
+        let segs = [
+            0x4000_u16, 0x2001, 0xA901, 0x6001, 0x8000, 0x4000, 0xAA00, 0xA504, 0x8000,
+        ];
+        p.set_complex(
+            0x0146,
+            arr(2, &segs.map(|v| v.to_le_bytes().to_vec()).to_vec()),
+        );
+        let o = outline(&p, 2000, 2000).unwrap();
+        assert_eq!(
+            o[0].segs,
+            [
+                PptSeg::Move(0, 2000),
+                PptSeg::Curve([500, 0, 1500, 0, 2000, 2000]),
+                PptSeg::Curve([1333, 1466, 666, 1466, 0, 2000]),
+                PptSeg::Close
+            ]
+        );
+        assert!(o[1].no_fill && !o[0].no_fill);
+        // Over the top, as the clock goes.
+        assert_eq!(o[1].segs[..2], [PptSeg::Move(0, 0), PptSeg::Line(0, 0)]);
+        let ends: Vec<_> = (o[1].segs[2..].iter())
+            .map(|s| match s {
+                PptSeg::Curve(c) => (c[4], c[5]),
+                _ => panic!("{s:?}"),
+            })
+            .collect();
+        assert_eq!(ends, [(1000, -500), (2000, 0)]);
+
+        // Curves with something behind them, and arcs that join: with the clock, then against it.
+        let points = [
+            (0, 200),
+            (50, 0),
+            (75, 50),
+            (100, 100),
+            (125, 50),
+            (65, 30),
+            (125, 70),
+            (125, 50),
+            (95, 70),
+            (35, 50),
+            (95, 90),
+            (95, 70),
+            (65, 50),
+            (0, 200),
+        ];
+        p.set_complex(0x0145, arr(8, &points.iter().map(pt).collect::<Vec<_>>()));
+        let segs = [
+            0x4000_u16, 0xA901, 0x0001, 0xA901, 0x0001, 0xA504, 0xA304, 0x0001, 0x6001, 0x8000,
+        ];
+        p.set_complex(
+            0x0146,
+            arr(2, &segs.map(|v| v.to_le_bytes().to_vec()).to_vec()),
+        );
+        let o = outline(&p, 2000, 2000).unwrap();
+        let ends: Vec<_> = (o[0].segs.iter())
+            .map(|s| match s {
+                PptSeg::Curve(c) => ('c', c[4], c[5]),
+                PptSeg::Line(x, y) => ('l', *x, *y),
+                PptSeg::Move(x, y) => ('m', *x, *y),
+                PptSeg::Close => ('z', 0, 0),
+            })
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                ('m', 0, 2000),
+                ('c', 750, 500),
+                ('c', 1250, 500),
+                ('l', 1250, 500),
+                ('c', 950, 700),
+                ('l', 950, 700),
+                ('c', 650, 500),
+                ('l', 0, 2000),
+                ('z', 0, 0)
             ]
         );
     }

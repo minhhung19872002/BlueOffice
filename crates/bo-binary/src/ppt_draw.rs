@@ -1248,7 +1248,19 @@ fn own_props(records: &[(Hdr, &[u8])], ctx: &DrawCtx) -> Props {
         // The defaults are those of drawn shapes: a picture or placeholder has no line and
         // fill unless it says so.
         None if kind == PICTURE_FRAME || placeholder => Props::default(),
-        None => ctx.defaults.clone(),
+        None => {
+            let mut d = ctx.defaults.clone();
+            // A shape that says itself whether it is filled or outlined leaves a colour out when it
+            // is the one of the format, white (§2.3.7.2 fillColor) or black (§2.3.8.1 lineColor),
+            // not the one of the file: measured in files of the reference application.
+            if own.flag(0x01BF, 4).is_some() {
+                d.simple.remove(&0x0181);
+            }
+            if own.flag(0x01FF, 3).is_some() {
+                d.simple.remove(&0x01C0);
+            }
+            d
+        }
     };
     for (id, v) in own.simple {
         out.set(id, v);
@@ -1872,6 +1884,13 @@ pub(crate) mod tests {
             sp(1, 1, [0, 0, 576, 576], &[(0x0301, 0x402)], &title(13)),
             sp(1, 2, [0, 0, 576, 576], &[], &[]),
             sp(PICTURE_FRAME, 3, [0, 0, 576, 576], &[], &[]),
+            sp(
+                1,
+                4,
+                [0, 0, 576, 576],
+                &[(0x01BF, 0x0010_0010), (0x01FF, 0x0008_0008)],
+                &[],
+            ),
         ]);
         let out = shapes_of(&slide, &ctx);
         assert_eq!((&out[0].fill, &out[0].line), (&None, &None));
@@ -1879,6 +1898,9 @@ pub(crate) mod tests {
         assert_eq!(out[1].fill, Some(PptFill::Solid(0xBB_E0E3, 100_000)));
         assert!(out[1].line.is_some());
         assert_eq!((&out[2].fill, &out[2].line), (&None, &None));
+        // Filled and outlined by its own words without a colour: white and black.
+        assert_eq!(out[3].fill, Some(PptFill::Solid(0xFF_FFFF, 100_000)));
+        assert_eq!(out[3].line.as_ref().map(|l| l.color), Some(0));
     }
 
     #[test]

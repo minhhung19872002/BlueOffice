@@ -146,6 +146,7 @@ export function SectionHeader({
   onToggle,
   onPick,
   onRename,
+  onMenu,
 }: {
   section: SlideSection;
   index: number;
@@ -155,12 +156,20 @@ export function SectionHeader({
   /** The header was clicked: its section becomes the current one. */
   onPick: () => void;
   onRename: () => void;
+  /** Right click or the menu key on the header. */
+  onMenu?: (at: { x: number; y: number }) => void;
 }) {
   const { t } = useTranslation();
   const name = section.name || t('slideEditor.sections.unnamed');
   return (
     <div
       className={styles.sectionHeader}
+      data-section-header
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onMenu?.({ x: e.clientX, y: e.clientY });
+      }}
       data-testid={`section-header-${index + 1}`}
       data-current={current ? 'true' : undefined}
     >

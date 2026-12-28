@@ -496,8 +496,8 @@ impl crate::Engine {
                 };
                 let mut built =
                     dl::build_parts_with(&nodes, cat, &styling, (cx, cy), DRAWING_REL_PLACEHOLDER);
-                let theme = crate::doc_chart::doc_theme(s.doc());
-                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
+                let theme = crate::doc_chart::drawing_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, Some(&theme), fonts);
                 let img = Image {
                     label: None,
                     media: names[4].clone(),
@@ -586,8 +586,8 @@ impl crate::Engine {
                     (img.width.0, img.height.0),
                     DRAWING_REL_PLACEHOLDER,
                 );
-                let theme = crate::doc_chart::doc_theme(s.doc());
-                crate::smartart::fit_drawing(&mut built.drawing, theme.as_ref(), fonts);
+                let theme = crate::doc_chart::drawing_theme(s.doc());
+                crate::smartart::fit_drawing(&mut built.drawing, Some(&theme), fonts);
                 let mut parts: Vec<(String, Option<Arc<Vec<u8>>>)> =
                     parts_of(&names, built).map(|(n, b)| (n, Some(b))).collect();
                 parts.extend(
@@ -1063,9 +1063,21 @@ mod tests {
         assert_eq!(r["smartArt"]["items"], json!(info.items));
         let saved = e.save_docx().unwrap();
         let pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
-        // New parts beside the file's, which stay as read.
+        // New parts instead of the file's, which nothing names any more and which would show
+        // what the diagram was before.
         let new_drawing = first_image(e.document().unwrap()).media;
         assert!(pkg.part(&new_drawing).is_some());
+        for n in &file_parts {
+            assert!(
+                pkg.part(n)
+                    .is_none_or(|p| p.data != a.part(n).unwrap().data),
+                "{n}"
+            );
+        }
+        // Undone, they are as read again.
+        run(&mut e, json!({"cmd": "undo"}));
+        let saved = e.save_docx().unwrap();
+        let pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
         for n in &file_parts {
             assert_eq!(a.part(n).unwrap().data, pkg.part(n).unwrap().data, "{n}");
         }

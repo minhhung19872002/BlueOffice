@@ -7,6 +7,7 @@ import type { SheetCommand } from '@blueoffice/platform';
 import { Dialog, DialogButtons, DialogField } from '@blueoffice/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { filterFunctions } from './autoSum';
+import { FunctionHelp } from './FunctionHelp';
 import { functionChoice, recentFunctions } from './functionCategories';
 import css from './functionDialogs.module.css';
 import {
@@ -106,6 +107,7 @@ export function InsertFunctionDialog({
   const current = picked && shown.includes(picked) ? picked : (shown[0] ?? null);
   const info = current ? functionInfo(current) : undefined;
 
+  const [help, setHelp] = useState<string | null>(null);
   const insert = (name: string | null) => {
     if (!name) return;
     onClose();
@@ -207,10 +209,19 @@ export function InsertFunctionDialog({
             <>
               <strong>{`${current}(${(info?.words ?? ['…']).map((w) => argumentWord(t, w)).join(', ')})`}</strong>
               <p>{describe(t, current)}</p>
+              <button
+                type="button"
+                className={css.link}
+                data-testid="insert-function-help"
+                onClick={() => setHelp(current)}
+              >
+                {t('sheetDlg.fn.help')}
+              </button>
             </>
           )}
         </div>
       </div>
+      {help && <FunctionHelp name={help} onClose={() => setHelp(null)} />}
     </Dialog>
   );
 }

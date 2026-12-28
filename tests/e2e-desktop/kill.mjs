@@ -36,6 +36,10 @@ const { values: opt } = parseArgs({
     seed: { type: 'string', default: '1' },
     file: { type: 'string' },
     busy: { type: 'boolean', default: false },
+    // Killed this long (ms) after the first input instead of at random: for large files.
+    at: { type: 'string' },
+    // Time (ms) between two inputs of six characters; 600 is a fast typist.
+    pace: { type: 'string', default: '20' },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -148,6 +152,8 @@ async function start(file) {
   base = `http://127.0.0.1:${port}`;
   const args = ['--port', String(port), '--native-port', String(native)];
   if (process.env.MSEDGEDRIVER) args.push('--native-driver', process.env.MSEDGEDRIVER);
+  const temp = join(dir, 'temp');
+  mkdirSync(temp, { recursive: true });
   driver = spawn('tauri-driver', args, {
     stdio: 'ignore',
     env: {
@@ -157,6 +163,9 @@ async function start(file) {
       BLUEOFFICE_SYSTEM_FONTS: '0',
       LOCALAPPDATA: join(dir, 'local'),
       APPDATA: join(dir, 'roaming'),
+      // The driver leaves a profile of the web view there at every start.
+      TEMP: temp,
+      TMP: temp,
     },
   });
   await waitFor(async () => (await fetch(`${base}/status`)).ok, 'tauri-driver');
@@ -311,7 +320,7 @@ async function round(phase, n) {
   dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
   for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
   const file = join(dir, `kill${app.ext}`);
-  copyFileSync(join(root, 'tests/corpus', app.corpus), file);
+  copyFileSync(opt.file ?? join(root, 'tests/corpus', app.corpus), file);
   const r = { app: opt.app, phase, round: n };
   try {
     await start(file);
@@ -326,15 +335,20 @@ async function round(phase, n) {
     if (phase === 'pasting') await ownClipboard();
     const own = pid;
     r.after = Math.round(1500 + random() * (phase === 'typing' ? 7000 : 4000));
-    const timer = setTimeout(() => {
+    if (opt.at) r.after = Number(opt.at);
+    const end = () => {
       r.killed = Date.now();
       process.kill(own);
-    }, r.after);
+    };
+    let timer = opt.at ? null : setTimeout(end, r.after);
+    const begun = [0];
     let sent = 0;
     let saved = 0;
     try {
       for (let i = 1; i < 2000; i++) {
         const token = `K${String(i).padStart(4, '0')}`;
+        begun.push(Date.now());
+        timer ??= setTimeout(end, r.after);
         if (phase === 'pasting') await paste(token);
         else await put(token);
         sent = i;
@@ -344,7 +358,7 @@ async function round(phase, n) {
           await sleep(random() * 60);
           // What the file has once stays in it.
           saved = Math.max(saved, last(file));
-        } else await sleep(phase === 'pasting' ? 150 : 20);
+        } else await sleep(phase === 'pasting' ? 150 : Number(opt.pace));
       }
     } catch (e) {
       if (alive(own) && !r.killed) {
@@ -358,8 +372,14 @@ async function round(phase, n) {
     r.disk = last(file);
     r.left = readdirSync(dir).filter((f) => f.startsWith('~bo') || f.includes('(saved copy'));
     r.copy = Math.max(0, ...copies().map(last));
+    // What a copy cut off while it was written has left.
+    r.cut = readdirSync(join(dir, 'cache')).filter((f) => f.startsWith('~bo')).length;
     if (r.disk < saved) r.bad = `the file has ${r.disk}, saved was ${saved}`;
-    if (r.first && r.killed - r.first > 3 * PHASES[phase] && !r.copy && !r.disk)
+    // How long the oldest input was there that is not kept (s).
+    const next = begun[Math.max(r.disk, r.copy) + 1];
+    r.age = next ? Math.max(0, r.killed - next) / 1000 : 0;
+    // With `--at` the table says how old the copy is.
+    if (!opt.at && r.first && r.killed - r.first > 3 * PHASES[phase] && !r.copy && !r.disk)
       r.bad = 'nothing was kept though a copy was due';
     if (phase !== 'saving' && r.disk !== 0) r.bad = 'the file changed without a save';
     // The next start.
@@ -387,7 +407,9 @@ async function round(phase, n) {
         );
       await waitFor(input, 'the editor with the copy');
       await keys('\uE009s\uE000');
-      const out = await waitFor(() => readdirSync(join(dir, 'out'))[0], 'the saved copy');
+      // Not the name it has while it is written.
+      const whole = () => readdirSync(join(dir, 'out')).find((f) => !f.startsWith('~bo'));
+      const out = await waitFor(whole, 'the saved copy');
       r.recovered = await waitFor(() => last(join(dir, 'out', out)), 'its content');
       if (r.recovered !== r.copy) r.bad = `recovered ${r.recovered} of ${r.copy}`;
       if (last(file) !== r.disk) r.bad = 'the copy went over the file';

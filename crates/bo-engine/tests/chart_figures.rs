@@ -160,6 +160,32 @@ fn series(file: &[u8]) -> Vec<(String, Vec<String>)> {
     out
 }
 
+/// The names of the series of each group of columns: the second group is on the secondary axis.
+fn groups(file: &[u8]) -> Vec<Vec<String>> {
+    let p = Package::read(file, &Limits::default()).unwrap();
+    let part = (p.parts().iter()).find(|p| p.name.contains("/charts/chart"));
+    let xml = String::from_utf8_lossy(&part.unwrap().data).into_owned();
+    let names = |g: &str| {
+        let sers = g.split("<c:ser>").skip(1);
+        let name = |s: &str| {
+            s.split("<c:v>")
+                .nth(1)
+                .unwrap()
+                .split('<')
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        let mut names: Vec<String> = sers.map(name).collect();
+        names.sort();
+        names
+    };
+    let groups = xml.split("<c:barChart>").skip(1);
+    groups
+        .map(|g| names(g.split("</c:barChart>").next().unwrap()))
+        .collect()
+}
+
 #[test]
 fn a_series_on_the_other_axis_keeps_its_data() {
     let data: [&[f64]; 4] = [
@@ -171,14 +197,19 @@ fn a_series_on_the_other_axis_keeps_its_data() {
     for mut app in App::all(&data) {
         let was = series(&app.save());
         assert_eq!(was.len(), 4);
-        for change in [
-            json!({"series": [{"index": 1, "secondary": true}]}),
-            json!({"labels": {"value": true}}),
-            json!({"series": [{"index": 0, "secondary": true}]}),
-            json!({"dataTable": {"show": true}}),
+        let one: [&[&str]; 2] = [&["S1", "S3", "S4"], &["S2"]];
+        let two: [&[&str]; 2] = [&["S3", "S4"], &["S1", "S2"]];
+        for (change, want) in [
+            (json!({"series": [{"index": 1, "secondary": true}]}), one),
+            (json!({"labels": {"value": true}}), one),
+            (json!({"series": [{"index": 0, "secondary": true}]}), two),
+            (json!({"dataTable": {"show": true}}), two),
         ] {
             app.change(&change);
-            assert_eq!(series(&app.save()), was, "{change}");
+            let file = app.save();
+            assert_eq!(series(&file), was, "{change}");
+            // The one that was asked for is on the axis, not another in its place.
+            assert_eq!(groups(&file), want, "{change}");
         }
     }
 }

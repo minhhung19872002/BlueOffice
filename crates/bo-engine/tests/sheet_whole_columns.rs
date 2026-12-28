@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_engine::SheetEngine;
-use bo_model::sheet::{Cell, CellRef, CellValue, Workbook, Worksheet};
+use bo_model::sheet::{Cell, CellError, CellRef, CellValue, Workbook, Worksheet};
 
 const ROWS: u32 = 1_048_576;
 const COLS: u32 = 16_384;
@@ -98,7 +98,7 @@ fn count(n: usize) -> CellValue {
 
 /// A place counted from 1.
 fn place(i: Option<&u32>) -> CellValue {
-    let none = CellValue::Error("#N/A".into());
+    let none = CellValue::Error(CellError::NA);
     i.map_or(none, |i| CellValue::Number(f64::from(i + 1)))
 }
 
@@ -122,7 +122,7 @@ fn wanted(keys: &Line, values: &Line, more: &Line) -> Vec<(&'static str, CellVal
         .collect();
     let numbers = keys.places(|v| matches!(v, CellValue::Number(n) if *n == 7.0));
     let at_k3 = |none: CellValue| k3.first().map_or(none, |i| shown(values.at(*i)));
-    let na = CellValue::Error("#N/A".into());
+    let na = CellValue::Error(CellError::NA);
     let of = |list: &[u32], is: &dyn Fn(u32) -> bool| list.iter().filter(|i| is(**i)).count();
     vec![
         ("SUMIF(K,\"k1\",V)", sum(values, &k1)),
@@ -212,19 +212,26 @@ fn check(e: &SheetEngine, what: &str) {
 
 #[test]
 fn whole_columns_and_rows_count_every_cell() {
+    edits(150, &[4999, 8999]);
+}
+
+/// `cargo test --release -p bo-engine --test sheet_whole_columns -- --ignored`
+#[test]
+#[ignore = "a minute in a release build: cells down to the last row"]
+fn whole_columns_and_rows_with_cells_at_the_end_of_the_grid() {
+    edits(600, &[4999, 8999, 900_000, ROWS - 1]);
+}
+
+fn edits(times: u32, far_rows: &[u32]) {
     let mut e = book();
     check(&e, "an empty sheet");
     let mut rnd = Random(20_261_228);
     // The used cells grow in the middle of the edits, and shrink again.
-    for i in 0..600 {
-        let far = i > 150;
+    for i in 0..times {
+        let far = i > times / 4;
         let (r, c) = if rnd.below(2) == 0 {
             let far = far && rnd.below(4) == 0;
-            let r = if far {
-                rnd.of(&[4999, 8999, 900_000, ROWS - 1])
-            } else {
-                rnd.below(60)
-            };
+            let r = if far { rnd.of(far_rows) } else { rnd.below(60) };
             (r, 1 + rnd.below(3))
         } else {
             let far = far && rnd.below(4) == 0;

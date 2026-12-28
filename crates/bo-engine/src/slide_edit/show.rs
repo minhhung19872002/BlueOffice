@@ -1556,7 +1556,9 @@ pub fn cmd_copy_animations(
     }
     if of != sel.slide {
         // What starts them there is not on this slide.
-        src.iter_mut().for_each(|a| a.trigger_shape = None);
+        for a in &mut src {
+            a.trigger_shape = None;
+        }
     }
     edit_timing(tx, sel.slide, |anims| {
         anims.retain(|a| !targets.contains(&a.shape_id));

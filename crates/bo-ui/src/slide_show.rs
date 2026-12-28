@@ -14,7 +14,7 @@ use crate::Painter;
 use bo_engine::slide_edit::morph::MorphOut;
 use bo_engine::slide_edit::show::{AnimOut, ShowOut, TransitionOut};
 use bo_pptx::anim_play::TrackKind;
-use bo_raster::soft_edge::SoftEdge;
+use bo_raster::soft_edge::{SoftEdge, SoftFilter};
 use bo_render::{PageList, PathSeg, Rgba};
 
 /// How a layer looks at an instant.
@@ -34,6 +34,8 @@ pub struct Look {
     pub sy: f64,
     /// A filter uncovering the shape and how far it is.
     pub reveal: Option<(Reveal, f64)>,
+    /// A filter with a soft edge: its time and whether the shape comes in.
+    pub soft: Option<(SoftFilter, f64, bool)>,
     /// Turn about the shape's centre, degrees clockwise.
     pub rot: f64,
 }
@@ -47,6 +49,7 @@ impl Look {
         sx: 1.0,
         sy: 1.0,
         reveal: None,
+        soft: None,
         rot: 0.0,
     };
     const HIDDEN: Look = Look {
@@ -58,6 +61,7 @@ impl Look {
         (self.sx - 1.0).abs() < 1e-6
             && (self.sy - 1.0).abs() < 1e-6
             && self.reveal.is_none()
+            && self.soft.is_none()
             && self.rot.abs() < 1e-3
     }
 }
@@ -136,6 +140,7 @@ pub fn effect_look(
     look.sx = 1.0;
     look.sy = 1.0;
     look.reveal = None;
+    look.soft = None;
     look.rot = 0.0;
     for tr in &a.play.tracks {
         let Some(p) = tr.progress(ms) else {
@@ -165,10 +170,11 @@ pub fn effect_look(
             }
             TrackKind::Filter { filter, entering } => {
                 let q = if *entering { p } else { 1.0 - p };
-                match Reveal::from_filter(filter) {
-                    Some(r) => look.reveal = Some((r, q)),
+                match (SoftFilter::from_filter(filter), Reveal::from_filter(filter)) {
+                    (Some(s), _) => look.soft = Some((s, p, *entering)),
+                    (None, Some(r)) => look.reveal = Some((r, q)),
                     // Fades and filters without a shape play as a fade.
-                    None => look.opacity *= q as f32,
+                    (None, None) => look.opacity *= q as f32,
                 }
             }
             TrackKind::Motion { points } => {
@@ -741,11 +747,28 @@ pub fn paint_piece(
         y + ((py + ph / 2.0) / slide.1) as f32 * h + oy,
     );
     let (sx, sy) = (look.sx.max(0.0) as f32, look.sy.max(0.0) as f32);
-    let subs = match look.reveal {
-        Some((rev, q)) => rev.parts(q),
-        None => vec![WHOLE],
+    let straight = look.rot.abs() < 1e-3;
+    let mut masked = false;
+    let subs: Vec<([f32; 4], f32)> = match (look.soft, look.reveal) {
+        (Some((soft, t, entering)), _) => {
+            let dest = [
+                cx + (x + part[0] * w + ox - cx) * sx,
+                cy + (y + part[1] * h + oy - cy) * sy,
+                part[2] * w * sx,
+                part[3] * h * sy,
+            ];
+            let (cols, rows) = MASK_GRID;
+            masked = straight && p.push_mask(dest, &soft.mask(t as f32, cols, rows, entering));
+            if masked {
+                vec![(WHOLE, 1.0)]
+            } else {
+                soft.mask(t as f32, 64, 64, entering).parts()
+            }
+        }
+        (None, Some((rev, q))) => rev.parts(q).into_iter().map(|r| (r, 1.0)).collect(),
+        (None, None) => vec![(WHOLE, 1.0)],
     };
-    for sub in subs {
+    for (sub, k) in subs {
         let part = [
             part[0] + sub[0] * part[2],
             part[1] + sub[1] * part[3],
@@ -766,11 +789,14 @@ pub fn paint_piece(
             part[2] * w * sx,
             part[3] * h * sy,
         ];
-        if look.rot.abs() < 1e-3 {
-            p.page_part(key, src, dest, o);
+        if straight {
+            p.page_part(key, src, dest, o * k);
         } else {
-            p.page_part_rotated(key, src, dest, o, look.rot as f32);
+            p.page_part_rotated(key, src, dest, o * k, look.rot as f32);
         }
+    }
+    if masked {
+        p.pop_mask();
     }
 }
 

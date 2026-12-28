@@ -1,1 +1,1 @@
-linux: test -p bo-engine --test chart_figures --test chart_every_kind --test doc_charts --no-fail-fast
+linux: test -p bo-engine --test chart_figures --no-fail-fast

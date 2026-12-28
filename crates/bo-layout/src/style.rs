@@ -113,6 +113,9 @@ pub struct RunStyle {
     pub features: std::sync::Arc<[([u8; 4], u32)]>,
     /// Horizontal glyph scale (§17.3.2.43 w; 1 = 100 %).
     pub scale_x: f32,
+    /// Factor for the advances of `face` where it stands in for a font of another width
+    /// ([`FontManager::stand_in_width`]).
+    pub stand_in: f32,
     /// Border around the run (§17.3.2.4 bdr).
     pub border: Option<bo_model::Border>,
     /// Two lines in one (§17.3.2.10 eastAsianLayout `w:combine`).
@@ -271,6 +274,7 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
         revision: None,
         features: crate::charfx::features_of(rp).into(),
         scale_x: rp.scale.map_or(1.0, |w| w.clamp(1, 600) as f32 / 100.0),
+        stand_in: fonts.stand_in_width(&fam[0], face, bold),
         border: rp.border.clone().filter(bo_model::Border::is_visible),
         combine: rp
             .east_asian

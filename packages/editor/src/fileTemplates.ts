@@ -69,7 +69,7 @@ export function templatesOf(app: VariantApp, language: string): FileTemplate[] {
     }));
   return Object.entries(SLIDE_TEMPLATES).map(([id, picture]) => ({
     id,
-    name: `slideEditor.design.theme.${id}`,
+    name: `design.themes.${id}`,
     picture,
   }));
 }

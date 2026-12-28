@@ -1325,3 +1325,49 @@ fn objects_without_wrapping_follow_their_paragraph() {
         );
     }
 }
+
+/// Rows at the foot of a page (layout round 19): a row of five lines with room for three, its
+/// second cell of one line in the middle, then a plain row.
+fn split_table(heading: bool, tall: usize, mode: u16) -> LayoutDocument {
+    let mut t = bo_model::Table::simple(2, 2, Twips(4000));
+    t.rows[0].props.header = heading;
+    t.rows[0].cells[0].blocks = (0..tall).map(|i| plain(&format!("a{i}"))).collect();
+    t.rows[0].cells[1].blocks = vec![plain("v")];
+    t.rows[0].cells[1].props.v_align = Some(bo_model::CellVAlign::Center);
+    t.rows[1].cells[0].blocks = vec![plain("y")];
+    t.rows[1].cells[1].blocks = vec![plain("y")];
+    let mut blocks: Vec<Block> = (0..page_lines().0 - 3).map(|_| plain("pppp")).collect();
+    blocks.push(Block::Table(t));
+    lay(blocks, mode)
+}
+
+/// §17.4.84 vAlign: a cell is aligned within the part of its row that a page shows.
+#[test]
+fn a_cell_is_centred_in_the_first_part_of_its_row() {
+    for mode in [14, 15] {
+        let l = split_table(false, 5, mode);
+        let first = starts(&l, "a0")[0];
+        assert_eq!((first.0, starts(&l, "a3")[0].0), (0, 1), "{mode}");
+        let v = starts(&l, "v")[0];
+        assert_eq!(v.0, 0);
+        assert!(near(v.1, first.1 + 12.0), "{mode} {v:?} {first:?}");
+    }
+}
+
+/// §17.4.78 tblHeader: a heading row is not split at the foot of a page; one taller than a
+/// page is, from the top of the next.
+#[test]
+fn a_heading_row_goes_on_whole() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for mode in [14, 15] {
+        let l = split_table(true, 5, mode);
+        for word in ["a0", "a4", "y"] {
+            assert_eq!(starts(&l, word)[0].0, 1, "{mode} {word}");
+        }
+        assert!(starts(&l, "a0")[0].1 < top + 1.0, "{mode}");
+        let l = split_table(true, page_lines().0 + 9, mode);
+        assert_eq!(starts(&l, "a0")[0].0, 1, "{mode}");
+        let last = format!("a{}", page_lines().0 + 8);
+        assert_eq!(starts(&l, &last)[0].0, 2, "{mode}");
+    }
+}

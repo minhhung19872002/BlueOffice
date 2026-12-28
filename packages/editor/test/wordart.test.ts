@@ -29,6 +29,13 @@ function fakeTarget(fail?: string) {
   };
 }
 
+describe('WORD_ART_STYLES', () => {
+  it('are fifteen different looks', () => {
+    expect(new Set(WORD_ART_STYLES.map((s) => s.id)).size).toBe(15);
+    expect(new Set(WORD_ART_STYLES.map((s) => s.color + JSON.stringify(s.patch))).size).toBe(15);
+  });
+});
+
 describe('insertDocWordArt', () => {
   it('styles the text, clears fill and outline, merges history, selects the text', async () => {
     const target = fakeTarget();

@@ -250,6 +250,9 @@ pub struct Opaque {
     pub workbook_rels: Vec<OpaqueRel>,
     /// Content type of the workbook part (e.g. macro-enabled), when not the default.
     pub workbook_content_type: Option<String>,
+    /// What the file had unused when it was read.
+    #[serde(default)]
+    pub as_read: crate::as_read::AsRead,
 }
 
 /// An attribute kept verbatim (qualified name, unescaped value).
@@ -1677,6 +1680,9 @@ pub struct Chart {
     /// The group it is in; it has no anchor of its own there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_group: Option<ChartInGroup>,
+    /// Alternative text of its frame (`xdr:cNvPr@descr`, §20.5.2.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descr: Option<String>,
     /// Title text (rich text runs concatenated, or the cached `strRef` value).
     pub title: Option<String>,
     /// An automatic title (§21.2.2.210 `c:title` without `c:tx`, §21.2.2.7 autoTitleDeleted
@@ -2363,6 +2369,12 @@ pub enum SlicerSource {
         cache_id: u32,
         /// `tabular/items/i`: shared item index and whether it is selected (`s`).
         items: Vec<(u32, bool)>,
+        /// Those of the items no row has under the other filters (`i/@nd`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        empty: Vec<u32>,
+        /// How the items are listed.
+        #[serde(default)]
+        order: SlicerOrder,
     },
     /// A column of a table (`x15:tableSlicerCache`).
     Table {
@@ -2373,6 +2385,31 @@ pub enum SlicerSource {
         /// Values the table's filter shows for the column (`None`: not filtered, all shown).
         shown: Option<Vec<String>>,
     },
+}
+
+/// How a pivot slicer lists its items ([MS-XLSX] `CT_TabularSlicerCache`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlicerOrder {
+    /// `@sortOrder="descending"`.
+    #[serde(default)]
+    pub descending: bool,
+    /// `@crossFilter`: what becomes of the items without data.
+    #[serde(default)]
+    pub cross_filter: SlicerCrossFilter,
+}
+
+/// `ST_SlicerCacheCrossFilter` ([MS-XLSX]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SlicerCrossFilter {
+    /// They are shown as the others.
+    None,
+    /// They come last, in pale colours.
+    #[default]
+    ShowItemsWithDataAtTop,
+    /// They are pale where they are.
+    ShowItemsWithNoData,
 }
 
 impl Default for SlicerSource {

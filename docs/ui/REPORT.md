@@ -1846,6 +1846,12 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
    (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
    Hình không bao đi theo chỗ cuối cùng của đoạn khi chữ bị hình khác đẩy xuống (r13-16: 26,9 pt).
+   Một dấu cách cũng co với chữ đầu từ sau (" T", " Y", " A" của Arial, Times New Roman): 1.796 trên 1.800 khung khớp (trước đó 1.712).
+   **Aptos** (phông chỉ có trong kho riêng của bộ văn phòng, ta không đọc): Carlito thay thế, bề rộng chữ nhân một hệ số trung bình cho mỗi
+   kiểu, đo trên 24 dòng Việt và Anh (Aptos 1,043, đậm 1,072; Display 0,970 / 0,997; Narrow 0,957 / 0,968). Từng dòng còn lệch tới 1,7 %.
+   **Hàng tiêu đề bảng** (§17.4.78) không bị cắt ở cuối trang mà sang trang sau nguyên hàng (54 bảng mỗi chế độ 14, 15); hàng cao hơn một trang
+   thì sang trang rồi mới cắt (chế độ 14 của đối chiếu bỏ phần thừa, ta vẫn hiện hết). Ô canh giữa / dưới canh theo phần hàng nằm trên trang
+   đầu; phần còn lại bắt đầu từ trên.
    **Trong đầu trang và chân trang** (168 trường hợp): gốc đo như trên; từ chế độ 15 chữ đầu trang chảy quanh hình của chính nó và hình trên-và-dưới làm đầu
    trang cao thêm; ở chế độ 14 thì không. Đầu trang cũng chảy quanh hình đặt theo trang
    hay lề trên. Chưa làm: chân trang quanh hình đặt theo trang.
@@ -1854,3 +1860,6 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu
    đối chiếu chỉ dùng bảng `kern` cũ khi phông có (14 phông, 22 cặp chữ, 40 pt, lệch dưới 5/1000 em): "kế" của Calibri Light không kern, còn
    Segoe UI, Palatino Linotype, Garamond, Century kern khác với GPOS.
+   Bề rộng cả dòng, tính cả kern, được làm tròn lên bội của 1/8 pt trước khi so với chỗ có (1.800 hộp hẹp dần từng 0,03 pt, 30 dòng, 6 phông:
+   29 dòng đúng, Arial 16 pt lệch một nấc xuống).
+   Cặp dấu cách – chữ đầu từ sau (" T", " Y", " A" của Arial, Times New Roman) cũng được kern.

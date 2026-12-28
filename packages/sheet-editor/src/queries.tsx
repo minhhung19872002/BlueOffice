@@ -57,6 +57,7 @@ import {
   type QuerySourceKind,
 } from './queryModel';
 import { MORE_STEPS, MoreStepForm } from './queryMoreSteps';
+import { useRefreshStatus } from './refreshStatus';
 import { opensUnasked, rememberSource, type RecentSource } from './recentSources';
 import styles from './SheetEditor.module.css';
 import q from './queries.module.css';
@@ -108,6 +109,8 @@ export function useSheetQueries(o: SheetQueriesOptions) {
   const [busy, setBusy] = useState(false);
   const [mashup, setMashup] = useState<string | null>(null);
   const [properties, setProperties] = useState<QueryListEntry | null>(null);
+  const status = useRefreshStatus();
+  const { begin, mark, end, stoppable, stopped } = status;
 
   const load = useCallback(async () => {
     if (!host) return [];
@@ -310,15 +313,17 @@ export function useSheetQueries(o: SheetQueriesOptions) {
 
   /** Re-read sources the platform can read again silently (desktop paths, web pages). */
   const reread = useCallback(
-    async (entries: QueryListEntry[]): Promise<Reload[]> => {
+    async (entries: QueryListEntry[], shown = false): Promise<Reload[]> => {
       const ask: Reload[] = [];
       const seen = new Set<string>();
       for (const e of entries) {
         if (!e.key || seen.has(e.key) || e.access === 'query') continue;
         seen.add(e.key);
+        if (shown && stopped()) break;
+        if (shown) mark(e.key, 'reading');
         try {
           if (e.access === 'web') {
-            await fetchWeb(e.key);
+            await (shown ? stoppable(fetchWeb(e.key)) : fetchWeb(e.key));
             continue;
           }
           const known = opensUnasked(e.key);
@@ -339,18 +344,20 @@ export function useSheetQueries(o: SheetQueriesOptions) {
       }
       return ask;
     },
-    [fetchWeb, platform, provide],
+    [fetchWeb, platform, provide, mark, stoppable, stopped],
   );
 
   const runRefresh = useCallback(
     async (names?: string[]) => {
       if (!host) return;
       setBusy(true);
+      mark(null, 'calculating');
       try {
         const r = await host.exec<QueryRefreshResult>({
           cmd: 'queryRefresh',
           ...(names ? { names } : {}),
         });
+        end(r);
         await onChanged();
         await load();
         if (r.errors.length > 0) {
@@ -367,12 +374,13 @@ export function useSheetQueries(o: SheetQueriesOptions) {
           );
         }
       } catch (e) {
+        end(null);
         fail(e);
       } finally {
         setBusy(false);
       }
     },
-    [host, load, t, onChanged, fail],
+    [host, load, t, onChanged, fail, mark, end],
   );
 
   /** Refresh queries (all when `names` is absent), asking for the sources the browser cannot read again. */
@@ -384,17 +392,24 @@ export function useSheetQueries(o: SheetQueriesOptions) {
         const chosen = all.filter(
           (e) => !names || names.some((n) => n.toLowerCase() === e.name.toLowerCase()),
         );
-        const ask = await reread(chosen);
+        begin(chosen);
+        const ask = await reread(chosen, true);
+        // Stopped while the sources were read: no table has changed.
+        if (stopped()) {
+          end(null);
+          return;
+        }
         if (ask.length > 0) {
           setReload({ items: ask, ...(names ? { names } : {}) });
           return;
         }
         await runRefresh(names);
       } catch (e) {
+        end(null);
         fail(e);
       }
     },
-    [host, load, reread, runRefresh, fail],
+    [host, load, reread, runRefresh, fail, begin, end, stopped],
   );
 
   /** The reload dialog: pick the file (or folder) again, or use the copy read earlier. */
@@ -558,6 +573,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
 
   const element = (
     <>
+      {status.element}
       {draft && host && (
         <QueryEditorDialog
           host={host}
@@ -583,7 +599,10 @@ export function useSheetQueries(o: SheetQueriesOptions) {
         <ReloadDialog
           items={reload.items}
           onPick={pickAgain}
-          onClose={() => setReload(null)}
+          onClose={() => {
+            setReload(null);
+            end(null);
+          }}
           onDone={() => {
             const names = reload.names;
             setReload(null);
@@ -614,6 +633,11 @@ export function useSheetQueries(o: SheetQueriesOptions) {
     startFromTable,
     startRecent,
     refresh,
+    unlink: remove,
+    showStatus: status.show,
+    stopRefresh: status.stop,
+    refreshed: status.refreshed,
+    refreshing: status.running,
     edit,
     properties: openProperties,
     paneOpen,

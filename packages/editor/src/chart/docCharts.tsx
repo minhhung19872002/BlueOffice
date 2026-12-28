@@ -54,6 +54,7 @@ export function chartDraftOf(c: DocChartInfo): ChartDraft {
     title: c.title ?? '',
     legend: c.legend ?? 'none',
     data: c.data,
+    locked: c.locked,
   };
 }
 
@@ -62,7 +63,8 @@ export function chartCommand(mode: ChartDialogMode, d: ChartDraft, t: T): EditCo
   // A chosen chart template brings its type and formatting.
   const tpl = d.template ? { template: d.template, texts: layoutTexts(t) } : {};
   if (mode === 'type') return { cmd: 'setChart', ...kindFields(d), ...tpl };
-  const fields = { ...kindFields(d), title: d.title, data: d.data, ...tpl };
+  const data = d.locked ? {} : { data: d.data };
+  const fields = { ...kindFields(d), title: d.title, ...data, ...tpl };
   // The engine places the legend of a new chart.
   if (mode === 'insert') return { cmd: 'insertChart', ...fields };
   return { cmd: 'setChart', legend: d.legend, ...fields };

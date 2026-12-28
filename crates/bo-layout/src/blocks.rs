@@ -950,18 +950,19 @@ pub(crate) fn stack_blocks(
     stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
 }
 
-/// Stack a header or footer, whose floating frames do not advance its text flow. From
-/// compatibility mode 15 on its text flows around its own objects (measured, layout round 19:
-/// 126 headers and 42 footers).
+/// Stack a header or footer, whose floating frames do not advance its text flow; with `body`
+/// its paragraphs are numbered like the body's. From compatibility mode 15 on its text flows
+/// around its own objects (measured, layout round 19: 126 headers and 42 footers).
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
     setup: &bo_model::PageSetup,
     header: bool,
+    body: bool,
 ) -> Result<Stack, LayoutError> {
     if !ctx.doc.modern_layout() {
-        return stack_blocks_impl(ctx, blocks, width, false, None, true);
+        return stack_blocks_impl(ctx, blocks, width, body, None, true);
     }
     let room = CellRoom {
         width,
@@ -973,7 +974,7 @@ pub(crate) fn stack_header_footer(
         }),
     };
     stack_around(ctx, blocks, room, |ctx| {
-        stack_blocks_impl(ctx, blocks, width, false, None, true)
+        stack_blocks_impl(ctx, blocks, width, body, None, true)
     })
 }
 
@@ -2654,6 +2655,8 @@ pub(crate) fn layout_table(
             (Some(ch), RevisionView::Original) => ch.header,
             _ => row.props.header,
         };
+        // §17.4.78: only the rows from the first one on are headings.
+        let header = header && rows.iter().all(|r| r.header);
         rows.push(RowBox {
             h: if hidden { 0.0 } else { h.max(1.0) },
             own_h: if hidden { 0.0 } else { h.max(1.0) },
@@ -3059,7 +3062,7 @@ pub(crate) fn row_keep_next(doc: &Document, t: &Table, row: &bo_model::Row) -> b
 /// Height of the smallest part of a row that a page may end with (§17.4.6 cantSplit): the
 /// lines each cell keeps together at its top, else the whole row.
 pub(crate) fn row_head(row: &RowBox) -> f32 {
-    if row.cant_split {
+    if row.cant_split || row.header {
         return row.h + row.closing;
     }
     let mut ends: Vec<f32> = row
@@ -3109,7 +3112,9 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
         any_rest |= !b.is_empty();
         first_h = first_h.max(bands_height(&a) + mt + mb);
         rest_h = rest_h.max(bands_height(&b) + mt + mb);
-        first.cells[ci].set_part(a, CellVAlign::Top);
+        // The first part is aligned in its own height, the rest starts at the top (measured,
+        // layout round 19: 60 rows).
+        first.cells[ci].set_part(a, c.v_align);
         rest.cells[ci].set_part(b, CellVAlign::Top);
     }
     if !any_first || !any_rest {

@@ -4,7 +4,7 @@
 //! sheets) whose root does not declare the prefixes it uses. Such a part is not namespace
 //! well-formed (Namespaces in XML 1.0, §5) and the whole file is refused.
 //! [`Package::write`](crate::Package::write) runs [`complete`] over every part, which also mends
-//! `mc:Choice` elements without their `Requires`.
+//! `mc:Choice` elements without their `Requires` and the split of pies PowerPoint refuses.
 
 use crate::xml::XmlReader;
 use quick_xml::events::Event;
@@ -650,10 +650,26 @@ pub fn complete<'a>(
     data: &'a [u8],
     bound: &dyn Fn(&str) -> Option<(String, bool)>,
 ) -> Cow<'a, [u8]> {
-    match required(data) {
-        Some(fixed) => Cow::Owned(declared(&fixed, bound).into_owned()),
-        None => declared(data, bound),
+    let part = required(data).map_or(Cow::Borrowed(data), Cow::Owned);
+    let part = match unsplit(&part) {
+        Some(fixed) => Cow::Owned(fixed),
+        None => part,
+    };
+    match part {
+        Cow::Borrowed(data) => declared(data, bound),
+        Cow::Owned(fixed) => Cow::Owned(declared(&fixed, bound).into_owned()),
     }
+}
+
+/// The chart part without `<c:splitType val="auto"/>`, which is the default (ECMA-376 Part 1,
+/// §21.2.2.126 ofPieChart) but makes PowerPoint refuse the presentation as corrupt (observed). BlueOffice wrote
+/// it so into pies of pies and bars of pies; `None` when it is not there.
+fn unsplit(data: &[u8]) -> Option<Vec<u8>> {
+    const AUTO: &[u8] = br#"<c:splitType val="auto"/>"#;
+    let i = memchr::memmem::find(data, AUTO)?;
+    let rest = &data[i + AUTO.len()..];
+    let rest = unsplit(rest).unwrap_or_else(|| rest.to_vec());
+    Some([&data[..i], &rest].concat())
 }
 
 /// The part with the attribute `Requires` on every `mc:Choice` (ECMA-376 Part 3, §10.2.2: it is
@@ -824,6 +840,14 @@ mod tests {
         ] {
             assert_eq!(required(xml.as_bytes()), None);
         }
+    }
+
+    #[test]
+    fn the_default_split_of_a_pie_is_left_out() {
+        let pie = |split: &str| format!(r#"<c:p xmlns:c="u"><c:g/>{split}<c:h/></c:p>"#);
+        assert_eq!(done(&pie(r#"<c:splitType val="auto"/>"#)), pie(""));
+        let own = pie(r#"<c:splitType val="pos"/>"#);
+        assert_eq!(done(&own), own);
     }
 
     #[test]

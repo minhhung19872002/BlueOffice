@@ -210,6 +210,7 @@ impl SheetEngine {
         match cmd {
             LookCommand::WorkbookThemes => {
                 let theme = super::theme_file::parsed_theme(self.wb()?);
+                let base = self.base_theme()?;
                 let by_name = |n: Option<&str>| {
                     THEMES
                         .iter()
@@ -236,6 +237,8 @@ impl SheetEngine {
                         "colors": by_name(theme.as_ref().map(|t| t.colors.name.as_str())),
                         "fonts": by_name(theme.as_ref().map(|t| t.fonts.name.as_str())),
                         "effects": effects,
+                        "major": base.fonts.major.latin.typeface,
+                        "minor": base.fonts.minor.latin.typeface,
                     },
                 }))
             }

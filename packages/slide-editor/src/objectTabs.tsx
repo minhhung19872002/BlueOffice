@@ -572,7 +572,15 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
             }),
           ],
         },
-        ...chartStyleGroups(c, o.element),
+        ...chartStyleGroups(
+          {
+            t,
+            elements,
+            palette: c.palette,
+            apply: (patch) => run({ cmd: 'setChart', elements: patch }),
+          },
+          o.element,
+        ),
         accessibilityGroup(c, 'chartAccessibility'),
         arrangeGroup(c, 'chartArrange', false, true),
         sizeGroup(c, 'chartSize', o),

@@ -369,3 +369,17 @@ fn a_rule_with_mitred_ends_stays() {
         blocks(&d)
     );
 }
+
+#[test]
+fn a_sheet_row_has_room_for_all_lines_of_its_cells() {
+    let page = grid(&[72.0, 300.0, 500.0], &[700.0, 658.0, 630.0])
+        + &at("F2", 16.0, 80.0, 685.0, "Head")
+        + &at("F1", 12.0, 80.0, 673.0, "second")
+        + &at("F1", 12.0, 80.0, 661.0, "third")
+        + &at("F1", 12.0, 310.0, 640.0, "x");
+    let d = found(&[page]);
+    let xml = part(&to_xlsx(&d).expect("xlsx"), "xl/worksheets/sheet1.xml");
+    let high = |s: &str| s.split('"').next().and_then(|n| n.parse::<f32>().ok());
+    let rows: Vec<f32> = xml.split(" ht=\"").skip(1).filter_map(high).collect();
+    assert!(rows.iter().any(|h| *h > 50.0), "{rows:?}");
+}

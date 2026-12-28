@@ -67,6 +67,7 @@ pub mod ole;
 pub mod ops;
 pub mod outline;
 pub mod page_master;
+mod para_move;
 pub mod picture;
 mod picture_style;
 pub mod present;
@@ -441,6 +442,11 @@ pub enum SlideCommand {
         #[serde(default)]
         range: Option<[usize; 2]>,
     },
+    /// Move the paragraphs of the text selection one place up or down (Alt+Shift+↑ / ↓).
+    MoveParagraphs {
+        /// Towards the first paragraph.
+        up: bool,
+    },
     /// Format painter, first half: remember the character formatting at the caret (or of the
     /// selected text) and, with a shape selected, its fill, outline and effects (§20.1.2.2.35
     /// spPr) and style (§19.3.1.46 style). Changes nothing.
@@ -775,10 +781,13 @@ pub enum SlideCommand {
         /// New 0-based position of the effect.
         to: usize,
     },
-    /// Animation painter: give each selected shape the effects of shape `from` (appended).
+    /// Animation painter: give each selected shape the effects of shape `from` in place of its own.
     CopyAnimations {
         /// Shape id (`cNvPr@id`) whose effects are copied.
         from: u32,
+        /// 0-based slide of that shape; `None` = the current one.
+        #[serde(default)]
+        slide: Option<usize>,
     },
     /// What the slide show needs to play `slide` (layers, effects, media); read-only.
     Show {
@@ -1171,6 +1180,7 @@ impl SlideCommand {
                 | SlideCommand::MergeHistory { .. }
                 | SlideCommand::SetText { .. }
                 | SlideCommand::FormatText { .. }
+                | SlideCommand::MoveParagraphs { .. }
                 | SlideCommand::CopyFormat
                 | SlideCommand::PasteFormat
                 | SlideCommand::HeaderFooterInfo
@@ -1207,6 +1217,7 @@ impl SlideCommand {
                 | SlideCommand::TableFill { .. }
                 | SlideCommand::TableOptions { .. }
                 | SlideCommand::FormatText { .. }
+                | SlideCommand::MoveParagraphs { .. }
                 | SlideCommand::CopyFormat
                 | SlideCommand::PasteFormat
                 | SlideCommand::CommentList
@@ -5288,6 +5299,19 @@ impl Engine {
                         }
                     });
                 }
+                SlideCommand::MoveParagraphs { up } => match ed.text {
+                    Some(ts) if !ed.in_master_view() => {
+                        let mut moved = ts;
+                        ed.mutate(pres, &mut out, |tx, sel| {
+                            moved = para_move::run(tx, sel, ts, up)?;
+                            Ok(())
+                        });
+                        if out.error.is_none() {
+                            ed.text = Some(moved);
+                        }
+                    }
+                    _ => out.error = Some("noText".into()),
+                },
                 SlideCommand::TextSelect {
                     id,
                     start,
@@ -5796,9 +5820,9 @@ impl Engine {
                         show::cmd_move_animation(tx, sel, from, to)
                     });
                 }
-                SlideCommand::CopyAnimations { from } => {
+                SlideCommand::CopyAnimations { from, slide } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
-                        show::cmd_copy_animations(tx, sel, from)
+                        show::cmd_copy_animations(tx, sel, from, slide)
                     });
                 }
                 SlideCommand::Show { slide } => {

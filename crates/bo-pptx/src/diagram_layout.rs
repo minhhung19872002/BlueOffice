@@ -1582,9 +1582,12 @@ fn src_rect(crop: &[i64; 4]) -> String {
 /// ([`crate::diagram::fit_drawing`]).
 pub(crate) const BODY: &str = r#"<a:bodyPr anchor="ctr" wrap="square" lIns="45720" rIns="45720" tIns="45720" bIns="45720"><a:normAutofit/></a:bodyPr>"#;
 
-/// Text size (pt) from the height of the box: about a quarter of it per line, 8–20 pt.
+/// Text size (pt) from the height of the box, 8–20 pt: a quarter of it for one line, and room for
+/// the smaller lines of sub-items below. Longer text gets smaller when the drawing is fitted
+/// ([`crate::diagram::fit_drawing`]).
 fn text_size(h: i64, lines: usize) -> i64 {
-    ((h / 12_700) / (3 * lines.max(1) as i64 + 1)).clamp(8, 20)
+    let more = lines.saturating_sub(1) as i64;
+    ((h / 12_700) * 5 / (20 + 6 * more)).clamp(8, 20)
 }
 
 /// The text of a node with its children's texts as further paragraphs (list and process layouts).
@@ -2025,10 +2028,11 @@ fn matrix_centered(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     let Some((first, rest)) = nodes.split_first() else {
         return;
     };
-    let side = ((rest.len() as f64).sqrt().ceil() as i64).max(2);
-    let (cw, ch) = (w / side, h / side);
+    // Two columns, whatever the number: the middle one of three would lie under the ellipse.
+    let rows = (rest.len().div_ceil(2) as i64).max(2);
+    let (cw, ch) = (w / 2, h / rows);
     for (k, node) in rest.iter().enumerate() {
-        let (r, c) = (k as i64 / side, k as i64 % side);
+        let (r, c) = (k as i64 / 2, k as i64 % 2);
         out.node(
             (
                 c * cw + cw / 40,
@@ -2043,6 +2047,8 @@ fn matrix_centered(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     }
     let (bw, bh) = if rest.is_empty() {
         (w * 8 / 10, h * 8 / 10)
+    } else if rest.len() > 4 {
+        (w / 4, h / 4)
     } else {
         (w / 3, h / 3)
     };
@@ -2543,7 +2549,7 @@ fn data_model(
 }
 
 /// The layout definition part of a BlueOffice layout (§21.4.2.15 layoutDef): its id, its category
-/// and `body`, the layout as it is drawn ([`diagram_defs::layout_node`]).
+/// and `body`, the layout as it is drawn ([`diagram_defs::root_node`]).
 fn layout_def_xml(layout: Layout, body: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2591,21 +2597,23 @@ pub fn build_parts_with(
     let look = styling.look;
     let tones = PALETTE.map(|c| srgb(look.palette.color(c)));
     let frames = look.fill == Fill::Outline || look.palette.lines();
-    let (more, more_labels) = if diagram_rules::has(layout) {
-        diagram_defs::ruled(&drawn, &labels, ruled, &tones, frames)
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let (mut more, mut more_labels) = diagram_defs::ruled(&drawn, &labels, ruled, &tones, frames);
+    let variants = other_counts(nodes, layout, styling, (w, h), standard, &drawn, |d, l| {
+        if !labels.contains(&l) && !more_labels.contains(&l) {
+            more.push(d);
+            more_labels.push(l);
+        }
+    });
     let kept = |keep: bool, xml: Option<&Vec<u8>>| keep.then(|| xml.cloned()).flatten();
     let d = styling.defs;
     DiagramParts {
         data: data_model(nodes, layout, styling, drawing_rel, &drawn).into_bytes(),
-        layout: layout_def_xml(
-            layout,
-            &diagram_defs::layout_node(nodes, &drawn, &labels, (w, h), |places, shapes| {
-                diagram_rules::or_rules(layout, nodes, ruled, look.rtl, (places, shapes))
-            }),
-        )
+        layout: layout_def_xml(layout, &{
+            let same = diagram_defs::placed(nodes, &drawn, &labels, (w, h));
+            let (places, shapes) =
+                diagram_rules::or_rules(layout, nodes, ruled, look.rtl, &variants, same);
+            diagram_defs::root_node(&places, &shapes)
+        })
         .into_bytes(),
         style: kept(keep_style, d.and_then(|d| d.style_xml.as_ref())).unwrap_or_else(|| {
             format!(
@@ -2629,6 +2637,64 @@ pub fn build_parts_with(
         }),
         drawing: drawing_xml_with(nodes, layout, styling, w, h).into_bytes(),
     }
+}
+
+/// The diagram as this module draws it with other numbers of items, for a layout without rules
+/// ([`diagram_rules`]). `add` takes the shapes with their style labels.
+fn other_counts(
+    nodes: &[DiagramNode],
+    layout: Layout,
+    styling: &Styling<'_>,
+    (w, h): (i64, i64),
+    standard: bool,
+    drawn: &[diagram_defs::Drawn],
+    mut add: impl FnMut(diagram_defs::Drawn, String),
+) -> Vec<diagram_rules::Variant> {
+    if diagram_rules::has(layout) {
+        return Vec::new();
+    }
+    let sets = diagram_rules::variants(nodes);
+    // All together: shapes that look the same share a label, those of the diagram first.
+    let mut all: Vec<diagram_defs::Drawn> = drawn.to_vec();
+    let mut ends = Vec::with_capacity(sets.len());
+    for (_, _, items) in &sets {
+        all.extend(diagram_defs::defined(
+            lay(items, layout, styling, w, h).drawn,
+        ));
+        ends.push(all.len());
+    }
+    let labels = diagram_defs::labels(&all, standard);
+    // The sets come in pairs: without items below and with them.
+    let parted = |k: usize| {
+        let start = if k == 0 { drawn.len() } else { ends[k - 1] };
+        start..ends[k]
+    };
+    let mut out = Vec::with_capacity(sets.len());
+    for (k, (count, below, items)) in sets.iter().enumerate() {
+        let twin = if *below { k - 1 } else { k + 1 };
+        // Other places with items below only when those have shapes of their own.
+        let own = parted(k).len() != parted(twin).len();
+        if *below && !own {
+            continue;
+        }
+        let range = parted(k);
+        let (places, shapes) =
+            diagram_defs::placed(items, &all[range.clone()], &labels[range], (w, h));
+        // §21.4.2.19 layoutNode@name is unique in the whole definition.
+        let set = if *below { 'b' } else { 'a' };
+        let named = |xml: &str| xml.replace("ame=\"s", &format!("ame=\"{set}{count}s"));
+        let (places, shapes) = (named(&places), named(&shapes));
+        out.push(diagram_rules::Variant {
+            count: *count,
+            below: own.then_some(*below),
+            places,
+            shapes,
+        });
+    }
+    for (d, l) in all.into_iter().zip(labels).skip(drawn.len()) {
+        add(d, l);
+    }
+    out
 }
 
 /// Shapes of a diagram laid out from its data model part (`layout_xml`: the layout part, if any).

@@ -141,6 +141,7 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     let p = src.pivots;
     bo_xlsx::attach_pivots(&mut wb, p.parts, &p.caches, &p.tables);
     chart_caches(&mut wb, false);
+    bo_xlsx::implicit::mark(&mut wb);
     wb
 }
 

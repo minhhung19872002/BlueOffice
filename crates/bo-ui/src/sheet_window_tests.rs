@@ -2828,8 +2828,8 @@ fn page_layout_themes_apply_and_save() {
     let mut w = window();
     assert_eq!(
         sheet_ribbon::menu("sheet.themes", &[]).len(),
-        5,
-        "4 themes and Browse"
+        22,
+        "21 themes and Browse"
     );
     assert!(w.action("theme.ocean", &Fixed));
     let saved = w

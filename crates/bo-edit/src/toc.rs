@@ -345,6 +345,41 @@ fn format_level(s: &mut Style, format: &str, n: i32, accent: &ColorSpec) {
     }
 }
 
+/// The look `format` ([`FORMATS`]) on the styles of a table of figures, an index or a table of
+/// authorities; `None` when nothing changes. Each style keeps its indents.
+pub(crate) fn with_table_format(
+    doc: &Document,
+    kind: &str,
+    format: Option<&str>,
+) -> Option<StyleSheet> {
+    let format = format.filter(|f| FORMATS.contains(f))?;
+    let accent = crate::design::accent_color(doc, "accent1-BF");
+    // Style and the level of a table of contents it looks like.
+    let looks: Vec<(String, i32)> = match kind {
+        "INDEX" => std::iter::once(("IndexHeading".to_owned(), 1))
+            .chain((1..=9).map(|n| (format!("Index{n}"), n.min(8) + 1)))
+            .collect(),
+        "TOA" => vec![("TOAHeading".into(), 1), ("TableofAuthorities".into(), 2)],
+        _ => vec![("TableofFigures".into(), 2)],
+    };
+    let ids: Vec<String> = looks.iter().map(|l| l.0.clone()).collect();
+    let mut sheet = fields::ensure_styles(&doc.styles, &ids).unwrap_or_else(|| doc.styles.clone());
+    for (id, level) in &looks {
+        if let Some(s) = sheet.styles.iter_mut().find(|s| &s.id == id) {
+            let (left, first) = (s.ppr.indent_left, s.ppr.indent_first_line);
+            let keep = s.ppr.keep_next;
+            format_level(s, format, *level, &accent);
+            // The entries are not second to anything: only a heading stands out.
+            if *level > 1 {
+                (s.rpr.bold, s.rpr.italic) = (None, None);
+            }
+            (s.ppr.indent_left, s.ppr.indent_first_line) = (left, first);
+            s.ppr.keep_next = keep;
+        }
+    }
+    (sheet != doc.styles).then_some(sheet)
+}
+
 /// `sheet` with the look `format` on its TOC styles; `None` when nothing changes.
 fn with_format(doc: &Document, format: Option<&str>) -> Option<StyleSheet> {
     let format = format.filter(|f| FORMATS.contains(f))?;

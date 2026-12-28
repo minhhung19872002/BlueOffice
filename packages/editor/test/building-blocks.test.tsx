@@ -14,6 +14,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BlockGalleryMenu,
   BlocksOrganizer,
+  canSaveBlock,
+  DocumentPropertyMenu,
+  SAVE_COMMANDS,
+  SavedBlocks,
   blockErrorKey,
   clearBlockPreviews,
   galleryLabelKey,
@@ -312,5 +316,56 @@ describe('organizer', () => {
     fireEvent.click(button('organizer-insert'));
     expect(onClose).toHaveBeenCalled();
     expect(e.sent[1]).toEqual({ cmd: 'insertBuildingBlock', key: 'doc:1', page: 0 });
+  });
+});
+
+describe('Quick Parts › Document Property', () => {
+  it('opens in the menu and puts the field of a property in', () => {
+    const run = vi.fn(async (_: EditCommand) => null);
+    wrap(<DocumentPropertyMenu run={run} close={vi.fn()} />);
+    const head = screen.getByTestId('document-property');
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByText('Company'));
+    expect(run).toHaveBeenCalledWith({ cmd: 'insertField', instr: 'DOCPROPERTY Company' });
+  });
+});
+
+describe('Save Selection to … Gallery', () => {
+  const at = (p: number, o: number) => ({ p, o });
+  const state = (focus: number, kind?: string) =>
+    ({
+      doc: {},
+      edit: { selection: { anchor: at(0, 0), focus: at(0, focus) }, story: kind && { kind } },
+    }) as unknown as Parameters<typeof canSaveBlock>[0];
+
+  it('needs a selection, in the text or in an open header', () => {
+    expect(canSaveBlock(state(0))).toBe(false);
+    expect(canSaveBlock(state(4))).toBe(true);
+    expect(canSaveBlock(state(4, 'header'))).toBe(true);
+    expect(canSaveBlock(state(4, 'footnote'))).toBe(false);
+  });
+
+  it('names galleries the engine knows', () => {
+    const known: readonly string[] = BLOCK_GALLERIES;
+    expect(Object.values(SAVE_COMMANDS).every((g) => known.includes(g))).toBe(true);
+  });
+
+  it('lists what was saved under the designs of its menu, and nothing before', async () => {
+    const list = [block('user:0', 'My contents', 'tblOfContents')];
+    const query = vi.fn(async () => ({ blocks: { list } }) as unknown as EditResult);
+    const run = vi.fn(async (_: EditCommand) => null);
+    const none = wrap(<SavedBlocks group="watermark" query={query} run={run} close={vi.fn()} />);
+    await waitFor(() => expect(query).toHaveBeenCalled());
+    await waitFor(() => expect(none.container.querySelector('[data-block]')).toBeNull());
+    cleanup();
+    wrap(<SavedBlocks group="toc" query={query} run={run} close={vi.fn()} />);
+    fireEvent.click((await screen.findByText('My contents')).closest('button')!);
+    expect(run).toHaveBeenCalledWith({
+      cmd: 'insertBuildingBlock',
+      key: 'user:0',
+      page: undefined,
+    });
   });
 });

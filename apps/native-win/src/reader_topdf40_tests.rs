@@ -40,7 +40,8 @@ fn a_printed_file_keeps_the_text() {
     assert_eq!((n, d.page_count()), (2, 2));
     assert_eq!(text(&mut d, 1).matches("management").count(), 2);
     let i = d.page_info(0).expect("page");
-    assert!((i.width - 792.0).abs() < 0.1 && (i.height - 612.0).abs() < 0.1);
+    // The wide pages lie on their side on the paper: the sheet is shown upright.
+    assert!((i.width - 612.0).abs() < 0.1 && (i.height - 792.0).abs() < 0.1);
 }
 
 #[test]

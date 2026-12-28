@@ -773,7 +773,7 @@ impl Engine {
                 .session
                 .as_ref()
                 .map(|s| s.section_state_of(hf.section));
-            r.format = hf.sub.format_state();
+            *r.format = hf.sub.format_state();
             if let Some(s) = self.session.as_ref() {
                 r.format.can_undo |= s.can_undo();
                 r.format.can_redo |= redo_past(&hf.sub, s);

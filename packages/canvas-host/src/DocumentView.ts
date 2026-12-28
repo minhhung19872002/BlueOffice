@@ -149,6 +149,19 @@ export interface StoryFrame {
   label: string;
   /** The document text is shown, faded. */
   showText: boolean;
+  /** Objects of the headers and footers within that text, left as they are. */
+  objects?: readonly SelRect[];
+}
+
+/** `clip-path` that leaves the `holes` out of a box of `w` × `h`; none without holes. */
+export function clipAround(
+  w: number,
+  h: number,
+  holes: readonly { x: number; y: number; w: number; h: number }[],
+): string {
+  if (!holes.length) return '';
+  const box = (x: number, y: number, bw: number, bh: number) => `M${x} ${y}h${bw}v${bh}h${-bw}z`;
+  return `path(evenodd, "${box(0, 0, w, h)}${holes.map((r) => box(r.x, r.y, r.w, r.h)).join('')}")`;
 }
 
 /** Sizing handles of a drawing object, as shares of its width and height (`handleAt`). */
@@ -655,6 +668,19 @@ export class DocumentView {
       d.dataset.testid = 'hf-frame';
       d.dataset.text = f.showText ? 'faded' : 'hidden';
       d.style.cssText = `top:${f.top * k}px;height:${h * k}px;`;
+      d.style.clipPath = clipAround(
+        (this.info?.pages[i]?.width ?? 0) * k,
+        h * k,
+        // One point more: the line around the object.
+        (f.objects ?? [])
+          .filter((r) => r.page === i)
+          .map((r) => ({
+            x: (r.x - 1) * k,
+            y: (r.y - 1 - f.top) * k,
+            w: (r.w + 2) * k,
+            h: (r.h + 2) * k,
+          })),
+      );
       if (i === f.page) {
         const tag = document.createElement('span');
         tag.className = 'bo-story-tag';
@@ -1066,7 +1092,7 @@ export class DocumentView {
    * Lay pages `n` across (wrapping rows) and zoom so that `n` whole pages fit the
    * viewport (View › One Page with 1, Multiple Pages with 2).
    */
-  showPagesAcross(n: number): void {
+  showPagesAcross(n: number, down = 1): void {
     const page = this.info?.pages[0];
     if (!page) return;
     this.across = Math.max(1, Math.floor(n));
@@ -1080,7 +1106,8 @@ export class DocumentView {
     const w = page.width + (this.slots[0]?.markupWidth ?? 0);
     const byWidth =
       (this.scroller.clientWidth - (this.across + 1) * gap - 16) / (this.across * w * pxPerPt());
-    const byHeight = (this.scroller.clientHeight - 2 * gap) / (page.height * pxPerPt());
+    const byHeight =
+      (this.scroller.clientHeight - (down + 1) * gap) / (down * page.height * pxPerPt());
     this.setZoom(Math.min(byWidth, byHeight));
     this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
   }
@@ -1113,10 +1140,8 @@ export class DocumentView {
     });
   }
 
-  /** Fit page width (with its markup area) into the viewport. */
-  fitWidth(): void {
-    const page = this.info?.pages[0]?.width;
-    if (!page) return;
+  /** Back to one column of pages. */
+  private oneColumn(): void {
     if (this.across > 1 || this.sideways) {
       this.across = 1;
       this.sideways = false;
@@ -1126,6 +1151,27 @@ export class DocumentView {
       this.content.style.justifyContent = '';
       this.content.style.alignItems = 'center';
     }
+  }
+
+  /** Fit the text of the page, `left` points from its edge and `width` wide, into the viewport. */
+  fitText(left: number, width: number): void {
+    if (!this.info?.pages[0] || width <= 0) return;
+    this.oneColumn();
+    this.setZoom((this.scroller.clientWidth - 24) / (width * pxPerPt()));
+    const page = this.slots[Math.max(0, this.currentPage)]?.el;
+    if (page)
+      this.scroller.scrollLeft +=
+        page.getBoundingClientRect().left +
+        left * pxPerPt() * this.zoomValue -
+        this.scroller.getBoundingClientRect().left -
+        12;
+  }
+
+  /** Fit page width (with its markup area) into the viewport. */
+  fitWidth(): void {
+    const page = this.info?.pages[0]?.width;
+    if (!page) return;
+    this.oneColumn();
     const w = page + (this.slots[0]?.markupWidth ?? 0);
     this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * pxPerPt()));
   }

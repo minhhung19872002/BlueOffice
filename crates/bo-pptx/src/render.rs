@@ -1668,12 +1668,13 @@ fn draw_node(
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
+    // §19.3.1.12 cNvPr@hidden: an object of any kind.
+    if node.nv().is_some_and(|nv| nv.hidden == Some(true)) {
+        return;
+    }
     let mut warnings = Vec::new();
     match node {
         ShapeNode::Shape(s) => {
-            if s.nv.hidden == Some(true) {
-                return;
-            }
             let ch = chain(cx.pres, cx.level, s);
             let props = effective_props(&ch);
             let Some(x) = props.xfrm.clone() else {

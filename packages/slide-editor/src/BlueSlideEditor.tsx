@@ -71,6 +71,7 @@ import {
   useCustomShortcuts,
   useRibbonCustomization,
   type OpenContextMenu,
+  chartElementName,
   ChartFormatPane,
   registerChartElementCommands,
   SelectDataDialog,
@@ -154,6 +155,8 @@ import {
   type ScreenRecorder,
 } from '@blueoffice/platform';
 import {
+  hasIcon,
+  Icon,
   DialogButtonLabels,
   CommentThreads,
   type MentionSubmit,
@@ -189,7 +192,9 @@ import {
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
+  menuSearch,
   resolveMenu,
+  withAccessKeys,
   ribbonMenuLookup,
   type RibbonItem,
   type SlideMenuContext,
@@ -292,7 +297,8 @@ import {
   toEditorText,
 } from './editing';
 import { actsOnSelection, pressAgain, typeKey } from './keysAhead';
-import { FindReplaceDialog } from './findReplace';
+import { FindReplaceDialog, findNext } from './findReplace';
+import { KeyMemory } from './keyMemory';
 import { SmartArtNodeEditor } from './SmartArtNodeEditor';
 import {
   SlideClipboardUi,
@@ -325,7 +331,7 @@ import { slideObjectContexts, slideObjectTabs } from './objectContexts';
 import type { ShowPos } from './player';
 import { fit, formatElapsed, showAction, step, type ShowAction } from './show';
 import { CustomShowsDialog } from './customShows';
-import { InkLayer, type PresenterTool } from './ink';
+import { InkLayer, isInkTool, type PresenterTool } from './ink';
 import {
   InactivityTimer,
   NO_ZOOM,
@@ -366,6 +372,8 @@ import {
   type RibbonContext,
 } from './ribbonTabs';
 import ribbonStyles from './ribbonTabs.module.css';
+import { runShowMediaKey, showKey } from './showKeys';
+import { ShowKeysPanel, ShowMenu, type ShowMenuHost } from './showMenu';
 import { slideShowTab } from './showTab';
 import {
   EndShowDialog,
@@ -424,9 +432,18 @@ import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
 import { chartTabs, pictureTab, smartArtTabs, transposed } from './objectTabs';
 import { shapeFormatGroups } from './shapeTab';
-import { BulletsDialog } from './bullets';
+import { BULLETS, BulletsDialog, NUMBERS } from './bullets';
+import { ChartFontDialog } from './chartFont';
 import { CommentMarkers, registerCommentTools, useCommentTools } from './commentTools';
-import { registerMenuCommands, withSubmenus } from './slideMenus';
+import {
+  listLines,
+  registerMenuCommands,
+  SLIDE_MENU_KEYS,
+  withPasteOptions,
+  withSubmenus,
+  type SlidePasteOffer,
+} from './slideMenus';
+import { shapeBarItems } from './slideQuickBar';
 import { DrawLayer, registerShapeLibrary, rememberShape, type LineTool } from './shapeLibrary';
 import { ViewDialogs, registerViewTools, useViewTools, windowItems } from './viewTools';
 import { TableLines } from './tableLines';
@@ -515,6 +532,8 @@ type SlideMenu = OpenContextMenu & {
   context: SlideMenuContext;
   /** The link of the selection when the menu opened. */
   action?: SlideActionInfo | null;
+  /** What can be pasted, asked when the menu opened. */
+  offer?: SlidePasteOffer | null;
 };
 
 /** Commands of the slide mini toolbar (text being edited), from the Home tab. */
@@ -856,6 +875,12 @@ function SlideEditorInner({
   const [zoom, setZoom] = useState<ZoomTransform>(NO_ZOOM);
   const ink = useMemo(() => new InkLayer(), []);
   const [inkRev, setInkRev] = useState(0);
+  /** Ctrl+M in the show hides the ink; a pen or the eraser shows it. */
+  const [inkShown, setInkShown] = useState(true);
+  const inkVisible = inkShown || isInkTool(tool);
+  /** Where the menu of the show is open. */
+  const [showMenuAt, setShowMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [showKeysOpen, setShowKeysOpen] = useState(false);
   const [gridOpen, setGridOpen] = useState(false);
   /** Rehearse timings: the clock while rehearsing. */
   const [clock, setClock] = useState<RehearsalClock | null>(null);
@@ -931,6 +956,7 @@ function SlideEditorInner({
   const [chartFormatOpen, setChartFormatOpen] = useState(false);
   /** The chart element the Format tab and the pane show. */
   const [chartElement, setChartElement] = useState('chartArea');
+  const [chartFontOpen, setChartFontOpen] = useState(false);
   const [altText, setAltText] = useState<SlideShapeFormat | null>(null);
   /** BlueScript pane (CORE-SCRIPT-001). */
   const [scriptOpen, setScriptOpen] = useState(false);
@@ -1420,7 +1446,7 @@ function SlideEditorInner({
         {
           white,
           zoom,
-          ink: ink.strokes(pos.slide),
+          ink: inkVisible ? ink.strokes(pos.slide) : [],
           narration: setup.narration && !recording,
           recording,
           still: showRun.still,
@@ -1442,6 +1468,7 @@ function SlideEditorInner({
     zoom,
     ink,
     inkRev,
+    inkVisible,
     setup.narration,
     recording,
     showRun.still,
@@ -1489,6 +1516,9 @@ function SlideEditorInner({
       setTool('pointer');
       setZoom(NO_ZOOM);
       setGridOpen(false);
+      setShowMenuAt(null);
+      setShowKeysOpen(false);
+      setInkShown(true);
       ink.clear();
       setInkRev((n) => n + 1);
       setKioskOn(kiosk);
@@ -1872,7 +1902,7 @@ function SlideEditorInner({
       tools: {
         white: showing && white,
         zoom,
-        ink: showing ? ink.strokes(pos.slide) : [],
+        ink: showing && inkVisible ? ink.strokes(pos.slide) : [],
         narration: setup.narration && !recording,
         recording,
         still: showRun.still,
@@ -1890,6 +1920,7 @@ function SlideEditorInner({
     zoom,
     ink,
     inkRev,
+    inkVisible,
     count,
     remoteSend,
     setup.narration,
@@ -2978,6 +3009,7 @@ function SlideEditorInner({
   const [drawHub] = useState(() => new DrawActionsHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   const [findMode, setFindMode] = useState<'find' | 'replace' | null>(null);
+  const keyMemory = useMemo(() => new KeyMemory(), []);
   // View › Window (CORE-UI-007): the other windows, side by side, New Window.
   const windowTools = useWindowTools({
     platform,
@@ -3075,6 +3107,26 @@ function SlideEditorInner({
   // The show: S stops / restarts the automatic advance, Ctrl+H hides the pointer.
   const [autoPaused, setAutoPaused] = useState(false);
   const [pointerHidden, setPointerHidden] = useState(false);
+  const pauseShow = useCallback(() => {
+    const paused = !autoPausedRef.current;
+    autoPausedRef.current = paused;
+    setAutoPaused(paused);
+    if (paused) {
+      if (autoTimer.current) clearTimeout(autoTimer.current);
+    } else {
+      const s = showCache.peek(pos.slide);
+      if (s) onShowIdle(s, 0);
+    }
+  }, [showCache, pos.slide, onShowIdle]);
+  // The place in the playing order seen before this one ("Last Viewed").
+  const [viewed, setViewed] = useState<{ run: number; at: number; last: number | null }>({
+    run: 0,
+    at: 0,
+    last: null,
+  });
+  const showAt = pos.at ?? 0;
+  if (viewed.run !== startedAt) setViewed({ run: startedAt, at: showAt, last: null });
+  else if (viewed.at !== showAt) setViewed({ run: startedAt, at: showAt, last: viewed.at });
   /** The slides the slide commands act on: the selected ones, else the current one. */
   const selectedSlides = useCallback(
     () => (slideSel.length > 1 ? [...slideSel].sort((a, b) => a - b) : [current]),
@@ -3538,6 +3590,29 @@ function SlideEditorInner({
         setPainterToken((n) => n + 1);
       },
     });
+    // Alt+Shift+C / V: the effects of the selected shape, given to others on any slide.
+    reg.register({
+      id: 'anim.copy',
+      shortcut: 'Alt+Shift+C',
+      isEnabled: () => {
+        const r = cur();
+        const id = r?.selection.length === 1 ? r.selection[0]?.id : undefined;
+        return id !== undefined && !!r?.animations?.some((a) => a.shapeId === id);
+      },
+      run: () => {
+        const r = cur();
+        const from = r?.selection[0]?.id;
+        if (r && from !== undefined) keyMemory.takeEffects(from, r.slide);
+      },
+    });
+    reg.register({
+      id: 'anim.paste',
+      shortcut: 'Alt+Shift+V',
+      isEnabled: (s) => s.hasSelection && keyMemory.effects !== null,
+      run: () => {
+        if (keyMemory.effects) run({ cmd: 'copyAnimations', ...keyMemory.effects });
+      },
+    });
     reg.register({
       id: 'anim.drawPath',
       isEnabled: sel,
@@ -3764,6 +3839,11 @@ function SlideEditorInner({
     // History and selection.
     simple('edit.undo', { cmd: 'undo' }, (s) => s.canUndo, 'Ctrl+Z');
     simple('edit.redo', { cmd: 'redo' }, (s) => s.canRedo, 'Ctrl+Y');
+    reg.register({
+      id: 'slide.selectAll',
+      isEnabled: deck,
+      run: () => setSlideSel(Array.from({ length: count }, (_, i) => i)),
+    });
     simple('edit.selectAll', { cmd: 'selectAll' }, deck, 'Ctrl+A');
     // Find (Ctrl+F) and Replace (Ctrl+H) in the texts of the deck.
     reg.register({
@@ -3771,6 +3851,26 @@ function SlideEditorInner({
       shortcut: 'Ctrl+F',
       isEnabled: deck,
       run: () => setFindMode('find'),
+    });
+    // Shift+F4: the last search goes on, without its dialog.
+    reg.register({
+      id: 'edit.findNext',
+      shortcut: 'Shift+F4',
+      isEnabled: deck,
+      run: (s) =>
+        guard(async () => {
+          const last = keyMemory.find;
+          if (!last) return setFindMode('find');
+          const { query, opts } = last;
+          const run = (c: SlideCommand) => ctrl.run(c);
+          const hit = await findNext(run, s.count ?? 0, s.current, last.hit, query, opts);
+          keyMemory.searched({ query, opts, hit });
+          setStatus(
+            hit
+              ? t('slideEditor.find.found', { slide: hit.slide + 1 })
+              : t('slideEditor.find.notFound'),
+          );
+        }),
     });
     reg.register({
       id: 'edit.replace',
@@ -3813,7 +3913,7 @@ function SlideEditorInner({
       run: () => guard(() => ctrl.repeat()),
     });
     // The Help tab.
-    reg.register({ id: 'help.search', run: () => setSearchOpen(true) });
+    reg.register({ id: 'help.search', shortcut: 'F1', run: () => setSearchOpen(true) });
     reg.register({
       id: 'help.training',
       isEnabled: deck,
@@ -4462,6 +4562,7 @@ function SlideEditorInner({
       });
     reg.register({
       id: 'view.fitWindow',
+      shortcut: 'Ctrl+Alt+O',
       isEnabled: deck,
       isChecked: () => stageZoom === null,
       run: async () => setStageZoom(null),
@@ -4633,6 +4734,7 @@ function SlideEditorInner({
     const chart = (s: SlideEditorState) => !!s.isChart;
     reg.register({ id: 'chart.edit', isEnabled: chart, run: () => openChart() });
     reg.register({ id: 'chart.changeType', isEnabled: chart, run: () => openChart('type') });
+    reg.register({ id: 'chart.font', isEnabled: chart, run: () => setChartFontOpen(true) });
     reg.register({ id: 'chart.saveTemplate', isEnabled: chart, run: () => setSaveTemplate(true) });
     // These two work on the cells of the open data window.
     const cells = (s: SlideEditorState) => chart(s) && !!s.chartData;
@@ -4715,7 +4817,7 @@ function SlideEditorInner({
       isChecked: (s) => !s.alignToSlide && s.multi,
       run: () => setAlignToSlide(false),
     });
-    simple('arrange.regroup', { cmd: 'regroup' }, (s) => !!s.canRegroup);
+    simple('arrange.regroup', { cmd: 'regroup' }, (s) => !!s.canRegroup, 'Ctrl+Shift+J');
     simple('shape.reroute', { cmd: 'rerouteConnectors' }, (s) => !!s.isGlued);
     registerMasterCommands(reg, {
       run,
@@ -4779,6 +4881,8 @@ function SlideEditorInner({
     });
     return reg;
   }, [
+    keyMemory,
+    setSlideSel,
     autoPlay,
     sizeSlides,
     playOnStage,
@@ -4987,6 +5091,7 @@ function SlideEditorInner({
     () =>
       registry.register({
         id: 'insert.equation',
+        shortcut: 'Alt+=',
         isEnabled: (s) => s.hasDeck && !s.multi,
         run: newEquation,
       }),
@@ -5236,6 +5341,13 @@ function SlideEditorInner({
   const slideMenuOpen = useRef<(m: SlideMenu) => void>(() => {});
   /** Digits typed in the show (a slide number, then Enter). */
   const showDigits = useRef('');
+  /** Zooms the slide by one step (set once its size is known, below). */
+  const zoomBy = useRef<(by: 1 | -1) => void>(() => {});
+  /** One clip is selected. */
+  const playClip = useRef(false);
+  useEffect(() => {
+    playClip.current = !!selectedClip && !editing;
+  });
   /** When Shift+F10 opened the menu: the browser's own keyboard context menu event follows. */
   const keyMenuAt = useRef(-Infinity);
   // Shortcuts typed inside the shape text (format.*, edit.*).
@@ -5253,7 +5365,7 @@ function SlideEditorInner({
       };
       const id = cmd ? (inText[cmd.id] ?? cmd.id) : '';
       if (
-        /^format|^edit\.(undo|redo|repeat|find|replace)|^(file|show|view|insert|review|link|comment)\./.test(
+        /^format|^edit\.(undo|redo|repeat|find|findNext|replace)|^help\.search|^(file|show|view|insert|review|link|comment)\./.test(
           id,
         )
       ) {
@@ -5340,6 +5452,31 @@ function SlideEditorInner({
         return;
       }
       if (view === 'show' || view === 'presenter') {
+        // Its menu has its own keys; the list of keys closes with Esc.
+        if (showMenuAt) return;
+        if (showKeysOpen) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            setShowKeysOpen(false);
+          }
+          return;
+        }
+        const more = kioskOn ? null : showKey(e);
+        if (more) {
+          e.preventDefault();
+          if (typeof more === 'object') runShowMediaKey(more.media);
+          else if (more === 'menu') {
+            setShowMenuAt({
+              x: Math.round(window.innerWidth / 2),
+              y: Math.round(window.innerHeight / 2),
+            });
+          } else if (more === 'help') setShowKeysOpen(true);
+          else if (more === 'grid') setGridOpen((g) => !g);
+          else if (more === 'ink') setInkShown((v) => !v);
+          else if (more === 'pointer') setPointerHidden((v) => !v);
+          else exec('show.captions');
+          return;
+        }
         // Presenter tools (BlueSlide's own keys): Ctrl+P pen, Ctrl+I highlighter,
         // Ctrl+L laser, Ctrl+E eraser, Ctrl+A pointer, E clear ink, G grid, Z zoom.
         if (!kioskOn) {
@@ -5377,15 +5514,7 @@ function SlideEditorInner({
           if (!e.ctrlKey && !e.metaKey && !e.altKey && (k === 's' || e.key === '+')) {
             // S (or +): stop / start the automatic advance.
             e.preventDefault();
-            const paused = !autoPausedRef.current;
-            autoPausedRef.current = paused;
-            setAutoPaused(paused);
-            if (paused) {
-              if (autoTimer.current) clearTimeout(autoTimer.current);
-            } else {
-              const info = showCache.peek(pos.slide);
-              if (info) onShowIdle(info, 0);
-            }
+            pauseShow();
             return;
           }
           if (!e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -5454,7 +5583,13 @@ function SlideEditorInner({
           return;
         }
       }
-      if (isContextMenuKey(e) && view === 'normal' && count > 0) {
+      if (
+        isContextMenuKey(e) &&
+        view === 'normal' &&
+        count > 0 &&
+        // A section header opens its own menu.
+        !document.activeElement?.closest('[data-section-header]')
+      ) {
         e.preventDefault();
         keyMenuAt.current = e.timeStamp;
         const thumb = document.activeElement?.closest('[data-slide-thumbs] button');
@@ -5523,7 +5658,7 @@ function SlideEditorInner({
         } else if (mod && k === 'd') exec('slide.duplicate');
         else if (mod && !e.shiftKey && k === 'a') {
           // Ctrl+A in the slide panel: every slide.
-          setSlideSel(Array.from({ length: count }, (_, i) => i));
+          exec('slide.selectAll');
         } else if (mod && (up || e.key === 'ArrowDown') && many) {
           const sel = selectedSlides();
           const first = sel[0]!;
@@ -5557,6 +5692,32 @@ function SlideEditorInner({
         // Keys typed while the text editor is still opening follow the key that opened it.
         e.preventDefault();
         setEditing((x) => (x ? { ...x, insert: (x.insert ?? '') + e.key } : x));
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && platform.kind === 'desktop') {
+        // Ctrl+Q closes; Ctrl++ (number pad) and Ctrl+- zoom. A browser keeps these keys.
+        const by = e.code === 'NumpadAdd' ? 1 : e.key === '-' ? -1 : 0;
+        if (e.key.toLowerCase() === 'q') {
+          e.preventDefault();
+          exec('file.close');
+          return;
+        }
+        if (by && view === 'normal' && count > 0) {
+          e.preventDefault();
+          zoomBy.current(by);
+          return;
+        }
+      }
+      if (mod && e.shiftKey && !e.altKey && e.key === 'Tab' && count > 0) {
+        // The slides beside the slide, or their outline.
+        e.preventDefault();
+        exec(view === 'outline' ? 'view.normal' : 'view.outline');
+        return;
+      }
+      if (mod && e.key === ' ' && !e.shiftKey && !e.altKey && playClip.current) {
+        // Ctrl+Space on a clip plays it (on a text it clears the formatting).
+        e.preventDefault();
+        exec('media.play');
         return;
       }
       // The selection as the engine last reported it: a key typed right after a click must
@@ -5691,6 +5852,10 @@ function SlideEditorInner({
     showCache,
     placed,
     onShowIdle,
+    pauseShow,
+    showMenuAt,
+    showKeysOpen,
+    platform.kind,
     deleteSlides,
     moveSlides,
     selectedSlides,
@@ -6049,6 +6214,15 @@ function SlideEditorInner({
   const allRibbonTabs = addins.applyTabs(
     withMediaTabs(ribbonTabs, mediaTools.tabs, selectedClip?.kind === 'video'),
   );
+  const listMenu = (kind: 'bullet' | 'number') =>
+    listLines(kind === 'bullet' ? BULLETS : NUMBERS, {
+      now: edit?.format?.bullet,
+      label: (sample) => t('listLibrary.item', { sample }),
+      none: t('slideBullets.none'),
+      more: t('slideBullets.more'),
+      onPick: (bullet) => run({ cmd: 'formatText', format: { kind: 'bullet', bullet } }),
+      onMore: () => exec(kind === 'bullet' ? 'format.bulletsDialog' : 'format.numberingDialog'),
+    });
   // Commands on no tab (Delete…) keep their entry in the context menus.
   const menuLookup = ribbonMenuLookup(
     [...allRibbonTabs, searchOnlyTab(ribbonContext)],
@@ -6059,24 +6233,38 @@ function SlideEditorInner({
       (id) => exec(id),
     ),
   );
-  const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), (m) => {
+  /** The small toolbar: over selected text, or over the menu of a shape. */
+  const [mini, setMini] = useState<{ x: number; y: number; shape?: boolean } | null>(null);
+  const menuClosed = () => {
+    // A click in the bar closes the menu only.
+    if (!document.querySelector('[data-testid="mini-toolbar"]:hover')) setMini(null);
+  };
+  const resolveSlideMenu = (m: SlideMenu) => {
     const onLink = !!linkOf(m.action);
-    const copied = ctrl.shapesCopy;
-    const layout = allRibbonTabs
-      .flatMap((tb) => tb.groups.flatMap((g) => g.items))
-      .find((i) => i.id === 'slide.layout');
+    const onTabs = allRibbonTabs.flatMap((tb) => tb.groups.flatMap((g) => g.items));
+    const layout = onTabs.find((i) => i.id === 'slide.layout');
+    const diagrams = onTabs.find((i) => i.menu?.[0]?.id.startsWith('format.toSmartArt.'));
     const lookup = withSubmenus(menuLookup, {
+      name: (id) => t(`contextMenu.${id.replace('.', '_')}`),
+      icon: (n) => (hasIcon(n) ? <Icon name={n} size={16} /> : undefined),
       layout: layout ? { label: layout.label, items: layout.menu ?? [] } : null,
-      paste: {
-        label: t('slideView.pasteOptions'),
-        choices: copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [],
-        name: (c) => t(`pasteOptions.slide.${c}`),
-        onPick: (c) => void pasteSpecialAs(c, null).catch(fail),
-      },
+      diagrams: diagrams ? { label: diagrams.label, items: diagrams.menu ?? [] } : null,
+      lists: { bullets: listMenu('bullet'), numbering: listMenu('number') },
+      chartPart: t('contextMenu.chart_formatPart', {
+        part: state.chartElements
+          ? chartElementName(chartElement, state.chartElements, t)
+          : t('chartFormat.element.chartArea'),
+      }),
     });
-    const lines = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
+    const plain = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
       const e = lookup(id);
       return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+    });
+    const lines = withPasteOptions(plain, m.offer ?? null, {
+      heading: t('contextMenu.pasteHeading'),
+      name: (c) => t(`pasteOptions.slide.${c}`),
+      icon: (name, size) => <Icon name={name} size={size} />,
+      onPick: (c) => void pasteSpecialAs(c, m.offer?.clip ?? null).catch(fail),
     });
     // Synonyms of the word at the caret of the edited text (CORE-THES-001).
     const synonyms =
@@ -6090,15 +6278,47 @@ function SlideEditorInner({
             () => exec('review.thesaurus'),
           )
         : null;
-    return synonyms ? [...lines, { separator: true } as const, synonyms] : lines;
-  });
+    return withAccessKeys(
+      synonyms ? [...lines, { separator: true } as const, { ...synonyms, accessKey: 'y' }] : lines,
+      SLIDE_MENU_KEYS,
+    );
+  };
+  const slideMenu = useContextMenu<SlideMenu>(
+    t('contextMenu.label'),
+    resolveSlideMenu,
+    menuClosed,
+    menuSearch([...allRibbonTabs, searchOnlyTab(ribbonContext)], {
+      placeholder: t('contextMenu.search'),
+      noResults: t('commandSearch.noResults'),
+    }),
+  );
+  /** What the clipboard offers here. A browser would ask before it lets the system's be read, so
+   *  there only the copy of this presentation counts. */
+  const pasteOffer = async (): Promise<SlidePasteOffer | null> => {
+    const read = platform.clipboard.direct
+      ? ctrl.clipboardForPaste(() =>
+          Promise.resolve()
+            .then(() => platform.clipboard.read?.())
+            .catch(() => undefined),
+        )
+      : Promise.resolve(null);
+    const late = new Promise<undefined>((done) => setTimeout(() => done(undefined), 150));
+    const clip = await Promise.race([read, late]).catch(() => undefined);
+    return clip === undefined ? null : { choices: pasteWays(ctrl, clip), clip };
+  };
+  /** The menu of the slide panel: only slides are pasted there. */
+  const openThumbMenu = async (at: { x: number; y: number }) => {
+    const offer = ctrl.last?.clip === 'slides' ? await pasteOffer() : null;
+    slideMenu.open({ ...at, context: 'thumbnail', offer });
+  };
   /** Opens a menu; the text menu of an edited text first looks the word at the caret up. */
   const openSlideMenu = async (m: SlideMenu, word?: string | null) => {
     thesMenu.prepare(
       m.context === 'text' && editing ? (word ?? slideWordAtCaret(edit)?.word) : null,
     );
     const action = (await ctrl.run({ cmd: 'actionInfo' }))?.action;
-    slideMenu.open({ ...m, action });
+    slideMenu.open({ ...m, action, offer: editing ? null : await pasteOffer() });
+    if (m.context === 'shape') setMini({ x: m.x, y: m.y, shape: true });
   };
   useEffect(() => {
     ribbonTabsRef.current = allRibbonTabs;
@@ -6142,7 +6362,6 @@ function SlideEditorInner({
   };
 
   // Mini toolbar over text selected with the mouse in a shape (CORE-UI-003).
-  const [mini, setMini] = useState<{ x: number; y: number } | null>(null);
   const homeItems = new Map<string, RibbonItem>(
     ribbonTabs.flatMap((tb) =>
       tb.groups.flatMap((g) =>
@@ -6242,6 +6461,7 @@ function SlideEditorInner({
         }}
         onGrid={() => setGridOpen(true)}
         penColor={setup.penColor}
+        inkShown={inkVisible}
       >
         {showStage(width)}
       </ShowSurface>
@@ -6258,6 +6478,47 @@ function SlideEditorInner({
       onDismiss={() => setLinkNotice(null)}
     />
   );
+  const showMenuHost = (): ShowMenuHost => ({
+    first: showAt === 0 && pos.click === 0,
+    onMove: moveShow,
+    onLastViewed: viewed.last === null ? null : () => gotoShow(viewed.last ?? 0),
+    onGrid: () => setGridOpen(true),
+    zoomed: zoom.scale > 1,
+    onZoom: () => (zoom.scale > 1 ? setZoom(NO_ZOOM) : setTool('zoom')),
+    customShows: (customShows ?? []).map((s) => ({
+      name: s.name,
+      onStart: () => startShow(0, view === 'presenter', { custom: s.id }),
+    })),
+    onPresenter: view === 'show' ? () => setView('presenter') : null,
+    cover: black ? 'black' : white ? 'white' : 'none',
+    onCover: (c) => {
+      const next = toggleCover(black ? 'black' : white ? 'white' : 'none', c);
+      setBlack(next === 'black');
+      setWhite(next === 'white');
+    },
+    inkShown,
+    onInkShown: () => setInkShown((v) => !v),
+    hasInk: ink.strokes(pos.slide).length > 0,
+    onClearInk: () => {
+      ink.clear(pos.slide);
+      setInkRev((n) => n + 1);
+    },
+    tool,
+    onTool: (k) => {
+      setPointerHidden(false);
+      setTool(k);
+    },
+    paused:
+      setup.useTimings && showCache.peek(pos.slide)?.transition?.advanceAfterMs ? autoPaused : null,
+    onPause: pauseShow,
+    onKeys: () => setShowKeysOpen(true),
+    onEnd: endShow,
+  });
+  /** A right click in the show opens its menu; a kiosk has none. */
+  const openShowMenu = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    if (!kioskOn) setShowMenuAt({ x: e.clientX, y: e.clientY });
+  };
   const showOverlays = (
     <>
       {gridOpen && (
@@ -6316,6 +6577,13 @@ function SlideEditorInner({
       {rec?.session?.video && <CameraPreview session={rec.session} corner={rec.opts.corner} />}
       {captionSettings.enabled && <CaptionOverlay captions={captions} settings={captionSettings} />}
       {linkPrompt}
+      {showKeysOpen && <ShowKeysPanel onClose={() => setShowKeysOpen(false)} />}
+      <ShowMenu
+        at={showMenuAt}
+        host={showMenuHost}
+        kiosk={kioskOn}
+        onClose={() => setShowMenuAt(null)}
+      />
     </>
   );
 
@@ -6338,6 +6606,10 @@ function SlideEditorInner({
         setSectionPick(k);
         setSectionRename(true);
       }}
+      onMenu={(at) => {
+        setSectionPick(k);
+        slideMenu.open({ ...at, context: 'section' });
+      }}
     />
   );
   const thumbs = (
@@ -6351,7 +6623,7 @@ function SlideEditorInner({
         // Beside or under the slides: the same menu, New Slide first.
         if (e.target !== e.currentTarget || !count) return;
         e.preventDefault();
-        slideMenu.open({ x: e.clientX, y: e.clientY, context: 'thumbnail' });
+        void openThumbMenu({ x: e.clientX, y: e.clientY });
       }}
     >
       {entries.map((en) => {
@@ -6405,12 +6677,12 @@ function SlideEditorInner({
               if (e.timeStamp - keyMenuAt.current < 600) return;
               // A right click inside the selection keeps it.
               if (slideSel.length > 1 && slideSel.includes(i)) {
-                slideMenu.open({ x: e.clientX, y: e.clientY, context: 'thumbnail' });
+                void openThumbMenu({ x: e.clientX, y: e.clientY });
                 return;
               }
               setSlideSel([]);
               if (i !== shown) goTo(i);
-              slideMenu.open({ x: e.clientX, y: e.clientY, context: 'thumbnail' });
+              void openThumbMenu({ x: e.clientX, y: e.clientY });
             }}
             onDragStart={(e) => {
               setDragFrom(i);
@@ -6472,13 +6744,17 @@ function SlideEditorInner({
     },
     [stageRef],
   );
+  const zoomStep = (by: number) =>
+    setStageZoom(Math.min(4, Math.max(0.1, Math.round((shownZoom + by / 10) * 10) / 10)));
+  useEffect(() => {
+    zoomBy.current = zoomStep;
+  });
   useSlideWheel(stageEl, {
     turn: (by) => {
       const to = Math.max(0, Math.min(count - 1, shown + by));
       if (count > 0 && to !== shown) goTo(to);
     },
-    zoom: (by) =>
-      setStageZoom(Math.min(4, Math.max(0.1, Math.round((shownZoom + by / 10) * 10) / 10))),
+    zoom: zoomStep,
   });
   const uiLanguage = t(`spell.lang.${i18n.language}`, { defaultValue: i18n.language });
   // Status bar texts (also the current values in its "customise" checklist).
@@ -6561,7 +6837,17 @@ function SlideEditorInner({
       {objects.dialogs}
       {mediaTools.dialogs}
       {slideMenu.element}
-      {mini && miniItems.length > 0 && !slideMenu.menu && editing && (
+      {mini?.shape && (
+        <MiniToolbar
+          x={mini.x}
+          y={mini.y}
+          items={shapeBarItems(ribbonTabs)}
+          label={t('contextMenu.quickBar')}
+          overMenu
+          onClose={() => setMini(null)}
+        />
+      )}
+      {mini && !mini.shape && miniItems.length > 0 && !slideMenu.menu && editing && (
         <MiniToolbar
           x={mini.x}
           y={mini.y}
@@ -6695,6 +6981,7 @@ function SlideEditorInner({
         />
       )}
       <FindReplaceDialog
+        onSearch={(f) => keyMemory.searched(f)}
         mode={findMode}
         onClose={() => setFindMode(null)}
         run={(c) => ctrl.run(c)}
@@ -7492,6 +7779,7 @@ function SlideEditorInner({
                           objects={edit?.objects ?? []}
                           selected={(edit?.selection ?? []).map((o) => o.id)}
                           run={run}
+                          runAll={(cmds) => void runAsOne(cmds).catch(fail)}
                         />
                       ),
                     } satisfies TaskPaneDef,
@@ -7711,6 +7999,12 @@ function SlideEditorInner({
                   sortOver === i && sortFrom !== null && sortFrom !== i ? styles.thumbDrop : ''
                 }`}
                 onClick={() => goTo(i)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setSlideSel([]);
+                  if (i !== shown) goTo(i);
+                  void openThumbMenu({ x: e.clientX, y: e.clientY });
+                }}
                 onDoubleClick={() => {
                   goTo(i);
                   setView('normal');
@@ -7804,15 +8098,7 @@ function SlideEditorInner({
         </div>
       )}
       {view === 'show' && (
-        <div
-          className={styles.show}
-          ref={showRef}
-          onClick={clickShow}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            moveShow('prev');
-          }}
-        >
+        <div className={styles.show} ref={showRef} onClick={clickShow} onContextMenu={openShowMenu}>
           {pos.slide < count ? (
             surface(fit(slideSize, { width: window.innerWidth, height: window.innerHeight }).width)
           ) : (
@@ -7823,7 +8109,7 @@ function SlideEditorInner({
       )}
       {view === 'presenter' && (
         <div className={styles.presenter}>
-          <div className={styles.presenterMain} ref={stageRef}>
+          <div className={styles.presenterMain} ref={stageRef} onContextMenu={openShowMenu}>
             {pos.slide < count ? (
               surface(main.width)
             ) : (
@@ -7993,6 +8279,14 @@ function SlideEditorInner({
           onClose={() => setChartDialog(null)}
           onApply={applyChart}
           preview={previewChart}
+        />
+      )}
+      {chartFontOpen && state.chartElements && (
+        <ChartFontDialog
+          text={state.chartElements.text}
+          fonts={FONTS}
+          onApply={(elements) => run({ cmd: 'setChart', elements })}
+          onClose={() => setChartFontOpen(false)}
         />
       )}
       {saveTemplate && (

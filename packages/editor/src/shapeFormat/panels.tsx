@@ -155,18 +155,30 @@ const Transparencies = ({ of, pick }: { of: 'fill' | 'line'; pick: Pick }) => {
 };
 
 /** A sample of a pattern: `tile` has 8 rows of 8 pixels, bit 7 the left one. */
-function PatternSample({ tile, fg, bg }: { tile: readonly number[]; fg: string; bg: string }) {
+export function PatternSample({
+  tile,
+  fg,
+  bg,
+  width = 32,
+  height = 24,
+}: {
+  tile: readonly number[];
+  fg: string;
+  bg: string;
+  width?: number;
+  height?: number;
+}) {
   const id = useId();
   const pixels = tile.flatMap((row, y) =>
     Array.from({ length: 8 }, (_, x) => ((row >> (7 - x)) & 1 ? `M${x} ${y}h1v1h-1z` : '')),
   );
   return (
-    <svg width="32" height="24" shapeRendering="crispEdges" aria-hidden="true">
+    <svg width={width} height={height} shapeRendering="crispEdges" aria-hidden="true">
       <pattern id={id} width="8" height="8" patternUnits="userSpaceOnUse">
         <rect width="8" height="8" fill={bg} />
         <path fill={fg} d={pixels.join('')} />
       </pattern>
-      <rect width="32" height="24" fill={`url(#${id})`} />
+      <rect width={width} height={height} fill={`url(#${id})`} />
     </svg>
   );
 }

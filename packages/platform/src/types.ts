@@ -607,6 +607,7 @@ export type TableEdit =
     }
   | { kind: 'insertRow'; below: boolean }
   | { kind: 'insertCell'; right: boolean }
+  | { kind: 'insertCellDown' | 'deleteCellUp' }
   | { kind: 'insertColumn'; right: boolean }
   /** `whole`: every cell of the table (round 12). */
   | { kind: 'shading'; hex: string | null; whole?: boolean; pattern?: ShadingPatternSpec | null }
@@ -723,7 +724,15 @@ export interface StoryState {
   linked: boolean;
   /** The section has a previous section to link to. */
   canLink: boolean;
+  /** Objects of headers and footers beside the document text (points): never faded with it. */
+  objects?: SelRect[];
+  /** The text of a shape or text box in the open header or footer is being edited. */
+  textBox?: boolean;
 }
+
+/** The text of a shape or text box is being edited, in the document or in a header. */
+export const inTextBox = (story: StoryState | null | undefined): boolean =>
+  story?.kind === 'textBox' || !!story?.textBox;
 
 /** A footnote or endnote (mirrors `bo_edit::section::NoteInfo`). */
 export interface NoteInfo {
@@ -1130,6 +1139,9 @@ export interface ListLevelSpec {
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
 export type ListNumbering = { kind: 'restart'; value: number } | { kind: 'continue' };
 
+/** What a comparison of two documents can leave alone. */
+export type CompareIgnored = 'formatting' | 'case' | 'whiteSpace' | 'tables';
+
 /** Editing command sent to the engine (JSON bridge, ADR-0008). */
 export type EditCommand =
   | import('./security').SecurityCommand
@@ -1256,6 +1268,8 @@ export type EditCommand =
   | { cmd: 'setPageSetup'; setup: PageSetupSpec; scope?: 'section' | 'document' | 'forward' }
   /** Manage Styles › Set Defaults: §17.7.5.1 docDefaults from FindFormat fields (round 13). */
   | { cmd: 'setDocDefaults'; format: Record<string, string | number | boolean> }
+  /** Remove Header / Remove Footer: what `page` shows there, on every page that has the same. */
+  | { cmd: 'removeHeaderFooter'; page: number; header: boolean }
   | { cmd: 'setHeaderOptions'; titlePage?: boolean; evenAndOdd?: boolean }
   | { cmd: 'setHeaderLink'; linked: boolean }
   | { cmd: 'editNote'; endnote?: boolean; id: number }
@@ -1359,7 +1373,18 @@ export type EditCommand =
   | { cmd: 'fixAdminFormat'; ids?: string[] }
   | { cmd: 'review' | 'acceptAllRevisions' | 'rejectAllRevisions' }
   /** Compare with an original (.docx / .odt / .doc): the differences become tracked changes. */
-  | { cmd: 'compareWith'; name: string; base64: string }
+  | {
+      cmd: 'compareWith';
+      name: string;
+      base64: string;
+      author?: string;
+      /** Differences left alone. */
+      ignore?: CompareIgnored[];
+      /** Marks changed characters instead of whole words. */
+      characters?: boolean;
+    }
+  /** A page of the text before (or, `revised`, after) all tracked changes. */
+  | { cmd: 'sourceDocument'; revised: boolean; page: number }
   /** Combine with another reviewer's copy: both reviewers' changes as tracked changes. */
   | { cmd: 'combineWith'; name: string; base64: string }
   | { cmd: 'setTrackChanges'; on: boolean }
@@ -1539,7 +1564,11 @@ export type EditCommand =
       leader?: 'dot' | 'hyphen' | 'underscore' | 'none';
       /** More than one: the table gets a continuous section with that many columns. */
       columns?: number;
+      /** Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay as they are. */
+      format?: string;
     }
+  /** Mark index entries by a list: a document with a table of texts and their entries. */
+  | { cmd: 'autoMarkIndex'; name: string; base64: string }
   /** Mark the selection as an index entry (XE); `all`: every paragraph's first occurrence too. */
   | { cmd: 'markIndexEntry'; mark: IndexMark; all?: boolean }
   /** Mark the selection as a citation (TA); `all`: later mentions too. */
@@ -1589,6 +1618,10 @@ export type EditCommand =
   | { cmd: 'applyThemeEffects'; id: string }
   /** Design › Customize Colors / Fonts: twelve clrScheme colours (RRGGBB) and / or major / minor Latin fonts, named. */
   | { cmd: 'applyThemeParts'; colors?: string[]; major?: string; minor?: string; name?: string }
+  /** An own document style set: the looks of Title, Heading 1 and Heading 2. */
+  | { cmd: 'applyHeadLooks'; heads: HeadLook[] }
+  /** Spacing of the default paragraph style (twips, lines in 240ths); none: the defaults. */
+  | { cmd: 'setDefaultSpacing'; before?: number; after?: number; line?: number }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001): `inspect`, `inspectRemove`, `inspectKeep` → `inspection`. */
@@ -1798,10 +1831,22 @@ export interface TocState {
 }
 
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
+/** Look of a title or heading style: half-points and twips. */
+export interface HeadLook {
+  size: number;
+  bold: boolean;
+  caps: boolean;
+  spacing: number;
+}
+
 export interface DesignState {
+  /** Title, Heading 1 and Heading 2 as they look now. */
+  headLooks?: HeadLook[];
   pageColor: string | null;
   /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
   pageColorTheme?: string;
+  /** Fill effect of the page over `pageColor`. */
+  pageFill?: PageFill | null;
   /**
    * Colours of the document's theme by `ST_ThemeColor` value (§17.18.97): background 1, text 1,
    * background 2, text 2, accents 1 to 6. A colour in a command is `RRGGBB` or, for a theme
@@ -2107,6 +2152,8 @@ export interface EditResult {
   objectPicture?: { data: string; ext: string } | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
+  /** Answer of `sourceDocument`: a page as a PNG (base64), its size in points. */
+  sourceDocument?: { pages: number; width: number; height: number; picture: string } | null;
   /** Answer of `patternFills`. */
   patternFills?: import('./picture').PatternFills;
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
@@ -3163,6 +3210,8 @@ export type SlideCommand =
   /** AutoCorrect as you type: set (`options`), restore defaults (`reset`) or query. */
   | { cmd: 'autoCorrect'; options?: AutoCorrectOptions; reset?: boolean }
   | { cmd: 'formatText'; format: SlideTextFormat; range?: [number, number] }
+  /** The paragraphs of the text selection one place up or down. */
+  | { cmd: 'moveParagraphs'; up: boolean }
   | { cmd: 'textSelect'; id?: number; start: number; end: number; cell?: [number, number] }
   | { cmd: 'textHit'; x: number; y: number; extend?: boolean }
   | { cmd: 'cellTextHit'; x: number; y: number }
@@ -3215,8 +3264,8 @@ export type SlideCommand =
   | ({ cmd: 'setAnimation'; index: number } & SlideAnimSpec)
   | { cmd: 'removeAnimation'; index: number }
   | { cmd: 'moveAnimation'; from: number; to: number }
-  /** Animation painter: the selected shapes get the effects of shape `from`. */
-  | { cmd: 'copyAnimations'; from: number }
+  /** Animation painter: the selected shapes get the effects of shape `from` (of `slide`). */
+  | { cmd: 'copyAnimations'; from: number; slide?: number }
   | { cmd: 'show'; slide: number }
   | {
       cmd: 'insertChart';
@@ -4043,7 +4092,7 @@ export interface SlideEditResult {
   info: DocInfo;
   slide: number;
   /** Top-level shapes of the current slide (what can trigger an effect). */
-  objects?: { id: number; name: string }[];
+  objects?: { id: number; name: string; hidden?: boolean }[];
   selection: SlideShapeInfo[];
   bounds: SlideBox | null;
   handles: SlideHandle[];

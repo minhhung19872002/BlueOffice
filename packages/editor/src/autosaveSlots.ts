@@ -29,6 +29,25 @@ export interface RecoveryCopy {
   name: string;
 }
 
+/**
+ * `work` for a timer, not begun again before it is through: the shell keeps only the last copies
+ * that were taken, so where writing is slower than the timer none would ever be stored.
+ */
+export function oneAtATime(work: () => Promise<void> | undefined): () => void {
+  let busy = false;
+  return () => {
+    if (busy) return;
+    const running = work();
+    if (!running) return;
+    busy = true;
+    void running
+      .catch(() => {})
+      .finally(() => {
+        busy = false;
+      });
+  };
+}
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -170,8 +189,13 @@ export class AutosaveSlots {
   }
 
   private async put(id: string, name: string, content: Uint8Array | TakenCopy): Promise<void> {
-    await this.list((ids) => (ids.includes(id) ? ids : [...ids, id]));
-    await this.offline.put(`${id}.name`, enc.encode(name));
+    try {
+      await this.list((ids) => (ids.includes(id) ? ids : [...ids, id]));
+      await this.offline.put(`${id}.name`, enc.encode(name));
+    } catch (e) {
+      await this.forget(content);
+      throw e;
+    }
     if (content instanceof Uint8Array) await this.offline.put(this.file(id), content);
     else await content.store(this.file(id));
   }

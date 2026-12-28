@@ -83,7 +83,7 @@ impl Engine {
     /// other programs cannot draw.
     pub(crate) fn draw_selection(&mut self) {
         let edited = |e: &Self| {
-            let sub = (e.hf.as_ref().map(|h| &h.sub)).or(e.textbox.as_ref().map(|t| &t.sub));
+            let sub = (e.textbox.as_ref().map(|t| &t.sub)).or(e.hf.as_ref().map(|h| &h.sub));
             let s = sub.or(e.session.as_ref())?;
             let objects = s.objects_to_draw(&s.copied());
             let doc = frame(s.doc(), &objects);
@@ -93,8 +93,8 @@ impl Engine {
             return;
         };
         let drawn = self.drawn(&doc, &objects);
-        let sub = (self.hf.as_mut().map(|h| &mut h.sub))
-            .or(self.textbox.as_mut().map(|t| &mut t.sub))
+        let sub = (self.textbox.as_mut().map(|t| &mut t.sub))
+            .or(self.hf.as_mut().map(|h| &mut h.sub))
             .or(self.session.as_mut());
         if let Some(s) = sub {
             s.set_drawn(&objects, drawn);

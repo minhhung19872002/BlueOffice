@@ -114,6 +114,16 @@ pub fn kind_of(pres: &Presentation, slide: usize, id: u32) -> Option<Kind> {
     }
 }
 
+/// Shape `id` is a placeholder for the text of the slide (§19.7.10 `ST_PlaceholderType`: `body`,
+/// `subTitle` and `obj`, which is left out in files).
+pub(crate) fn is_body(pres: &Presentation, slide: usize, id: u32) -> bool {
+    let Some(ShapeNode::Shape(s)) = node_by_id(pres, slide, id) else {
+        return false;
+    };
+    (s.nv.placeholder.as_ref())
+        .is_some_and(|p| matches!(p.kind.as_deref(), None | Some("body" | "obj" | "subTitle")))
+}
+
 /// The build of an effect as the UI shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

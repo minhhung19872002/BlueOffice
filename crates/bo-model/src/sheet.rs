@@ -250,6 +250,9 @@ pub struct Opaque {
     pub workbook_rels: Vec<OpaqueRel>,
     /// Content type of the workbook part (e.g. macro-enabled), when not the default.
     pub workbook_content_type: Option<String>,
+    /// What the file had unused when it was read.
+    #[serde(default)]
+    pub as_read: crate::as_read::AsRead,
 }
 
 /// An attribute kept verbatim (qualified name, unescaped value).
@@ -1677,6 +1680,9 @@ pub struct Chart {
     /// The group it is in; it has no anchor of its own there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_group: Option<ChartInGroup>,
+    /// Alternative text of its frame (`xdr:cNvPr@descr`, §20.5.2.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descr: Option<String>,
     /// Title text (rich text runs concatenated, or the cached `strRef` value).
     pub title: Option<String>,
     /// An automatic title (§21.2.2.210 `c:title` without `c:tx`, §21.2.2.7 autoTitleDeleted

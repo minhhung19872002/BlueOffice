@@ -1,11 +1,18 @@
 // @vitest-environment happy-dom
 import '@blueoffice/i18n';
-import { SLIDE_MENUS, SLIDE_SUBMENUS, hasIcon, isEntry, resolveMenu } from '@blueoffice/ui';
+import {
+  SLIDE_MENUS,
+  SLIDE_SUBMENUS,
+  hasIcon,
+  isEntry,
+  resolveMenu,
+  withAccessKeys,
+} from '@blueoffice/ui';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BULLETS, NUMBERS } from '../src/bullets';
 import { ChartFontDialog, chartFontPatch } from '../src/chartFont';
-import { listLines, withSubmenus } from '../src/slideMenus';
+import { listLines, SLIDE_MENU_KEYS, withSubmenus } from '../src/slideMenus';
 
 afterEach(cleanup);
 
@@ -30,7 +37,6 @@ describe('slide menu entries', () => {
     layout: null,
     lists: { bullets: lines(), numbering: lines() },
     chartPart: 'Format Chart Area',
-    paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
   });
 
   it('bullets, numbering, picture and chart data open a submenu', () => {
@@ -56,6 +62,13 @@ describe('slide menu entries', () => {
       'table.select.table',
     ])
       expect(bare).not.toContain(id);
+  });
+
+  it('every entry has a letter', () => {
+    for (const m of Object.values(SLIDE_MENUS)) {
+      const lines = withAccessKeys(resolveMenu(m, lookup), SLIDE_MENU_KEYS).filter(isEntry);
+      expect(lines.filter((l) => !l.accessKey).map((l) => l.id)).toEqual([]);
+    }
   });
 
   it('a library marks the format of the text and applies another', () => {

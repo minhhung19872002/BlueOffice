@@ -2,7 +2,7 @@
 //! region of a boundary set ([`crate::geo`]) and filled from the colour scale (numbers) or with a
 //! colour per category (texts); the view fits the data's extent in the chosen projection.
 
-use super::{fmt_num, rect, Align, ColorFn, LabelFn, Ser, TEXT};
+use super::{rect, short_num, Align, ColorFn, LabelFn, Ser, TEXT};
 use crate::cells::resolve_ref;
 use crate::geo::{self, projection::Projection, LonLat, MapLevel};
 use crate::numfmt::Locale;
@@ -557,7 +557,7 @@ fn draw_legend_v(
         let lx = l + bw + 3.0;
         let mut put = |v: f64, y: f64| {
             label(
-                &fmt_num(v, locale),
+                &short_num(v, locale),
                 [lx, y - font, r, y + font],
                 Align::Left,
                 font,
@@ -620,7 +620,7 @@ fn draw_legend_h(
         let y = t + font;
         let mut put = |v: f64, x: f64| {
             label(
-                &fmt_num(v, locale),
+                &short_num(v, locale),
                 [x - font * 4.0, y, x + font * 4.0, b],
                 Align::Center,
                 font,

@@ -137,4 +137,45 @@ mod tests {
         }
         assert!(!is_xlsx_save(&InvokeBody::Raw(vec![])));
     }
+
+    /// A disk with room for `room` bytes more: what is written beyond that fails as there.
+    fn store_with_room(path: &std::path::Path, bytes: &[u8], room: usize) -> Result<(), String> {
+        let len = u64::try_from(bytes.len()).expect("length");
+        crate::stored(bo_savefile::write_from(path, len, &mut |f| {
+            f.write_all(&bytes[..bytes.len().min(room)])?;
+            if bytes.len() > room {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            Ok(())
+        }))
+    }
+
+    /// The good copy stays whole while there is no room, and the next one goes over it.
+    #[test]
+    fn a_full_disk_keeps_the_last_good_copy() {
+        let dir = std::env::temp_dir().join(format!("bo-copy-full-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let path = dir.join("copy.bin");
+        let typed = r#"{"cmd":"insertText","text":"more and more"}"#;
+        let mut e = bo_engine::Engine::with_bundled_fonts();
+        e.new_document("a.docx").expect("new");
+        let good = e.save_docx_later().and_then(PendingSave::write);
+        let good = good.expect("written");
+        store_with_room(&path, &good, usize::MAX).expect("stored");
+        for room in [0, 1, good.len() / 2] {
+            e.command_json(typed).expect("the document can be changed");
+            let next = e.save_docx_later().and_then(PendingSave::write);
+            let next = next.expect("written");
+            let full = store_with_room(&path, &next, room);
+            assert_eq!(full, Err(crate::DISK_FULL.to_owned()));
+            assert_eq!(std::fs::read(&path).expect("copy"), good, "{room}");
+            // Nothing half is left that would take the last room.
+            assert_eq!(std::fs::read_dir(&dir).expect("list").count(), 1);
+        }
+        let last = e.save_docx_later().and_then(PendingSave::write);
+        let last = last.expect("written");
+        store_with_room(&path, &last, usize::MAX).expect("there is room again");
+        assert_eq!(std::fs::read(&path).expect("copy"), last);
+        std::fs::remove_dir_all(&dir).expect("removed");
+    }
 }

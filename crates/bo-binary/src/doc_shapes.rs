@@ -7,12 +7,12 @@
 use crate::bytes::{i32_at, slice, u16_at, u32_at};
 use crate::doc::{fcl, Fib, Reader};
 use crate::doc_lost::DocLost;
-use crate::doc_pictures::{crop, rotation};
+use crate::doc_pictures::{crop, mirrored};
 use crate::ppt::children;
 use crate::ppt_draw::{fbse_picture, fill, line, DrawCtx, Env, PptFill, PptPicture, Props};
 use crate::ppt_geom::{adjust, outline, preset_for, text_warp, wrap_points, PptPath, PptSeg};
 use crate::ppt_text::Styles;
-use bo_model::picture::PictureFormat;
+use crate::turn::turn;
 use bo_model::shape_style::{
     LineArrow, LineFormat, ShapeGradient, ShapePicture, ShapeStop, ShapeStyle,
 };
@@ -265,8 +265,7 @@ impl Sp {
 
     /// The place of a shape on its side is that of what is seen; the element has its own.
     fn upright(&self, [x, y, w, h]: [i64; 4]) -> [i64; 4] {
-        let turned = rotation(&self.props) / 60_000;
-        if (45..135).contains(&turned) || (225..315).contains(&turned) {
+        if turn(&self.props, self.flags).on_side {
             let half = (w - h) / 2;
             [x.saturating_add(half), y.saturating_sub(half), h, w]
         } else {
@@ -328,7 +327,7 @@ impl Reader {
             height: Emu(size.1),
             anchor: None,
             crop: None,
-            rotation: rotation(p),
+            rotation: turn(p, s.flags).angle(),
             description: p.words(0x0381).unwrap_or_default(),
             shape: None,
             format: None,
@@ -341,14 +340,7 @@ impl Reader {
             let picture = (self.drawings.pictures.get(n as usize - 1).cloned()).flatten()?;
             image.media = self.media(picture);
             image.crop = crop(p);
-            let (flip_h, flip_v) = s.flips();
-            if flip_h || flip_v {
-                image.format = Some(Box::new(PictureFormat {
-                    flip_h,
-                    flip_v,
-                    ..PictureFormat::default()
-                }));
-            }
+            image.format = mirrored(s.flags);
             // fOleShape: an object of another program behind the picture
             if s.flags & 0x10 != 0 {
                 let text = self.drawings.texts.remove(&s.id);
@@ -551,7 +543,7 @@ impl Reader {
             height: Emu(h),
             anchor: None,
             crop: None,
-            rotation: rotation(&p),
+            rotation: turn(&p, own.flags).angle(),
             description: p.words(0x0381).unwrap_or_default(),
             shape: None,
             format: None,
@@ -695,7 +687,7 @@ fn descr(p: &Props) -> String {
 /// ECMA-376 Part 1, §20.1.7.6 xfrm: rotation and flips.
 fn turned(s: &Sp) -> String {
     let mut out = String::new();
-    let rot = rotation(&s.props);
+    let rot = turn(&s.props, s.flags).angle();
     if rot != 0 {
         let _ = write!(out, r#" rot="{rot}""#);
     }

@@ -1,0 +1,3 @@
+linux: test -p bo-binary -p bo-pptx -p bo-odf -p bo-engine --no-fail-fast
+linux: test --config ci-snap.toml -p bo-engine --test slides -- --nocapture
+windows: clippy -p bo-binary -p bo-pptx -p bo-odf -p bo-engine --all-targets -- -D warnings

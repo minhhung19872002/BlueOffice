@@ -1874,14 +1874,14 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 
 1. **Cột co theo nội dung** (§17.4.53 tblLayout, §17.4.72 tcW `auto`): bề rộng cột lấy theo chữ, không theo canh lề. Hàng đầu canh giữa trước đây
    làm mọi cột ngắn rộng thêm 18 pt, cột chữ hẹp đi và xuống dòng nhiều hơn; giờ sáu cột của bảng mẫu lệch dưới 0,1 pt.
-2. **Bề rộng ô và lưới** (§17.4.72 tcW, §17.4.16 gridCol, 220 bảng): bảng không có bề rộng riêng lấy cột theo ô, khác lưới một twip cũng tính; các hàng
+2. **Bề rộng ô và lưới** (§17.4.72 tcW, §17.4.16 gridCol, 208 bảng): bảng không có bề rộng riêng lấy cột theo ô, khác lưới một twip cũng tính; các hàng
    khác nhau thì lấy ô rộng nhất. Bảng có bề rộng riêng (`tblW` dxa) co các cột ấy theo tỉ lệ. Như nhau ở chế độ 14, 15, cố định hay tự động.
-3. **Dòng chạm mép** (448 dòng): dòng vừa khít còn ở lại, dài hơn từ 0,0008 pt là xuống dòng.
+3. **Dòng chạm mép** (252 dòng mỗi chế độ): dòng vừa khít còn ở lại, dài hơn từ 0,0008 pt là xuống dòng.
 4. **`isLgl`** (§17.9.4) đổi mọi số thành số thường nhưng giữ số 0 đứng đầu của `decimalZero`: "Section 1.01".
-5. **Gạch nối ở cuối trang hay cột** (§17.15.1.10, 46 cột chữ): từ chế độ 15, dòng cuối kết thúc giữa một từ thì sang trang sau, một lần (dòng trên nó
+5. **Gạch nối ở cuối trang hay cột** (§17.15.1.10, 47 cột chữ): từ chế độ 15, dòng cuối kết thúc giữa một từ thì sang trang sau, một lần (dòng trên nó
    được phép gạch nối), cả khi nó là dòng duy nhất của đoạn, và trước khi xét dòng mồ côi. Dấu gạch nối tuỳ chọn (§17.3.3.29) không bị xét; chế độ 14
    không có quy tắc này. Chỗ ngắt của năm từ thường gặp theo bản đối chiếu (ad-min-istra-tion, doc-u-men-ta-tion…).
-6. **Hình bao sát** (§20.4.2.20 wrapTight, wrapThrough, 8 đa giác, 3 chỗ đặt): từ chế độ 15, dòng giữ cả `distT` / `distB` với đa giác nên cạnh dốc đẩy
+6. **Hình bao sát** (§20.4.2.20 wrapTight, wrapThrough, 7 đa giác, 3 chỗ đặt): từ chế độ 15, dòng giữ cả `distT` / `distB` với đa giác nên cạnh dốc đẩy
    chữ ra thêm khoảng ấy nhân độ dốc; chế độ 14 chỉ dùng `distL` / `distR`.
 7. **Chân trang quanh hình đặt theo trang hay lề** (84 chân trang): từ chế độ 15, chân trang đứng ở chỗ nó có khi không có các hình ấy rồi chữ chảy
    quanh từ đó, có thể xuống quá mép trang; chế độ 14 không chảy quanh.

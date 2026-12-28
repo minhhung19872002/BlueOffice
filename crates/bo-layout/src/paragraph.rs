@@ -2744,7 +2744,7 @@ pub(crate) const MEASURE_WIDTH: f32 = 19_000.0;
 /// Slack allowed when a word is tested against the line's room (points). The reference
 /// word processor moves a word down once it passes the right edge by 0.006 pt (black-box:
 /// a framed paragraph whose `hSpace` moves from 198 to 200 twips pushes the line's last
-/// word down), so only float rounding is tolerated here. Layout round 20: 224 lines whose
+/// word down), so only float rounding is tolerated here. Layout round 20: 252 lines whose
 /// room is a whole number of twips fit at +0.0000 pt and break from +0.0008 pt on.
 const FIT_EPS: f32 = 0.0005;
 

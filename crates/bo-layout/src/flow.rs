@@ -785,7 +785,7 @@ pub(crate) fn wrap_area(
         // §20.4.2.20 wrapTight: text follows the edges of the wrap polygon
         // (§20.4.2.16, in 21 600ths of the extent) plus distL/R line by line. From
         // compatibility mode 15 on a line also keeps distT/B from the polygon (measured,
-        // layout round 20: 8 shapes, the text beside a slope moves by distB times it);
+        // layout round 20: 7 polygons, the text beside a slope moves by distB times it);
         // before it they do not apply. The zone is the polygon's bounding box.
         Wrap::Tight | Wrap::Through => {
             let (dt, db) = if modern { (dt, db) } else { (0.0, 0.0) };
@@ -3133,7 +3133,7 @@ impl Flow {
             if take < remaining && !breaks_inside {
                 // From compatibility mode 15 on the last line of a page or column that ends
                 // inside a word goes to the next one, once: the line above may end so
-                // (measured, layout round 20: 46 of 46 columns, the only line of the paragraph
+                // (measured, layout round 20: 47 of 47 columns, the only line of the paragraph
                 // there too; not at an optional hyphen, and mode 14 has no such rule).
                 if modern && take >= 1 && pb.lines[i + take - 1].hyphenated {
                     take -= 1;

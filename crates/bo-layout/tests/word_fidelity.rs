@@ -1645,7 +1645,7 @@ fn cell_widths_win_over_the_grid() {
 }
 
 /// From compatibility mode 15 on a page does not end inside a word: its last line goes to the
-/// next page, once (measured in layout round 20, 46 of 46 columns; not in mode 14).
+/// next page, once (measured in layout round 20, 47 of 47 columns; not in mode 14).
 #[test]
 fn a_page_does_not_end_inside_a_word() {
     let text = "considerable understanding representatives communication environmental \

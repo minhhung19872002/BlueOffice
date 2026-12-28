@@ -247,19 +247,21 @@ test('repeats an effect, starts one from a trigger shape, copies effects with th
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
   await page.getByTestId('anim-repeat-0').selectOption('2');
   await expect(page.getByTestId('anim-repeat-0')).toHaveValue('2');
-  // The body spins when the title is clicked.
+  // Painter: the title's fly-in copied onto the body, in place of what the body had.
   await clickSlide(page, 0.3, 360 / 540);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByTestId('anim-add').selectOption('emph:spin');
-  await expect(page.getByTestId('anim-item-1')).toBeVisible();
-  await page.getByTestId('anim-trigger-shape-1').selectOption({ index: 1 });
-  await expect(page.getByTestId('anim-trigger-shape-1')).not.toHaveValue('0');
-  // Painter: the title's fly-in copied onto the body.
+  await expect(page.getByTestId('anim-effect-1')).toHaveValue('spin');
   await clickSlide(page, 0.3, 0.15);
   await page.getByTestId('anim-painter').click();
   await clickSlide(page, 0.3, 360 / 540);
+  await expect(page.getByTestId('anim-effect-1')).toHaveValue('flyIn');
+  await expect(page.getByTestId('anim-item-2')).toHaveCount(0);
+  // The body spins when the title is clicked.
+  await page.getByTestId('anim-add').selectOption('emph:spin');
   await expect(page.getByTestId('anim-item-2')).toBeVisible();
-  await expect(page.getByTestId('anim-effect-2')).toHaveValue('flyIn');
+  await page.getByTestId('anim-trigger-shape-2').selectOption({ index: 1 });
+  await expect(page.getByTestId('anim-trigger-shape-2')).not.toHaveValue('0');
 
   await saveAndReopen(page, 'triggers.pptx');
   await openPane(page);

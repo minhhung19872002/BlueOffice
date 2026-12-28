@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use super::{f, flatten, num, numbers, opt_num, s, shape, FnSpec, VAR};
+use super::{f, flatten, m, num, numbers, opt_num, s, shape, FnSpec, VAR};
 use crate::criteria::Criterion;
 use crate::eval::{Ctx, R};
 use crate::value::{round_sig15, Array, ErrorKind, Value};
@@ -12,8 +12,8 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("PRODUCT", 1, VAR, product),
     f("SUMSQ", 1, VAR, sumsq),
     f("SUMPRODUCT", 1, VAR, sumproduct),
-    f("SUMIF", 2, 3, sumif),
-    f("SUMIFS", 3, VAR, sumifs),
+    m("SUMIF", 2, 3, 0b10, sumif),
+    m("SUMIFS", 3, VAR, 0x5555_5554, sumifs),
     s("ROUND", 2, 2, round),
     s("ROUNDUP", 2, 2, roundup),
     s("ROUNDDOWN", 2, 2, rounddown),

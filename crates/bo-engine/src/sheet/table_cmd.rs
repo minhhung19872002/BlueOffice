@@ -56,6 +56,12 @@ pub struct TableUpdate {
     /// Label written in the first column when the totals row is first shown.
     #[serde(default)]
     pub totals_label: Option<String>,
+    /// Alternative text: title.
+    #[serde(default)]
+    pub alt_title: Option<String>,
+    /// Alternative text: description.
+    #[serde(default)]
+    pub alt_text: Option<String>,
     /// Style name and options.
     #[serde(flatten)]
     pub style: TableStylePatch,
@@ -63,6 +69,7 @@ pub struct TableUpdate {
 
 fn table_json(index: usize, t: &Table) -> Value {
     let s = t.style.clone().unwrap_or_default();
+    let (alt_title, alt_text) = bo_xlsx::table_alt::table_alt_text(t);
     json!({
         "index": index,
         "id": t.id,
@@ -72,6 +79,8 @@ fn table_json(index: usize, t: &Table) -> Value {
         "totalsRow": tb::has_totals(t),
         "filterButton": t.auto_filter.is_some(),
         "style": s.name,
+        "altTitle": alt_title,
+        "altText": alt_text,
         "bandedRows": s.show_row_stripes,
         "bandedColumns": s.show_column_stripes,
         "firstColumn": s.show_first_column,
@@ -205,6 +214,13 @@ impl SheetEngine {
                 tb::set_totals_row(wb, sheet, table, t, label).map_err(bad)?;
             }
             tb::set_style(wb, sheet, table, &u.style).map_err(bad)?;
+            if u.alt_title.is_some() || u.alt_text.is_some() {
+                let t = &mut wb.sheets[sheet].tables[table];
+                let now = bo_xlsx::table_alt::table_alt_text(t);
+                let title = u.alt_title.as_deref().unwrap_or(&now.0);
+                let text = u.alt_text.as_deref().unwrap_or(&now.1);
+                bo_xlsx::table_alt::set_table_alt_text(t, title.trim(), text.trim());
+            }
             Ok(json!({ "ok": true }))
         })
     }

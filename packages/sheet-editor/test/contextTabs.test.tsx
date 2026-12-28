@@ -32,14 +32,16 @@ function all(
   exec = vi.fn(async () => null),
   field: PivotActiveField | null = null,
   renameValue = vi.fn(),
+  rename = vi.fn(),
 ) {
-  const pivot = { style: { name: 'PivotStyleLight16' } } as PivotInfo;
+  const pivot = { name: 'Report1', style: { name: 'PivotStyleLight16' } } as PivotInfo;
   const tabs: RibbonTab[] = [
     ...pivotTabs(tools(language), {
       pivot,
       field,
       loadStyles: () => Promise.resolve(['PivotStyleLight15', 'PivotStyleLight16'].map(styleEntry)),
       renameValue,
+      rename,
       run,
     }),
     tableDesignTab(tools(language), {
@@ -70,7 +72,15 @@ describe('contextual tabs', () => {
         'Show',
       ],
       ['PivotTable Design', 'Layout', 'PivotTable Style Options', 'PivotTable Styles'],
-      ['Table Design', 'Properties', 'Tools', 'Table Style Options', 'Table Styles', 'Automatic'],
+      [
+        'Table Design',
+        'Properties',
+        'Tools',
+        'Table Data',
+        'Table Style Options',
+        'Table Styles',
+        'Automatic',
+      ],
     ]);
   });
 
@@ -127,6 +137,28 @@ describe('contextual tabs', () => {
     fireEvent.keyDown(value, { key: 'Enter' });
     fireEvent.blur(value);
     expect(rename.mock.calls).toEqual([[1, 'Revenue']]);
+  });
+
+  it('rename the report in its box; Escape and an empty name change nothing', () => {
+    const rename = vi.fn();
+    const { tabs } = all('en-US', vi.fn(), undefined, null, vi.fn(), rename);
+    render(
+      <I18nextProvider i18n={createI18n('en-US')}>
+        {tabs[0]!.groups[0]!.items[0]!.render}
+      </I18nextProvider>,
+    );
+    const box = screen.getByLabelText<HTMLInputElement>('PivotTable Name:');
+    expect(box.value).toBe('Report1');
+    fireEvent.change(box, { target: { value: 'x' } });
+    fireEvent.keyDown(box, { key: 'Escape' });
+    fireEvent.blur(box);
+    fireEvent.change(box, { target: { value: ' ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(rename).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: ' Year ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.blur(box);
+    expect(rename.mock.calls).toEqual([['Year']]);
   });
 
   it('rename the table in its box', () => {

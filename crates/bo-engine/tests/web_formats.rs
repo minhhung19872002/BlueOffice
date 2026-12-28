@@ -419,7 +419,7 @@ fn smartart_and_charts_export_to_odp_as_shapes_and_pictures() {
         .collect();
     assert!(parts.len() > 2);
     assert!(parts.iter().all(|s| s.group == parts[0].group));
-    assert!(!parts[0].group_looks[0].name.is_empty());
+    assert_ne!(parts[0].group_looks[0].name, "");
     // A chart: a picture of the frame's size (export_odp draws it; export_as leaves it out).
     let mut e = Engine::with_bundled_fonts();
     e.open(&corpus("slide/slide-charts-column.pptx"), "c.pptx")

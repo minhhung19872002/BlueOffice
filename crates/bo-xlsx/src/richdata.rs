@@ -22,7 +22,7 @@ use crate::xmlpatch::{children, index, El, Patch};
 use bo_model::sheet::{CellImage, CellImageSource, ImageSizing, OpaquePart, OpaqueRel, Workbook};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Relationship, TargetMode};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 /// Metadata part relationship (ECMA-376 Part 1, §12.3.10).
@@ -373,6 +373,155 @@ fn images_by_vm(wb: &Workbook) -> HashMap<u32, CellImage> {
         }
     }
     out
+}
+
+/// The smallest picture there is (a transparent point), for a place in the list of pictures
+/// whose picture was deleted: the places are counted, so none may go.
+const NO_PICTURE: &[u8] = &[
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 1,
+    0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b,
+];
+
+/// Rich values of pictures that no cell shows, and the places in the lists of local and web
+/// pictures only they use: `value:n`, `picture:n`, `web:n`.
+pub(crate) fn dead(wb: &Workbook) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let op = &wb.opaque.parts;
+    let parts = find_parts(&wb.opaque.workbook_rels, op);
+    let read = |name: &Option<String>| data_of(op, name.as_ref()).and_then(|d| index(d, "/rich"));
+    let (Some(meta), Some(rv), Some(rvs)) =
+        (read(&parts.metadata), read(&parts.rv), read(&parts.rvs))
+    else {
+        return out;
+    };
+    let old = images_by_vm(wb);
+    let vms = value_metadata(&meta);
+    let shown: BTreeSet<usize> = (wb.sheets.iter())
+        .flat_map(|s| s.cells.values())
+        .filter(|c| (c.image.as_deref()).is_some_and(|i| !needs_new_value(i, c.vm, &old)))
+        .filter_map(|c| Some((*vms.get((c.vm? as usize).checked_sub(1)?)?)? as usize))
+        .collect();
+    let structs = structures(&rvs);
+    let mut used = BTreeSet::new();
+    let mut places = BTreeSet::new();
+    for (n, v) in rich_values(&rv).iter().enumerate() {
+        let Some((t, keys)) = structs.get(v.s) else {
+            continue;
+        };
+        let (kind, key) = match t.as_str() {
+            "_localImage" => ("picture", KEY_IMAGE),
+            "_webimage" => ("web", KEY_WEB_IMAGE),
+            _ => continue,
+        };
+        let at = keys.iter().position(|k| k.eq_ignore_ascii_case(key));
+        let at = at.and_then(|i| v.values.get(i)?.trim().parse::<usize>().ok());
+        let place = at.map(|i| format!("{kind}:{i}"));
+        if shown.contains(&n) {
+            used.extend(place);
+        } else {
+            out.insert(format!("value:{n}"));
+            places.extend(place);
+        }
+    }
+    out.extend(places.difference(&used).cloned());
+    out
+}
+
+/// Empty the places of `gone` ([`dead`]): the texts of the values, the pictures, the addresses.
+pub(crate) fn blank(wb: &mut Workbook, gone: &BTreeSet<String>) {
+    let numbers = |kind: &str| -> BTreeSet<usize> {
+        (gone.iter())
+            .filter_map(|g| g.strip_prefix(kind)?.strip_prefix(':')?.parse().ok())
+            .collect()
+    };
+    let parts = find_parts(&wb.opaque.workbook_rels, &wb.opaque.parts);
+    let values = numbers("value");
+    if let Some(name) = parts.rv.as_ref().filter(|_| !values.is_empty()) {
+        let op = &wb.opaque.parts;
+        let read = |n: Option<&String>| data_of(op, n).and_then(|d| index(d, "/rich"));
+        let texts: Vec<Option<usize>> = read(parts.rvs.as_ref())
+            .map(|e| structures(&e))
+            .unwrap_or_default()
+            .iter()
+            .map(|(_, keys)| keys.iter().position(|k| k.eq_ignore_ascii_case("Text")))
+            .collect();
+        let mut cuts = Vec::new();
+        if let Some(els) = read(Some(name)) {
+            let all = children(&els, 0).filter(|(_, e)| e.local == "rv");
+            for (_, (i, e)) in all.enumerate().filter(|(n, _)| values.contains(n)) {
+                let s = e.attr("s").and_then(|v| v.parse::<usize>().ok());
+                let at = s.and_then(|s| texts.get(s).copied().flatten());
+                let v = at.and_then(|at| {
+                    let mut all = children(&els, i).filter(|(_, v)| v.local == "v");
+                    all.nth(at)
+                });
+                cuts.extend(v.map(|(_, v)| v.tag_end..v.inner_end));
+            }
+        }
+        if let Some(p) = wb.opaque.parts.iter_mut().find(|p| &p.name == name) {
+            for c in cuts.into_iter().rev() {
+                p.data.splice(c, std::iter::empty());
+            }
+        }
+    }
+    let local = numbers("picture");
+    if let Some(name) = parts.rvrel.as_ref().filter(|_| !local.is_empty()) {
+        let ids = data_of(&wb.opaque.parts, Some(name))
+            .and_then(|d| index(d, name))
+            .map(|e| rel_ids(&e))
+            .unwrap_or_default();
+        let gone: Vec<&String> = local.iter().filter_map(|i| ids.get(*i)).collect();
+        let keep: Vec<&String> = (ids.iter().enumerate())
+            .filter(|(i, _)| !local.contains(i))
+            .map(|(_, id)| id)
+            .collect();
+        let gone: Vec<&String> = gone.into_iter().filter(|g| !keep.contains(g)).collect();
+        let mut part = "/xl/media/none.gif".to_owned();
+        let taken = |n: &str| {
+            wb.opaque
+                .parts
+                .iter()
+                .any(|p| p.name == n && p.data != NO_PICTURE)
+        };
+        let mut n = 0;
+        while taken(&part) {
+            n += 1;
+            part = format!("/xl/media/none{n}.gif");
+        }
+        retarget(wb, name, &gone, &part);
+        if !gone.is_empty() && !wb.opaque.parts.iter().any(|p| p.name == part) {
+            wb.opaque.parts.push(OpaquePart {
+                name: part,
+                content_type: Some(media_type("gif").to_owned()),
+                data: NO_PICTURE.to_vec(),
+            });
+        }
+    }
+    let web = numbers("web");
+    if let Some(name) = parts.webimage.as_ref().filter(|_| !web.is_empty()) {
+        let els = data_of(&wb.opaque.parts, Some(name)).and_then(|d| index(d, name));
+        let els = els.unwrap_or_default();
+        let all = children(&els, 0).filter(|(_, e)| e.local == "webImageSrd");
+        let ids: Vec<String> = (all.enumerate())
+            .filter(|(n, _)| web.contains(n))
+            .flat_map(|(_, (i, _))| children(&els, i))
+            .filter_map(|(_, a)| a.attr("id"))
+            .collect();
+        retarget(wb, name, &ids.iter().collect::<Vec<_>>(), "about:blank");
+    }
+}
+
+/// Let the relationships `ids` of the opaque part `source` lead to `target`.
+fn retarget(wb: &mut Workbook, source: &str, ids: &[&String], target: &str) {
+    let mut rels = part_rels(&wb.opaque.parts, source);
+    for r in rels.iter_mut().filter(|r| ids.contains(&&r.id)) {
+        target.clone_into(&mut r.target);
+    }
+    let xml = crate::write::bo_opc_rels_xml(&crate::write::to_rels(source, &rels));
+    let name = bo_opc::rels_part_name(source);
+    if let Some(p) = wb.opaque.parts.iter_mut().find(|p| p.name == name) {
+        p.data = xml.into_bytes();
+    }
 }
 
 /// After reading: attach `_localImage` and `_webimage` pictures to the cells that

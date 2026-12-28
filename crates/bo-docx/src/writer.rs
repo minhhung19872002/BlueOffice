@@ -2863,10 +2863,10 @@ impl Writer<'_> {
             return Ok(());
         };
         let xml = String::from_utf8_lossy(&p.data);
-        let names: String = ids
-            .iter()
-            .map(|id| format!("<w:{item} w:id=\"{id}\"/>"))
-            .collect();
+        let mut names = String::new();
+        for id in ids {
+            let _ = write!(names, "<w:{item} w:id=\"{id}\"/>");
+        }
         let s = with_special_notes(&xml, item, &names);
         self.pkg.put_part(&part, s.into_bytes());
         Ok(())

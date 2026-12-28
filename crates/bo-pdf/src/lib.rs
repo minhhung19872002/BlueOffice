@@ -1338,6 +1338,10 @@ fn bounds(segs: &[PathSeg], h: f32) -> Rect {
                 add(*x2, *y2);
                 add(*x, *y);
             }
+            PathSeg::Q(x1, y1, x, y) => {
+                add(*x1, *y1);
+                add(*x, *y);
+            }
             PathSeg::Z => {}
         }
     }

@@ -264,7 +264,7 @@ impl Engine {
                 r.rects = nav::selection_rects(layout, sel);
             });
             let section = r.format.section;
-            r.format = ne.sub.format_state();
+            *r.format = ne.sub.format_state();
             if let Some(s) = self.session.as_ref() {
                 r.format.can_undo |= s.can_undo();
                 r.format.can_redo |= crate::story::redo_past(&ne.sub, s);

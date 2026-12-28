@@ -106,9 +106,14 @@ impl Session {
 mod tests {
     use super::{toggle_code, TableEnd};
     use crate::{Pos, Selection, Session};
+    use bo_model::{Block, Document, ParaProps, Paragraph, Section};
 
     fn session(paras: &[&str]) -> Session {
-        let mut s = Session::new(bo_model::Document::default());
+        let empty = Paragraph::new(ParaProps::default(), Vec::new());
+        let mut s = Session::new(Document {
+            sections: vec![Section::new(vec![Block::Paragraph(empty)])],
+            ..Document::default()
+        });
         for (i, t) in paras.iter().enumerate() {
             if i > 0 {
                 s.split_paragraph().unwrap();

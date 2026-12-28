@@ -97,7 +97,7 @@ impl Engine {
             .or(self.textbox.as_mut().map(|t| &mut t.sub))
             .or(self.session.as_mut());
         if let Some(s) = sub {
-            s.set_drawn(drawn);
+            s.set_drawn(&objects, drawn);
         }
     }
 
@@ -110,7 +110,7 @@ impl Engine {
         let doc = frame(s.doc(), &objects);
         let drawn = self.drawn(&doc, &objects);
         if let Some(s) = self.session.as_mut() {
-            s.set_drawn(drawn);
+            s.set_drawn(&objects, drawn);
         }
     }
 
@@ -180,6 +180,7 @@ impl Engine {
                         png: std::sync::Arc::new(png),
                         width: bo_model::Emu::from_pt(w),
                         height: bo_model::Emu::from_pt(h),
+                        package: None,
                     };
                     out.insert(bo_model::fingerprint(*i), d);
                 }

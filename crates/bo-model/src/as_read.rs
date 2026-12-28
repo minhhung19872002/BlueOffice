@@ -16,6 +16,9 @@ pub struct AsRead {
     pub ink: BTreeSet<(String, String, String)>,
     /// Parts nothing leads to.
     pub stray: BTreeSet<String>,
+    /// Names of the parts that belong to nothing in the file: nothing leads to them, or only a
+    /// relationship that nothing names. Saving keeps them; Check for Issues lists them.
+    pub unused: BTreeSet<String>,
     /// Caches and values nothing uses, by names of the format.
     pub loose: BTreeSet<String>,
     /// Fingerprint of what the preview picture of the file shows; `None` without a preview.

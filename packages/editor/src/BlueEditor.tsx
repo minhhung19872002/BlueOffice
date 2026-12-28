@@ -135,7 +135,10 @@ import {
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
+  menuSearch,
+  pasteOptionLines,
   resolveMenu,
+  withAccessKeys,
   ribbonMenuLookup,
   type DocMenuContext,
   type MenuLine,
@@ -511,6 +514,7 @@ import {
 import { PdfExportDialog } from './PdfExportDialog';
 import { FindReplaceDialog, nextMatch } from './FindReplaceDialog';
 import { DESKTOP_KEYS, WORD_KEYS } from './wordKeys';
+import { DOC_MENU_KEYS } from './docMenuKeys';
 import { FontDialog } from './FontDialog';
 import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
@@ -8082,13 +8086,13 @@ function EditorInner({
     const ways = offer ? pasteChoices(offer) : [];
     const resolved = all.flatMap((l): MenuLine[] =>
       offer && ways.length && 'id' in l && l.id === 'edit.paste' && l.enabled !== false
-        ? [
-            { heading: t('contextMenu.pasteOptions') },
-            ...ways.map((mode) => ({
+        ? pasteOptionLines(
+            t('contextMenu.pasteOptions'),
+            l.icon,
+            ways.map((mode) => ({
               id: `paste.${mode}`,
               label: t(`pasteOptions.${mode}`),
               icon: <Icon name={`paste.${mode}`} size={24} />,
-              tile: true,
               onHover: (over: boolean) =>
                 drawingPreview.show(
                   over && mode !== 'picture'
@@ -8106,7 +8110,7 @@ function EditorInner({
               onSelect: () =>
                 void controller.current?.pasteChoice(offer, mode).then(() => focusDoc()),
             })),
-          ]
+          )
         : [l],
     );
     // Synonyms of the word at the caret (CORE-THES-001), for text and table text.
@@ -8130,7 +8134,15 @@ function EditorInner({
     if (at < 0) return [...lines, ...resolved, { separator: true }, synonyms];
     return [...lines, ...resolved.slice(0, at), synonyms, ...resolved.slice(at)];
   };
-  const docMenu = useContextMenu<DocMenu>(t('contextMenu.label'), docMenuLines, focusDoc);
+  const docMenu = useContextMenu<DocMenu>(
+    t('contextMenu.label'),
+    (m) => withAccessKeys(docMenuLines(m), DOC_MENU_KEYS),
+    focusDoc,
+    menuSearch(allRibbonTabs, {
+      placeholder: t('docCtx.searchMenus'),
+      noResults: t('commandSearch.noResults'),
+    }),
+  );
   useEffect(() => {
     ribbonTabsRef.current = addins.applyTabs(allRibbonTabs);
   });
@@ -8439,6 +8451,8 @@ function EditorInner({
               className={`${styles.viewHost} ${rulersOn ? styles.withRulers : ''}`}
               style={splitOn ? { ...hostStyle, bottom: splitEdge(1) } : hostStyle}
               data-testid="document-view"
+              // A right click right after Shift+F10 is one of its own.
+              onPointerDownCapture={() => (keyMenuAt.current = 0)}
               data-marks={state.showMarks ? 'true' : undefined}
             />
             {draw.layer}

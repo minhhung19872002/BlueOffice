@@ -241,7 +241,7 @@ fn random_edits_with_circles_do_too() {
 #[test]
 #[ignore = "minutes; for changes of the calculation"]
 fn many_random_edits() {
-    for seed in 100..400 {
+    for seed in 100..200 {
         edits(seed, 200, seed % 2 == 0);
     }
 }

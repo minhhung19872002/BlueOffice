@@ -655,6 +655,16 @@ pub(crate) struct FloatRoom {
 }
 
 impl FloatRoom {
+    /// Room without an object that stands above.
+    pub(crate) fn plain(modern: bool) -> Self {
+        Self {
+            modern,
+            ..Self::default()
+        }
+    }
+}
+
+impl FloatRoom {
     /// Offset of the anchor `a` from the top `y` of its paragraph for an object `h` high,
     /// moved up to end inside the room (measured, layout round 18: 960 places near the page
     /// end). An offset from another place, or an object higher than the room, stays.

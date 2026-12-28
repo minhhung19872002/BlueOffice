@@ -2744,7 +2744,7 @@ pub fn notes_text(
 
 #[cfg(test)]
 mod tests {
-    use super::Aff;
+    use super::{flipped_text_rect, text_rotation, Aff, Xfrm};
 
     /// The four ways to flip a shape whose text is in its left part, near the top.
     #[test]

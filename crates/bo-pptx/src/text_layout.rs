@@ -2849,7 +2849,8 @@ mod tests {
     use super::{
         auto_number, cells, column_height, draw_text, layout_all, measure, prefix_advances,
         push_piece, style_for, symbol_bullet, symbol_letter, text_geometry, turned_body, CaretLine,
-        Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        ParaLayout, Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES,
+        LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{

@@ -459,7 +459,7 @@ pub(crate) fn outline(props: &Props, cx: i64, cy: i64) -> Option<Vec<PptPath>> {
                     for _ in 0..(v & 0xFF) {
                         let Some(c) = points.next() else { break };
                         if let Some(b) = bend.replace(c) {
-                            let p = ((b.0 + c.0) / 2, (b.1 + c.1) / 2);
+                            let p = (i64::midpoint(b.0, c.0), i64::midpoint(b.1, c.1));
                             path.segs.push(quadratic(at, b, p));
                             at = p;
                         }

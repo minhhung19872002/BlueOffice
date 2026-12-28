@@ -189,8 +189,13 @@ export class AutosaveSlots {
   }
 
   private async put(id: string, name: string, content: Uint8Array | TakenCopy): Promise<void> {
-    await this.list((ids) => (ids.includes(id) ? ids : [...ids, id]));
-    await this.offline.put(`${id}.name`, enc.encode(name));
+    try {
+      await this.list((ids) => (ids.includes(id) ? ids : [...ids, id]));
+      await this.offline.put(`${id}.name`, enc.encode(name));
+    } catch (e) {
+      await this.forget(content);
+      throw e;
+    }
     if (content instanceof Uint8Array) await this.offline.put(this.file(id), content);
     else await content.store(this.file(id));
   }

@@ -668,9 +668,19 @@ fn store(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    bo_savefile::write(path, bytes)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    stored(bo_savefile::write(path, bytes))
+}
+
+/// The answer of `cache_put` and `copy_store` when there is no room.
+const DISK_FULL: &str = "disk:full";
+
+fn stored(written: std::io::Result<bo_savefile::Written>) -> Result<(), String> {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    match written {
+        Ok(_) => Ok(()),
+        Err(e) if matches!(e.kind(), StorageFull | QuotaExceeded) => Err(DISK_FULL.into()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 #[tauri::command]

@@ -779,7 +779,7 @@ fn legacy_array_formulas_fill_their_range() {
 /// (`=Data!C3` with row 3 deleted is `=Data!#REF!`), and are #REF! as a value.
 #[test]
 fn lost_cells_keep_the_name_of_their_sheet() {
-    for text in ["Data!#REF!+1", "SUM('Two words'!#REF!)", "'[1]Data'!#REF!"] {
+    for text in ["Data!#REF!+1", "SUM('Two words'!#REF!)", "[1]Data!#REF!"] {
         assert_eq!(format(&parse(text).unwrap()), text);
     }
     let e = parse("Data!A1+A1+SUM(Data!$A:A)").unwrap();

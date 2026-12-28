@@ -1210,6 +1210,21 @@ fn repeats_triggers_and_the_animation_painter() {
     );
     let r = try_run(&mut e, &format!(r#"{{"cmd":"copyAnimations","from":{c}}}"#));
     assert_eq!(r.error.as_deref(), Some("noAnimation"));
+    // On another slide: the shape there gets them, without the shape that started them.
+    run(&mut e, r#"{"cmd":"addSlide"}"#);
+    let r = run(&mut e, r#"{"cmd":"insertShape","preset":"rect"}"#);
+    let to = r.selection[0].id;
+    let copy = format!(r#"{{"cmd":"copyAnimations","from":{b},"slide":0}}"#);
+    let r = run(&mut e, &copy);
+    assert_eq!(r.animations.len(), 1);
+    assert_eq!(r.animations[0].shape_id, to);
+    assert_eq!(r.animations[0].effect, "zoom");
+    assert_eq!(r.animations[0].trigger_shape, None);
+    // Again: in place of those it has.
+    let copy = format!(r#"{{"cmd":"copyAnimations","from":{a},"slide":0}}"#);
+    let r = run(&mut e, &copy);
+    let effects: Vec<&str> = r.animations.iter().map(|x| x.effect.as_str()).collect();
+    assert_eq!(effects, ["spin", "pulse"]);
 }
 
 /// Shape, start and trigger shape of the effects of a slide.
@@ -1403,4 +1418,37 @@ fn gallery_emphasis_effects_round_trip() {
     for n in names {
         assert!(got.contains(&format!("Named(\"{n}\")")), "{n} in {got:?}");
     }
+}
+
+/// §19.3.1.12 cNvPr@hidden: an object of any kind, a group here, is not drawn while hidden and
+/// is still listed for the selection pane.
+#[test]
+fn a_hidden_group_is_not_drawn_and_stays_listed() {
+    let mut e = open("slide-shapes-presets.pptx");
+    let ids = free_ids(&e, 0);
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"select","ids":[{},{}]}}"#, ids[0], ids[1]),
+    );
+    let group = run(&mut e, r#"{"cmd":"group"}"#).selection[0].id;
+    let shown = e.page_json(0).unwrap();
+    let hide = |on: bool| format!(r#"{{"cmd":"setShapeProps","id":{group},"hidden":{on}}}"#);
+    // Shape properties are a command family of their own, answered as JSON.
+    let props = |e: &mut Engine, on: bool| {
+        let r = e.slide_command_json(&hide(on)).unwrap();
+        let r: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert!(r["error"].is_null(), "{r}");
+    };
+    let of = |e: &mut Engine| {
+        let r = run(e, r#"{"cmd":"goTo","slide":0}"#);
+        r.objects.iter().find(|o| o.id == group).unwrap().hidden
+    };
+    props(&mut e, true);
+    assert!(of(&mut e));
+    assert!(e.page_json(0).unwrap().len() < shown.len());
+    // Kept in the file.
+    assert!(of(&mut reopen(&e)));
+    props(&mut e, false);
+    assert!(!of(&mut e));
+    assert_eq!(e.page_json(0).unwrap(), shown);
 }

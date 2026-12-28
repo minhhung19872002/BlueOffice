@@ -60,6 +60,15 @@ export function volumeAt(t: number, p: PlaybackOptions, durationMs: number): num
   return (Math.max(0, Math.min(100, p.volume)) / 100) * fadeGain(t, p, durationMs);
 }
 
+/** `m:ss.t` of a time in ms. */
+export function formatClock(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0:00.0';
+  const tenths = Math.round(ms / 100);
+  const m = Math.floor(tenths / 600);
+  const s = (tenths % 600) / 10;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+}
+
 /** Bookmarks passed when playback moved forward from `from` to `to` (ms): `from < time <= to`. */
 export function crossedBookmarks(
   from: number,
@@ -88,6 +97,9 @@ export class MediaController {
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
   private playing = false;
+  /** The listener's own volume (keys of the show), over the clip's. */
+  private level = 1;
+  private quiet = false;
 
   constructor(
     readonly el: MediaLike,
@@ -114,6 +126,37 @@ export class MediaController {
     this.last = ms;
   }
 
+  private sound(t: number): void {
+    this.el.muted = this.opts.mute || this.quiet;
+    this.el.volume = Math.min(1, volumeAt(t, this.opts, this.durationMs()) * this.level);
+  }
+
+  /** Goes `ms` on (back when negative), inside the trimmed window. */
+  seekBy(ms: number): void {
+    const to = this.el.currentTime * 1000 + ms;
+    const end = trimEnd(this.opts, this.durationMs());
+    this.seekMs(Math.max(this.opts.trimStartMs, Math.min(to, end)));
+  }
+
+  /** Goes to the next (`1`) or previous (`-1`) bookmark, if there is one. */
+  toBookmark(by: 1 | -1): void {
+    const t = this.el.currentTime * 1000;
+    const times = this.opts.bookmarks.map((b) => b.timeMs).sort((a, b) => a - b);
+    const to = by > 0 ? times.find((x) => x > t + 1) : times.filter((x) => x < t - 1).pop();
+    if (to !== undefined) this.seekMs(to);
+  }
+
+  /** Louder or quieter by `by` (1 = the clip's own volume). */
+  louder(by: number): void {
+    this.level = Math.max(0, Math.min(2, this.level + by));
+    this.sound(this.el.currentTime * 1000);
+  }
+
+  toggleMute(): void {
+    this.quiet = !this.quiet;
+    this.sound(this.el.currentTime * 1000);
+  }
+
   /** Play from the trim start. */
   start(): void {
     this.seekMs(this.opts.trimStartMs);
@@ -128,8 +171,7 @@ export class MediaController {
     } else {
       this.last = t;
     }
-    this.el.muted = this.opts.mute;
-    this.el.volume = volumeAt(this.last, this.opts, this.durationMs());
+    this.sound(this.last);
     const p = this.el.play();
     if (p && typeof (p as Promise<void>).catch === 'function') {
       (p as Promise<void>).catch(() => {});
@@ -189,7 +231,7 @@ export class MediaController {
     if (t >= end) {
       if (o.loop) {
         this.seekMs(o.trimStartMs);
-        this.el.volume = volumeAt(o.trimStartMs, o, dur);
+        this.sound(o.trimStartMs);
         return;
       }
       this.el.pause();
@@ -197,8 +239,7 @@ export class MediaController {
       this.halt();
       return;
     }
-    this.el.muted = o.mute;
-    this.el.volume = volumeAt(t, o, dur);
+    this.sound(t);
   }
 
   dispose(): void {

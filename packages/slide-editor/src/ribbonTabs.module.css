@@ -410,3 +410,33 @@
   grid-template-columns: repeat(2, auto);
   gap: 4px;
 }
+
+/* Line weights below the colours of a chart's Shape Outline. */
+.weights {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.weights strong {
+  padding: 4px 6px;
+}
+
+.weights button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 24px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.weights button:hover,
+.weights button:focus-visible,
+.weights button[aria-checked='true'] {
+  background: var(--bo-hover, #e6ebf1);
+}

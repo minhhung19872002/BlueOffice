@@ -47,10 +47,11 @@ fn colours_fonts_and_effects_change_one_part_each() {
     let mut e = engine();
     e.set_input(0, 0, 0, "x").unwrap();
     let v = run(&mut e, json!({ "cmd": "workbookThemes" }));
-    assert_eq!(v["themes"].as_array().unwrap().len(), 4);
+    assert_eq!(v["themes"].as_array().unwrap().len(), 21);
     assert_eq!(
         v["current"],
-        json!({ "colors": null, "fonts": null, "effects": null })
+        json!({ "colors": null, "fonts": null, "effects": null,
+            "major": "Calibri", "minor": "Calibri" })
     );
     run(
         &mut e,
@@ -59,7 +60,7 @@ fn colours_fonts_and_effects_change_one_part_each() {
     let font = |e: &SheetEngine| e.workbook().unwrap().styles.fonts[0].name.clone().unwrap();
     assert_eq!(
         e.workbook().unwrap().theme.as_ref().unwrap().colors[4],
-        "3C7D3A"
+        "2E7D32"
     );
     assert_eq!(font(&e), "Calibri");
     run(
@@ -69,7 +70,7 @@ fn colours_fonts_and_effects_change_one_part_each() {
     assert_eq!(font(&e), "Arial");
     assert_eq!(
         e.workbook().unwrap().theme.as_ref().unwrap().colors[4],
-        "3C7D3A"
+        "2E7D32"
     );
     run(
         &mut e,
@@ -78,7 +79,8 @@ fn colours_fonts_and_effects_change_one_part_each() {
     let v = run(&mut e, json!({ "cmd": "workbookThemes" }));
     assert_eq!(
         v["current"],
-        json!({ "colors": "bamboo", "fonts": "sunset", "effects": "lifted" })
+        json!({ "colors": "bamboo", "fonts": "sunset", "effects": "lifted",
+            "major": "Arial", "minor": "Arial" })
     );
     // Saved and read back.
     let bytes = e.save("xlsx", 0).unwrap();

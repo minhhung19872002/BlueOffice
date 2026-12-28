@@ -1,0 +1,26 @@
+.colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 20px;
+  margin-bottom: 12px;
+}
+
+.color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.color input {
+  width: 48px;
+  height: 26px;
+  padding: 2px;
+}
+
+.sample {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+}

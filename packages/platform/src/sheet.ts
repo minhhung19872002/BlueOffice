@@ -327,6 +327,8 @@ export interface SheetRange {
 export interface StylePatch {
   numFmt?: string;
   fontName?: string;
+  /** With `fontName`: the font follows the headings (`major`) or the text of the theme. */
+  fontScheme?: 'major' | 'minor';
   fontSize?: number;
   bold?: boolean;
   italic?: boolean;
@@ -794,7 +796,7 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
-  /** Collapsed item indices; left out in an update, they stay as they are. */
+  /** Collapsed item indices. */
   collapsed?: number[];
 }
 
@@ -895,7 +897,37 @@ export interface PivotStyle {
   lastColumn: boolean;
 }
 
-/** Report settings sent with `pivotUpdate` (omitted = unchanged). */
+/** Options of the whole report (`PivotOptions` of `bo-model`, §18.10.1.73). */
+export type PivotOptions = {
+  mergeItem: boolean;
+  indent: number;
+  pageOverThenDown: boolean;
+  pageWrap: number;
+  showError: boolean;
+  errorCaption: string;
+  showMissing: boolean;
+  missingCaption: string;
+  autofit: boolean;
+  preserveFormatting: boolean;
+  subtotalHiddenItems: boolean;
+  multipleFieldFilters: boolean;
+  customListSort: boolean;
+  showDrill: boolean;
+  showDataTips: boolean;
+  showHeaders: boolean;
+  gridDropZones: boolean;
+  fieldListSortAscending: boolean;
+  printDrill: boolean;
+  itemPrintTitles: boolean;
+  fieldPrintTitles: boolean;
+  altText: string;
+  altTextSummary: string;
+};
+
+/**
+ * Report settings sent with `pivotUpdate` (omitted = unchanged, also inside `fieldOptions`;
+ * `options` is sent whole).
+ */
 export type PivotSettings = {
   layout?: PivotLayout;
   rowGrandTotals?: boolean;
@@ -905,6 +937,9 @@ export type PivotSettings = {
   style?: PivotStyle;
   /** Several value fields listed down the rows (`dataOnRows`). */
   dataOnRows?: boolean;
+  /** New name of the PivotTable. */
+  name?: string;
+  options?: PivotOptions;
 };
 
 /** Grouping of a field as listed by `pivots`. */
@@ -1007,6 +1042,8 @@ export interface PivotInfo {
     derived: boolean;
     /** Dates (date number format or date grouping). */
     date: boolean;
+    /** Every item is a number (a date counts as one). */
+    numbers?: boolean;
     group: PivotGroupInfo | null;
   }[];
   rows: number[];
@@ -1029,6 +1066,7 @@ export interface PivotInfo {
   fieldFilters: PivotFieldFilter[];
   style: PivotStyle | null;
   dataOnRows: boolean;
+  options?: PivotOptions;
   /** Calculated items (`calculatedItems`). */
   calcItems: { field: number; name: string; formula: string }[];
 }
@@ -1318,7 +1356,15 @@ export type SheetCommand =
       hasHeader?: boolean;
       leftToRight?: boolean;
     }
-  | { cmd: 'sortColors'; sheet: number; range: SheetRange; key: number; leftToRight?: boolean }
+  /** `exact`: only these cells, not the table around them. */
+  | {
+      cmd: 'sortColors';
+      sheet: number;
+      range: SheetRange;
+      key: number;
+      leftToRight?: boolean;
+      exact?: boolean;
+    }
   | { cmd: 'sortLists' }
   | {
       cmd: 'advancedFilter';
@@ -1600,6 +1646,8 @@ export type SheetCommand =
   /** The registered map datasets (answer: `{ id, country, regions }[]`). */
   | { cmd: 'mapDatasets' }
   | { cmd: 'deleteChart'; sheet: number; index: number }
+  /** Alternative text of a chart (`''`: none). */
+  | { cmd: 'chartAltText'; sheet: number; index: number; descr: string }
   | SheetSmartArtCommand
   /** The objects over the cells, back to front (answer: `SheetDrawing[]`). */
   | { cmd: 'drawings'; sheet: number; view?: Omit<SheetView, 'sheet'> }
@@ -1881,6 +1929,14 @@ export type SheetCommand =
     }
   | { cmd: 'pivotChart'; sheet: number; index: number; kind?: string }
   | { cmd: 'pivotDelete'; sheet: number; index: number }
+  /** The report on a new sheet for every item of a report filter → `{ sheets }`. */
+  | {
+      cmd: 'pivotShowPages';
+      sheet: number;
+      index: number;
+      field: number;
+      labels?: PivotLabels;
+    }
   | { cmd: 'pivotMove'; sheet: number; index: number; dest: CellAt; labels?: PivotLabels }
   | {
       cmd: 'pivotChangeSource';
@@ -2537,7 +2593,31 @@ export interface SlicerInfo {
   /** Anchor cells [row, col]: top-left and bottom-right. */
   from: [number, number];
   to: [number, number];
-  items: { label: string; selected: boolean }[];
+  /** In the order shown; `noData`: no row has the item under the other filters. */
+  items: { label: string; selected: boolean; noData?: boolean }[];
+  /** The colours the page is drawn with (`bo_sheet::slicer::SlicerColors`). */
+  look?: SlicerLook;
+}
+
+/** A slicer button in one state; `fillEnd`: the bottom of a shaded fill. */
+export interface SlicerButtonColors {
+  fill: string;
+  fillEnd?: string;
+  line?: string;
+  text: string;
+}
+
+/** The colours of a slicer in every state of its buttons. */
+export interface SlicerLook {
+  back: string;
+  header?: string;
+  caption: string;
+  border: string;
+  rule: string;
+  on: SlicerButtonColors;
+  off: SlicerButtonColors;
+  onEmpty: SlicerButtonColors;
+  offEmpty: SlicerButtonColors;
 }
 
 /**
@@ -2632,6 +2712,8 @@ export interface ChartInfo {
   /** Cell holding the bottom-right corner. */
   to: [number, number];
   series: number;
+  /** Alternative text. */
+  descr?: string | null;
   /** `c:pivotSource` name of a pivot chart (`Sheet!Pivot`). */
   pivot?: string | null;
   /** Sheet and index of the pivot table a pivot chart plots (`null` when it is gone). */

@@ -156,6 +156,8 @@ fn pivot_slicer_hides_items_in_the_pivot() {
             pivots: vec![pivot.name.clone()],
             cache_id: 99,
             items: Vec::new(),
+            empty: Vec::new(),
+            order: bo_model::sheet::SlicerOrder::default(),
         },
         columns: 1,
         ..bo_model::sheet::Slicer::default()
@@ -297,6 +299,7 @@ fn pivot_slicer_is_created_saved_edited_and_deleted() {
             pivots,
             cache_id,
             items,
+            ..
         } => {
             assert_eq!(field, "Vùng");
             assert_eq!(pivots.as_slice(), std::slice::from_ref(&pivot.name));
@@ -356,6 +359,21 @@ fn pivot_slicer_is_created_saved_edited_and_deleted() {
     assert_eq!(s.columns, 2);
     assert_eq!(s.style.as_deref(), Some("SlicerStyleDark2"));
     assert_eq!(s.name, "Vùng");
+
+    // An item without data ([MS-XLSX] CT_TabularSlicerCacheItem@nd) and the order come back as read.
+    if let SlicerSource::Pivot { items, empty, .. } = &mut third.sheets[si].slicers[i].source {
+        items.rotate_left(1);
+        *empty = vec![0];
+    }
+    third.sheets[si].slicers[i].dirty = true;
+    let mut third = read_xlsx(&write_xlsx(&third).unwrap()).unwrap();
+    match &third.sheets[si].slicers[i].source {
+        SlicerSource::Pivot { items, empty, .. } => {
+            assert_eq!(items, &[(1, true), (2, false), (0, false)]);
+            assert_eq!(empty, &[0]);
+        }
+        other @ SlicerSource::Table { .. } => panic!("{other:?}"),
+    }
 
     // Deleting it removes its frame, both parts, their relationships and extension entries.
     assert!(bo_xlsx::slicer::remove_slicer(&mut third, si, i));

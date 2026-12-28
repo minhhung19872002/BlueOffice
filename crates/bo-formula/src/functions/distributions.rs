@@ -8,7 +8,7 @@
 use std::f64::consts::PI;
 
 use super::stats::{norm_cdf, norm_s_inv_f, phi};
-use super::{f, flatten, gather, num, numbers, opt_num, s, shape, FnSpec, Gather, VAR};
+use super::{f, flatten, gather, m, num, numbers, opt_num, s, shape, FnSpec, Gather, VAR};
 use crate::eval::{Ctx, R};
 use crate::value::{Array, ErrorKind, Value};
 
@@ -75,18 +75,18 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("TTEST", 4, 4, t_test),
     s("WEIBULL.DIST", 4, 4, weibull_dist),
     s("WEIBULL", 4, 4, weibull_dist),
-    f("Z.TEST", 2, 3, z_test),
-    f("ZTEST", 2, 3, z_test),
+    m("Z.TEST", 2, 3, 0b110, z_test),
+    m("ZTEST", 2, 3, 0b110, z_test),
     // Descriptive statistics
     f("KURT", 1, VAR, kurt),
     f("SKEW", 1, VAR, skew),
     f("SKEW.P", 1, VAR, skew_p),
     f("STDEVPA", 1, VAR, stdevpa),
     f("VARPA", 1, VAR, varpa),
-    f("TRIMMEAN", 2, 2, trimmean),
-    f("PERCENTRANK", 2, 3, percentrank_inc),
-    f("PERCENTRANK.INC", 2, 3, percentrank_inc),
-    f("PERCENTRANK.EXC", 2, 3, percentrank_exc),
+    m("TRIMMEAN", 2, 2, 0b10, trimmean),
+    m("PERCENTRANK", 2, 3, 0b110, percentrank_inc),
+    m("PERCENTRANK.INC", 2, 3, 0b110, percentrank_inc),
+    m("PERCENTRANK.EXC", 2, 3, 0b110, percentrank_exc),
     f("MODE.MULT", 1, VAR, mode_mult),
     f("FREQUENCY", 2, 2, frequency),
     f("PROB", 3, 4, prob),

@@ -32,6 +32,9 @@ export interface TableInfo {
   filterButton: boolean;
   /** Style name (`TableStyleMedium2`); `null` = no style. */
   style: string | null;
+  /** Alternative text: title and description (empty: none). */
+  altTitle?: string;
+  altText?: string;
   bandedRows: boolean;
   bandedColumns: boolean;
   firstColumn: boolean;
@@ -78,6 +81,8 @@ export type TableUpdate = {
   totalsRow?: boolean;
   /** Label of the first column when the totals row is first shown. */
   totalsLabel?: string;
+  altTitle?: string;
+  altText?: string;
   /** Style name; `''` = no style. */
   style?: string;
   bandedRows?: boolean;

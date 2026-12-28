@@ -4751,9 +4751,10 @@ fn draw_xy_plain(
                                 // Not far out of the plot.
                                 let (x, y) = to_pt(x, y);
                                 let reach = (0.2 * pw, 0.2 * ph);
+                                // A plot squeezed away in a tiny chart has no size.
                                 (
-                                    x.clamp(pl - reach.0, pr + reach.0),
-                                    y.clamp(pt - reach.1, pb + reach.1),
+                                    x.min(pr + reach.0).max(pl - reach.0),
+                                    y.min(pb + reach.1).max(pt - reach.1),
                                 )
                             })
                         })

@@ -27,8 +27,8 @@ use bo_render::{Command, DisplayList, GradientStop, ImageSource, Paint, PathSeg,
 use bo_text::{FaceId, FontManager};
 use pdf_writer::types::{
     ActionType, AnnotationFlags, AnnotationType, AssociationKind, CidFontType, ColorSpaceOperand,
-    FontFlags, FunctionShadingType, LineCapStyle, LineJoinStyle, OutputIntentSubtype, PageMode,
-    PaintType, SystemInfo, TilingType, UnicodeCmap,
+    FontFlags, FunctionShadingType, LineCapStyle, LineJoinStyle, MaskType, OutputIntentSubtype,
+    PageMode, PaintType, SystemInfo, TilingType, UnicodeCmap,
 };
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use std::collections::{BTreeMap, HashMap};
@@ -595,8 +595,11 @@ pub fn write_pdf_with_options(
                 d.pair(Name(n.as_bytes()), *r);
             }
         }
-        if !res.alphas.is_empty() {
+        if !res.alphas.is_empty() || !res.masks.is_empty() {
             let mut d = resources.ext_g_states();
+            for (n, r) in &res.masks {
+                d.pair(Name(n.as_bytes()), *r);
+            }
             for a in &res.alphas {
                 if let Some(r) = alpha_refs.get(a) {
                     d.pair(Name(alpha_name(*a).as_bytes()), *r);
@@ -951,6 +954,8 @@ impl IdHash {
 #[derive(Default)]
 struct PageRes {
     alphas: Vec<u8>,
+    /// Graphics states with the soft mask of a gradient.
+    masks: Vec<(String, Ref)>,
     shadings: Vec<(String, Ref)>,
     images: Vec<(String, Ref)>,
     /// PDF/A-1: transparency is flattened over a white page.
@@ -989,6 +994,15 @@ struct PendingShading {
     radial: bool,
     coords: [f32; 6],
     stops: Vec<GradientStop>,
+    mask: Option<ShadingMask>,
+}
+
+/// The soft mask of a gradient whose colours let the page through differently.
+struct ShadingMask {
+    /// The graphics state that sets the mask.
+    state: Ref,
+    /// What the gradient covers.
+    bounds: Rect,
 }
 
 /// A pattern to be written after the page content.
@@ -1164,7 +1178,7 @@ fn emit_vector_path(
         Some(Paint::Solid { color }) => {
             c.save_state();
             use_alpha(c, res, color.3);
-            set_fill(c, *color);
+            set_fill(c, res.mix(*color, true));
             emit_path(c, segs, h);
             c.fill_nonzero();
             c.restore_state();
@@ -1206,7 +1220,8 @@ fn emit_vector_path(
     if let Some(s) = stroke {
         c.save_state();
         use_alpha(c, res, s.color.3);
-        set_stroke(c, s);
+        let color = res.mix(s.color, true);
+        set_stroke(c, &Stroke { color, ..s.clone() });
         emit_path(c, segs, h);
         c.stroke();
         c.restore_state();
@@ -1246,18 +1261,59 @@ fn shade(
     let id = alloc();
     let name = format!("Sh{}", res.shadings.len());
     res.shadings.push((name.clone(), id));
+    c.save_state();
+    let alpha = stops[0].color.3;
+    let mut mask = None;
+    if stops.iter().all(|s| s.color.3 == alpha) {
+        use_alpha(c, res, alpha);
+    } else if !res.flatten {
+        // §11.6.5.2: how much of each colour is seen is a gradient of its own.
+        let state = alloc();
+        let name = format!("Gm{}", res.masks.len());
+        c.set_parameters(Name(name.as_bytes()));
+        res.masks.push((name, state));
+        mask = Some(ShadingMask {
+            state,
+            bounds: bounds(segs, h),
+        });
+    }
     pending.push(PendingShading {
         id,
         radial,
         coords,
-        stops: stops.to_vec(),
+        stops: (stops.iter())
+            .map(|s| GradientStop {
+                color: res.mix(s.color, true),
+                ..*s
+            })
+            .collect(),
+        mask,
     });
-    c.save_state();
     emit_path(c, segs, h);
     c.clip_nonzero();
     c.end_path();
     c.shading(Name(name.as_bytes()));
     c.restore_state();
+}
+
+/// The box around `segs` on a page `h` points high.
+fn bounds(segs: &[PathSeg], h: f32) -> Rect {
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    let mut add = |x: f32, y: f32| {
+        b = [b[0].min(x), b[1].min(h - y), b[2].max(x), b[3].max(h - y)];
+    };
+    for s in segs {
+        match s {
+            PathSeg::M(x, y) | PathSeg::L(x, y) => add(*x, *y),
+            PathSeg::C(x1, y1, x2, y2, x, y) => {
+                add(*x1, *y1);
+                add(*x2, *y2);
+                add(*x, *y);
+            }
+            PathSeg::Z => {}
+        }
+    }
+    Rect::new(b[0], b[1], b[2], b[3])
 }
 
 fn rgb(c: Rgba) -> [f32; 3] {
@@ -1292,17 +1348,43 @@ fn write_shading(pdf: &mut Pdf, alloc: &mut dyn FnMut() -> Ref, s: &PendingShadi
             });
         }
     }
+    let func = stop_function(pdf, alloc, &stops, &|c| rgb(c).to_vec());
+    axial_or_radial(pdf, s.id, s, func, false);
+    let Some(m) = &s.mask else { return };
+    // §11.6.5.2 / §11.6.5.3: the mask is a group with the gradient in greys.
+    let func = stop_function(pdf, alloc, &stops, &|c| vec![f32::from(c.3) / 255.0]);
+    let (grey, form) = (alloc(), alloc());
+    axial_or_radial(pdf, grey, s, func, true);
+    let mut c = Content::new();
+    c.shading(Name(b"G"));
+    let content = c.finish();
+    let mut x = pdf.form_xobject(form, &content);
+    x.bbox(m.bounds);
+    x.group().transparency().color_space().device_gray();
+    x.resources().shadings().pair(Name(b"G"), grey);
+    x.finish();
+    let mut state = pdf.ext_graphics(m.state);
+    state.soft_mask().subtype(MaskType::Luminosity).group(form);
+}
+
+/// The function from the way along a gradient to `value` of its colour.
+fn stop_function(
+    pdf: &mut Pdf,
+    alloc: &mut dyn FnMut() -> Ref,
+    stops: &[GradientStop],
+    value: &dyn Fn(Rgba) -> Vec<f32>,
+) -> Ref {
     let mut fns = Vec::new();
     for w in stops.windows(2) {
         let id = alloc();
         pdf.exponential_function(id)
             .domain([0.0, 1.0])
-            .c0(rgb(w[0].color))
-            .c1(rgb(w[1].color))
+            .c0(value(w[0].color))
+            .c1(value(w[1].color))
             .n(1.0);
         fns.push(id);
     }
-    let func = if fns.len() == 1 {
+    if fns.len() == 1 {
         fns[0]
     } else {
         let id = alloc();
@@ -1313,14 +1395,22 @@ fn write_shading(pdf: &mut Pdf, alloc: &mut dyn FnMut() -> Ref, s: &PendingShadi
             .bounds(bounds)
             .encode(fns.iter().flat_map(|_| [0.0, 1.0]));
         id
-    };
-    let mut sh = pdf.function_shading(s.id);
+    }
+}
+
+/// The shading `id` with the geometry of `s`, in colours or in greys.
+fn axial_or_radial(pdf: &mut Pdf, id: Ref, s: &PendingShading, func: Ref, grey: bool) {
+    let mut sh = pdf.function_shading(id);
     sh.shading_type(if s.radial {
         FunctionShadingType::Radial
     } else {
         FunctionShadingType::Axial
     });
-    sh.color_space().device_rgb();
+    if grey {
+        sh.color_space().device_gray();
+    } else {
+        sh.color_space().device_rgb();
+    }
     sh.function(func);
     if s.radial {
         sh.coords(s.coords);
@@ -1802,6 +1892,55 @@ mod tests {
         assert!(s.contains("/SMask"));
         assert!(s.contains("/ca 0.5"));
         assert!(s.trim_end().ends_with("%%EOF"));
+    }
+
+    /// A gradient that fades out: the page shows through as much as its colours say.
+    #[test]
+    fn a_fading_gradient_has_a_soft_mask() {
+        let pdf = |alphas: [u8; 2]| {
+            let [a, z] = [(0.0, alphas[0]), (1.0, alphas[1])].map(|(offset, a)| GradientStop {
+                offset,
+                color: Rgba(0, 0, 0, a),
+            });
+            let segs = vec![
+                PathSeg::M(10.0, 10.0),
+                PathSeg::L(60.0, 10.0),
+                PathSeg::L(60.0, 30.0),
+                PathSeg::Z,
+            ];
+            let list = DisplayList {
+                pages: vec![PageList {
+                    width: 200.0,
+                    height: 100.0,
+                    commands: vec![Command::Path {
+                        segs,
+                        fill: Some(Paint::Linear {
+                            x1: 10.0,
+                            y1: 0.0,
+                            x2: 60.0,
+                            y2: 0.0,
+                            stops: vec![a, z],
+                        }),
+                        stroke: None,
+                    }],
+                }],
+            };
+            let bytes = write_pdf_with_images(
+                &list,
+                &FontManager::new(),
+                &PdfMeta::default(),
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            String::from_utf8_lossy(&bytes).into_owned()
+        };
+        let fading = pdf([0, 255]);
+        assert!(fading.contains("/S /Luminosity"));
+        assert!(fading.contains("/BBox [10 70 60 90]"));
+        assert!(fading.contains("/DeviceGray"));
+        let even = pdf([128, 128]);
+        assert!(!even.contains("/S /Luminosity") && even.contains("/ca 0.5"));
+        assert!(!pdf([255, 255]).contains("/ExtGState"));
     }
 
     #[test]

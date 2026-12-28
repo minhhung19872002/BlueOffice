@@ -164,7 +164,7 @@ fn turned_and_mirrored_shapes() {
             old[at] = 0xFE;
         }
     }
-    assert!(old != file);
+    assert_ne!(old, file);
     for file in [file, old] {
         let wb = read_xls(&file).unwrap();
         assert!(!wb.lost.contains(&Lost::Shapes));

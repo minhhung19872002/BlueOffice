@@ -102,6 +102,7 @@ impl SheetEngine {
 }
 
 #[cfg(all(test, feature = "bundled-fonts"))]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -121,7 +122,7 @@ mod tests {
         let bytes = e.save("ods", 0).unwrap();
         let doc = bo_odf::read_ods(&bytes).unwrap();
         let sheet = doc.sheets.iter().find(|s| !s.images.is_empty()).unwrap();
-        assert!(sheet.charts.is_empty());
+        assert_eq!(sheet.charts, []);
         let (path, png) = &doc.files[0];
         assert_eq!(*path, sheet.images[0].href);
         let shown = bo_raster::decode_png_rgba(png).unwrap();
@@ -136,7 +137,7 @@ mod tests {
     fn a_usual_chart_stays_one() {
         let bytes = opened("charts-1.xlsx").save("ods", 0).unwrap();
         let doc = bo_odf::read_ods(&bytes).unwrap();
-        assert!(doc.files.is_empty());
+        assert_eq!(doc.files, []);
         assert_ne!(doc.sheets[0].charts, []);
         let mut back = SheetEngine::with_bundled_fonts();
         back.open(&bytes, "charts-1.ods").unwrap();

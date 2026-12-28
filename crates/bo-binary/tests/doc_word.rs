@@ -523,7 +523,7 @@ fn turned_and_mirrored_shapes() {
         let shape = i.shape.as_ref().unwrap();
         let (h, v) = (u8::from(shape.flip_h), u8::from(shape.flip_v));
         let shown = format!("r{}h{h}v{v}", i.rotation / 60_000);
-        assert_eq!(i.label.name, shown);
+        assert_eq!(i.label.as_ref().unwrap().name, shown);
         // Twips in the file.
         assert!((i.width.0 - 540_000).abs() < 1300, "{shown} {}", i.width.0);
         assert!(

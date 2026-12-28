@@ -528,7 +528,7 @@ fn apply_axis(c: &mut Chart, which: &str, p: &AxisPatch) -> Result<(), String> {
             _ => {
                 c.axes.val2.title = t;
                 if new2 {
-                    c.axes.val2.title_size = Some(c.format.font_size.unwrap_or(1_000));
+                    c.axes.val2.title_size = Some(bo_sheet::chart::new_axis_title_size(c));
                 }
             }
         }

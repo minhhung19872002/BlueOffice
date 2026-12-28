@@ -19,6 +19,7 @@ pub const GALLERIES: &[&str] = &[
     "eq",
     "watermarks",
     "bib",
+    "tblOfContents",
     "custom1",
     "custom2",
     "custom3",

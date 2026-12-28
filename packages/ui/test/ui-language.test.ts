@@ -64,7 +64,7 @@ const ENGLISH_WITH_VIETNAMESE =
 
 /** Vietnamese entries that read the same in English: names and formats. */
 const SAME_IN_BOTH =
-  /^(sign\.kind\.token|statusBar\.(items\.)?capsLock|docR6\.opt\.langEn|doc20\.suite)$/;
+  /^(sign\.kind\.token|statusBar\.(items\.)?(caps|num|scroll)Lock|docR6\.opt\.langEn|doc20\.suite)$/;
 
 function files(dir: string, keep: RegExp): string[] {
   return readdirSync(join(root, dir), { recursive: true })

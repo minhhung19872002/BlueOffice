@@ -243,6 +243,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                             col: c.col,
                             value,
                             formula: c.formula.as_deref().map(bo_odf::to_openformula),
+                            matrix: None,
                             style: None,
                             link: None,
                             link_title: None,

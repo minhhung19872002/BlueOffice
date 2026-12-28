@@ -85,7 +85,9 @@ export interface PivotRecommendation {
 
 /** Answer of `recommendPivots`. */
 export interface RecommendPivotsResult {
-  /** The list around the selection. */
+  /** The sheet of the list. */
+  sheet: number;
+  /** The list around the selection; the source of the report the selection is in. */
   range: SheetRange;
   fields: string[];
   records: number;

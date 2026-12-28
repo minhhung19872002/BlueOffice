@@ -12,6 +12,19 @@ pub(crate) const CHART: &str = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
 /// Media type of a chart sub-document (ODF 1.3 Part 2, §4 manifest).
 pub(crate) const MIME_CHART: &str = "application/vnd.oasis.opendocument.chart";
 
+/// The files of the chart object `dir` with their media types. Its styles are all in the
+/// content; the presentation program shows no chart whose object has no `styles.xml`, though
+/// (measured 2026-12-28 with decks that differ in this part only).
+pub(crate) fn object_files(dir: &str, content: String) -> [(String, &'static str, Vec<u8>); 3] {
+    let styles = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" office:version="1.3"/>"#;
+    [
+        (format!("{dir}/"), MIME_CHART, Vec::new()),
+        (format!("{dir}/styles.xml"), "text/xml", styles.into()),
+        (format!("{dir}/content.xml"), "text/xml", content.into()),
+    ]
+}
+
 /// One `chart:series`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdsChartSeries {
@@ -505,4 +518,19 @@ pub(crate) fn own_chart(doc: &Element) -> Option<OdpChart> {
         rows,
         points,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chart_object_has_a_styles_part() {
+        let files = object_files("Object 1", String::new());
+        let names = files.each_ref().map(|f| f.0.as_str());
+        let parts = ["Object 1/", "Object 1/styles.xml", "Object 1/content.xml"];
+        assert_eq!(names, parts);
+        let styles = crate::dom::parse(&files[1].2, "styles.xml").unwrap();
+        assert!(styles.is(crate::ns::OFFICE, "document-styles"));
+    }
 }

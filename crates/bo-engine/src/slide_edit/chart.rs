@@ -1061,6 +1061,38 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
     insert_top(tx, sel, build::node(&xml))
 }
 
+/// Puts the number of each series of `c` in place of its reference, which is written anew anyway;
+/// the first column of the grid each has (the sizes of bubbles are a column of their own).
+fn number_series(c: &mut Chart) -> Vec<usize> {
+    let mut first = Vec::new();
+    let mut at = 0;
+    for p in &mut c.plots {
+        for s in &mut p.series {
+            s.val_ref = Some(first.len().to_string());
+            first.push(at);
+            at += 1 + usize::from(p.kind == ChartKind::Bubble);
+        }
+    }
+    first
+}
+
+/// Which column each one of the grid of `c` was before ([`number_series`]).
+fn columns_now(c: &Chart, first: &[usize]) -> Vec<usize> {
+    let mut out = Vec::new();
+    for p in &c.plots {
+        for s in &p.series {
+            let was = (s.val_ref.as_deref())
+                .and_then(|n| first.get(n.parse::<usize>().ok()?))
+                .map_or(usize::MAX, |i| *i);
+            out.push(was);
+            if p.kind == ChartKind::Bubble {
+                out.push(was.saturating_add(1));
+            }
+        }
+    }
+    out
+}
+
 /// Chart `c` changed by `spec` (type, title, legend, data, design) with its data grid; shared
 /// with BlueDoc. A formatting-only change keeps the plots and their colours. With them, where each
 /// series was before.
@@ -1082,8 +1114,12 @@ pub(crate) fn edit_chart(
             return Err(EditError::Refused("noChange"));
         }
         let design = slide_spec(&spec.design, &c);
+        let columns = number_series(&mut c);
         crate::chart_design::apply(&mut c, &design, accents)
             .map_err(|_| EditError::Refused("badChart"))?;
+        // A series on another axis is in another group: the columns are in the order of the groups.
+        let order = columns_now(&c, &columns);
+        let d = clean(data_of(&c))?;
         // The data is rewritten into the embedded workbook: the references follow it.
         let refs = chart_kinds::references(&c, &d);
         for (s, r) in c.plots.iter_mut().flat_map(|p| &mut p.series).zip(refs) {
@@ -1092,7 +1128,6 @@ pub(crate) fn edit_chart(
             s.val_ref = r.val_ref;
             s.size_ref = r.size_ref.or(s.size_ref.take());
         }
-        let order = (0..d.series.len()).collect();
         return Ok((c, d, order));
     }
     let kind = spec

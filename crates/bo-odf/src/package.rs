@@ -1,6 +1,7 @@
 //! ODF package container (ODF 1.3 Part 2: Packages).
 
 use crate::{dom, OdfError, Result};
+use std::borrow::Cow;
 use std::io::{Cursor, Read, Write};
 
 /// Maximum number of ZIP entries.
@@ -11,6 +12,25 @@ const MAX_ENTRY: u64 = 256 * 1024 * 1024;
 const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
 /// Maximum compression ratio for entries larger than 1 MiB (zip-bomb guard).
 const MAX_RATIO: u64 = 200;
+
+/// The address of a link as a package has it: relative ones start inside the package, so a file
+/// beside the document is one level up (ODF 1.3 Part 2, §3.7 "Usage of IRIs Within Packages").
+pub(crate) fn link_from_package(href: &str) -> Cow<'_, str> {
+    let scheme = href.split_once(':').is_some_and(|(s, _)| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic())
+            && (s.chars()).all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    if href.is_empty() || scheme || href.starts_with(['#', '/', '\\', '?']) {
+        Cow::Borrowed(href)
+    } else {
+        Cow::Owned(format!("../{href}"))
+    }
+}
+
+/// The address of a link as seen from the document: [`link_from_package`] undone.
+pub(crate) fn link_from_document(href: &str) -> &str {
+    href.strip_prefix("../").unwrap_or(href)
+}
 
 /// The files of an ODF package (names without leading `/`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -152,6 +172,25 @@ pub fn meta_xml() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_beside_the_document_is_one_level_up() {
+        for (seen, kept) in [
+            ("report.docx", "../report.docx"),
+            ("../b/report.docx", "../../b/report.docx"),
+            ("https://example.vn/a", "https://example.vn/a"),
+            ("mailto:a@example.vn", "mailto:a@example.vn"),
+            ("C:\\a.docx", "C:\\a.docx"),
+            ("\\\\server\\a.docx", "\\\\server\\a.docx"),
+            ("/a.docx", "/a.docx"),
+            ("#page3", "#page3"),
+        ] {
+            assert_eq!(link_from_package(seen), kept);
+            assert_eq!(link_from_document(kept), seen);
+        }
+        // As files of our own had it.
+        assert_eq!(link_from_document("report.docx"), "report.docx");
+    }
 
     #[test]
     fn mimetype_first_and_stored() {

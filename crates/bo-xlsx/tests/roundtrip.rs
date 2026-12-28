@@ -574,7 +574,12 @@ fn future_functions_get_storage_prefixes() {
     );
     let out = write_xlsx(&wb).unwrap();
     let xml = String::from_utf8(part(&out, "/xl/worksheets/sheet1.xml").unwrap()).unwrap();
-    assert!(xml.contains("<f>_xlfn.XLOOKUP(1,A2:A5,B2:B5)+_xlfn.LET(_xlpm.x,2,_xlpm.x*3)</f>"));
+    // A function that gives a range in a sum: only as an array formula is it not intersected.
+    let text = "_xlfn.XLOOKUP(1,A2:A5,B2:B5)+_xlfn.LET(_xlpm.x,2,_xlpm.x*3)</f>";
+    assert!(
+        xml.contains(&format!("<f t=\"array\" ref=\"A10\">{text}")),
+        "{xml}"
+    );
     assert!(xml.contains("<f>SUM(_xlfn._xlws.FILTER(A2:A5,A2:A5&gt;0))</f>"));
     // Unchanged formulas keep their text; reading removes the prefixes again.
     assert!(xml.contains("<f ca=\"1\">RAND()</f>"));

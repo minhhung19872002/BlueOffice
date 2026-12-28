@@ -21,7 +21,7 @@ export interface SlideCanvasProps {
   colorMode?: ColorMode;
   /**
    * One of many (thumbnails, slide sorter): drawn when it comes near the visible part of its
-   * list, one after the other, and blank until then.
+   * list, a few at a time, and blank until then.
    */
   lazy?: boolean;
 }

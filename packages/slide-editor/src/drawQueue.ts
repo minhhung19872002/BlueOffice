@@ -1,6 +1,6 @@
 /**
  * Drawing of many small slides (thumbnails, slide sorter): only those near the visible part of
- * their list, one after the other, so that keys and clicks come in between.
+ * their list, a few at a time, so that keys and clicks come in between.
  */
 
 type Near = (near: boolean) => void;
@@ -52,7 +52,9 @@ export function watchNear(el: Element, tell: Near): () => void {
 }
 
 const waiting = new Map<Element, () => Promise<void>>();
-let running = false;
+/** Drawing is mostly waiting for the engine: a few slides wait together. */
+const TOGETHER = 4;
+let running = 0;
 
 /** The waiting element nearest to the middle of the window. */
 function nearest(): Element | undefined {
@@ -74,7 +76,6 @@ function nearest(): Element | undefined {
 const pause = () => new Promise<void>((r) => setTimeout(r));
 
 async function run(): Promise<void> {
-  running = true;
   for (let el = nearest(); el; el = nearest()) {
     const draw = waiting.get(el);
     waiting.delete(el);
@@ -82,15 +83,15 @@ async function run(): Promise<void> {
     await draw?.().catch(() => undefined);
     await pause();
   }
-  running = false;
+  running -= 1;
 }
 
 /** Draws `el` when its turn comes; the result takes it out of the queue again. */
 export function queueDraw(el: Element, draw: () => Promise<void>): () => void {
   waiting.set(el, draw);
   // After the others that come into view together.
-  if (!running) {
-    running = true;
+  if (running < TOGETHER) {
+    running += 1;
     void pause().then(run);
   }
   return () => {

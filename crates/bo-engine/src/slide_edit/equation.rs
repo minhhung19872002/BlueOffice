@@ -181,11 +181,6 @@ pub(crate) fn text_zone(
     zone(Content::Text(text, latex), display, props)
 }
 
-/// A zone with nothing in it yet.
-pub(crate) fn blank_zone(display: bool) -> R<XmlElement> {
-    zone(Content::Blank, display, None)
-}
-
 /// The box of a choice as its fallback shows it: each equation is a run of its linear text.
 fn plain(e: &mut XmlElement) {
     for c in &mut e.children {

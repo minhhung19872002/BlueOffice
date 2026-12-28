@@ -20,7 +20,7 @@ export interface SlideReuseSource {
 
 export type SlideReuseCommand =
   /** A new deck with one empty title slide → `file` (`.pptx`, base64); `lang`: its language. */
-  | { cmd: 'newDeck'; title?: string; lang?: string; theme?: string }
+  | { cmd: 'newDeck'; title?: string; lang?: string }
   /** Read a deck (`.pptx`, `.odp`, `.ppt`) → `reuse` (error `reuseRead` when unreadable). */
   | { cmd: 'reuseOpen'; name: string; base64: string; width?: number }
   /** Forget the deck read by `reuseOpen`. */

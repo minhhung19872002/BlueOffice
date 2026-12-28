@@ -22,8 +22,6 @@ export interface SlideShowSetup {
   narration: boolean;
   animation: boolean;
   useTimings: boolean;
-  /** Players show their controls (p14:showMediaCtrls; absent: they do). */
-  mediaControls?: boolean;
   range: SlideShowRange;
   /** `penClr` (`RRGGBB`) when it is an sRGB colour. */
   penColor: string | null;
@@ -37,7 +35,6 @@ export const DEFAULT_SHOW_SETUP: SlideShowSetup = {
   narration: false,
   animation: true,
   useTimings: true,
-  mediaControls: true,
   range: { kind: 'all' },
   penColor: null,
 };

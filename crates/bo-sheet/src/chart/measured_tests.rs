@@ -729,6 +729,8 @@ fn the_group_of_a_pie_faces_the_second_plot() {
             pts: (0..6).map(|i| default_color(None, i)).collect(),
             marks: vec![],
             own: HashMap::new(),
+            raw: vec![],
+            tops: vec![],
             sizes: vec![],
             explosion: 0,
             levels: vec![],

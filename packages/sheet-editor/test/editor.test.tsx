@@ -1065,7 +1065,6 @@ describe('BlueSheet status bar (CORE-UI-007)', { timeout: 30_000 }, () => {
       cmd: 'rangeStats',
       sheet: 0,
       ranges: [{ r0: 0, c0: 0, r1: 2, c1: 1 }],
-      active: [0, 0],
     });
     // Minimum, maximum and numerical count are off until the user turns them on.
     expect(screen.queryByTestId('status-min')).toBeNull();

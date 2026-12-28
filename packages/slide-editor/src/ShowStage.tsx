@@ -8,7 +8,7 @@ import type {
   SlideShowLink,
   SlideTransitionSound,
 } from '@blueoffice/platform';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { hotAreas } from './actions';
 import actionStyles from './actions.module.css';
 import { showMediaCarry } from './mediaControl';
@@ -276,8 +276,6 @@ export interface ShowStageProps {
   narration?: boolean;
   /** Clips play without sound and no other sound is made (another window makes it). */
   silent?: boolean;
-  /** Players show their controls (Slide Show › Show Media Controls). */
-  mediaControls?: boolean;
 }
 
 /** Transition into the slide; a zoom (SLIDE-ZOOM-001) replaces the slide's own. */
@@ -295,8 +293,7 @@ function stagePlan(
       outgoingOnTop: zoom.out,
     };
   }
-  const ratio = show ? show.width / Math.max(1, show.height) : undefined;
-  return transitionPlan(show?.transition ?? null, slide, ratio);
+  return transitionPlan(show?.transition ?? null, slide);
 }
 
 /** The transition sound playing (§19.3.1.42 sndAc), shared by the show's slides. */
@@ -382,7 +379,6 @@ export function ShowStage({
   onLink,
   narration = true,
   silent = false,
-  mediaControls = true,
 }: ShowStageProps) {
   const [show, setShow] = useState<SlideShowInfo | null>(null);
   /** Hot area flashing after its action ran (`highlightClick`). */
@@ -493,50 +489,6 @@ export function ShowStage({
     },
     [media],
   );
-  /**
-   * Start effect `e` `at` ms from now: on its layer, or on the layer's body and letters (word by
-   * word / letter by letter), and its colour drawing. The animations started.
-   */
-  const playEffect = useCallback(
-    (e: PlannedEffect, at: number, fill: FillMode): Running[] => {
-      const opts = {
-        delay: at + e.delay,
-        duration: e.duration,
-        iterations: e.iterations,
-        easing: 'ease-out',
-        fill,
-      };
-      const out: (Animation | null)[] = [];
-      // The engine gives a layer ink only when the recording's own effect is its single one.
-      const ink = show?.layers[e.layer]?.ink;
-      if (show && ink) {
-        const run = playInk(inkRefs.current[e.layer], ink, show.width, opts.delay);
-        if (run) return [run];
-      }
-      const parts = pieceRefs.current[e.layer];
-      const pieces = partRefs.current[e.layer];
-      if (e.sound && soundRef.current.media) {
-        const part = e.sound;
-        const host = soundRef.current.engine;
-        soundTimers.current.push(setTimeout(() => playEffectSound(host, part), opts.delay));
-      }
-      if (e.parts && pieces) {
-        for (const k of e.parts) out.push(animate(pieces[k], e.frames, opts));
-      } else if (e.pieces && parts) {
-        out.push(animate(parts[0], e.frames, opts));
-        e.pieces.forEach((p, k) => {
-          out.push(animate(parts[k + 1], p.frames, { ...opts, delay: opts.delay + p.delay }));
-        });
-      } else {
-        out.push(animate(layerRefs.current[e.layer], e.frames, opts));
-      }
-      if (e.tint) {
-        out.push(animate(tintRefs.current[e.index], e.tint, { ...opts, fill: 'both' }));
-      }
-      return out.filter((a) => a !== null);
-    },
-    [show],
-  );
   const playTrigger = (shapeId: number, bookmark: string | null = null) => {
     if (!show) return;
     const fx = triggerEffects(show, shapeId, bookmark);
@@ -573,6 +525,48 @@ export function ShowStage({
   };
   const outgoing = current.outgoing && from !== null ? from : null;
 
+  /**
+   * Start effect `e` `at` ms from now: on its layer, or on the layer's body and letters (word by
+   * word / letter by letter), and its colour drawing. The animations started.
+   */
+  function playEffect(e: PlannedEffect, at: number, fill: FillMode): Running[] {
+    const opts = {
+      delay: at + e.delay,
+      duration: e.duration,
+      iterations: e.iterations,
+      easing: 'ease-out',
+      fill,
+    };
+    const out: (Animation | null)[] = [];
+    // The engine gives a layer ink only when the recording's own effect is its single one.
+    const ink = show?.layers[e.layer]?.ink;
+    if (show && ink) {
+      const run = playInk(inkRefs.current[e.layer], ink, show.width, opts.delay);
+      if (run) return [run];
+    }
+    const parts = pieceRefs.current[e.layer];
+    const pieces = partRefs.current[e.layer];
+    if (e.sound && soundRef.current.media) {
+      const part = e.sound;
+      const host = soundRef.current.engine;
+      soundTimers.current.push(setTimeout(() => playEffectSound(host, part), opts.delay));
+    }
+    if (e.parts && pieces) {
+      for (const k of e.parts) out.push(animate(pieces[k], e.frames, opts));
+    } else if (e.pieces && parts) {
+      out.push(animate(parts[0], e.frames, opts));
+      e.pieces.forEach((p, k) => {
+        out.push(animate(parts[k + 1], p.frames, { ...opts, delay: opts.delay + p.delay }));
+      });
+    } else {
+      out.push(animate(layerRefs.current[e.layer], e.frames, opts));
+    }
+    if (e.tint) {
+      out.push(animate(tintRefs.current[e.index], e.tint, { ...opts, fill: 'both' }));
+    }
+    return out.filter((a) => a !== null);
+  }
+
   useEffect(() => {
     let cancelled = false;
     void cache.get(pos.slide).then((s) => {
@@ -600,8 +594,7 @@ export function ShowStage({
         const t = stagePlan(show, pos.slide, pos.zoom);
         if (soundRef.current.media) playTransitionSound(engine, show.transition?.sound ?? null);
         if (t.duration > 0) {
-          const easing = t.easing ?? 'ease-in-out';
-          const opts = { duration: t.duration, easing, fill: 'both' as const };
+          const opts = { duration: t.duration, easing: 'ease-in-out', fill: 'both' as const };
           if (t.incoming) {
             const a = animate(incomingRef.current, t.incoming, opts);
             if (a) anims.push(a);
@@ -687,7 +680,6 @@ export function ShowStage({
     media,
     engine,
     atClick,
-    playEffect,
   ]);
 
   return (
@@ -901,7 +893,6 @@ export function ShowStage({
                 stage={{ width, height }}
                 labels={mediaLabels}
                 silent={silent}
-                controls={mediaControls}
                 onBookmark={(id, name) => playTrigger(id, name)}
                 onHidden={(id, hidden) =>
                   setHiddenMedia((h) =>

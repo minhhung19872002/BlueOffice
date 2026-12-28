@@ -2,27 +2,37 @@
  * Groups of the Shape Format tab after Insert Shapes: Shape Styles with fill, outline and
  * effects, WordArt Styles with those of the text, Alt Text, Arrange and Size.
  */
+import type { SlidePaintColor } from '@blueoffice/platform';
 import { Icon, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
+import { ShapeColorMenu } from './format/ShapeColorMenu';
 import { accessibilityGroup, arrangeGroup, sizeGroup, type ObjectTabOptions } from './objectTabs';
-import { PaintMenu } from './paintMenus';
-import { kit, type RibbonContext } from './ribbonTabs';
+import { kit, noPalette, type RibbonContext } from './ribbonTabs';
 
-/** Fill or outline of the selected shapes or of their text. */
-function paintDrop(
+/** A colour menu that says what "none" is; picking a colour gives a solid fill or line. */
+export function colorDrop(
   c: RibbonContext,
   id: string,
   label: string,
   iconName: string,
+  none: string,
   enabled: boolean,
-  of: 'shape' | 'text',
-  part: 'fill' | 'line',
+  onPick: (color: SlidePaintColor | null) => void,
 ): RibbonItem {
   return kit(c).drop(id, label, iconName, [], {
     icon: <Icon name={iconName} size={16} />,
     size: 'small',
     labelled: true,
     enabled,
-    menuContent: (close) => <PaintMenu c={c} of={of} part={part} close={close} />,
+    menuContent: (close) => (
+      <ShapeColorMenu
+        load={c.palette ?? noPalette}
+        none={none}
+        onPick={(color) => {
+          close();
+          onPick(color);
+        }}
+      />
+    ),
   });
 }
 
@@ -34,10 +44,12 @@ export function shapeFormatGroups(
   /** Shape Effects and Text Effects. */
   effects: RibbonItem[],
 ): RibbonGroup[] {
-  const { t, exec, state, item } = c;
+  const { t, run, exec, state, item } = c;
   const [styles, wordArt] = looks;
   const [shapeEffects, textEffects] = effects;
   const pane = item('format.shapePane', '', null).enabled;
+  const paint = (color: SlidePaintColor | null) =>
+    color ? ({ kind: 'solid', color } as const) : ({ kind: 'none' } as const);
   const out: RibbonGroup[] = [];
   if (styles)
     out.push({
@@ -52,23 +64,23 @@ export function shapeFormatGroups(
       },
       items: [
         ...styles.items,
-        paintDrop(
+        colorDrop(
           c,
           'shape.fillMenu',
           t('slideRibbon.shapeFill'),
           'slide.fill',
+          t('slideEditor.noFill'),
           state.hasSelection,
-          'shape',
-          'fill',
+          (color) => run({ cmd: 'setShapeFill', fill: paint(color) }),
         ),
-        paintDrop(
+        colorDrop(
           c,
           'shape.lineMenu',
           t('slideRibbon.shapeOutline'),
           'slide.outline',
+          t('slideRibbon.noOutline'),
           state.hasSelection,
-          'shape',
-          'line',
+          (color) => run({ cmd: 'setShapeLine', line: { fill: paint(color) } }),
         ),
         ...(shapeEffects ? [{ ...shapeEffects, size: 'small' as const }] : []),
       ],
@@ -86,23 +98,23 @@ export function shapeFormatGroups(
       },
       items: [
         ...wordArt.items,
-        paintDrop(
+        colorDrop(
           c,
           'text.fillMenu',
           t('slideObject.textFill'),
           'format.fontColor',
+          t('slideFormat.noFill'),
           state.hasText,
-          'text',
-          'fill',
+          (color) => run({ cmd: 'setTextPaint', fill: paint(color) }),
         ),
-        paintDrop(
+        colorDrop(
           c,
           'text.lineMenu',
           t('slideObject.textOutline'),
           'slide.outline',
+          t('slideRibbon.noOutline'),
           state.hasText,
-          'text',
-          'line',
+          (color) => run({ cmd: 'setTextPaint', line: { fill: paint(color) } }),
         ),
         ...(textEffects ? [{ ...textEffects, size: 'small' as const }] : []),
       ],

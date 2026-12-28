@@ -165,19 +165,6 @@ xem `assets/icons/library/README.md`.
   ký tự là của các tệp `MAPPINGS/VENDORS/MICSFT/{PC,WINDOWS}/CPnnn.TXT` — © Unicode, Inc., **Unicode License v3**;
   bảng được xuất một lần bằng các codec `cpNNN` của CPython (vốn sinh từ chính các tệp ánh xạ đó), không chép mã nguồn.
 
-## Nhận dạng chữ trong ảnh quét (OCR)
-
-Chương trình phụ `blueocr.exe` (`crates/bo-ocr`, dựng khi có feature `helper`; BlueEditor gọi như một tiến trình riêng)
-liên kết tĩnh hai thư viện và nhúng hai mô hình. `crates/bo-ocr/build.rs` tải mã nguồn và mô hình từ nơi phát hành chính
-thức, kiểm SHA-256 trước khi dùng; toàn văn giấy phép ở `crates/bo-ocr/licenses/`.
-
-| Thành phần | Phiên bản, nguồn | Giấy phép | SHA-256 |
-|---|---|---|---|
-| Tesseract | 5.5.6 (commit `fd17c671c51d6f752f5497345b8cd789297042a6`), https://github.com/tesseract-ocr/tesseract | Apache-2.0 | `0344a7f4dee60cb59aa3898537db71e704657e7ed5d1ab3d4abf21f15c8a6cdd` |
-| Leptonica (không kèm thư viện đọc ảnh nào) | 1.87.0, https://github.com/DanBloomberg/leptonica | BSD-2-Clause | `c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7` |
-| `vie.traineddata` (531.275 byte) | tessdata_fast, commit `87416418657359cb625c412a48b6e1d6d41c29bd`, https://github.com/tesseract-ocr/tessdata_fast | Apache-2.0 | `79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1` |
-| `eng.traineddata` (4.113.088 byte) | như trên | Apache-2.0 | `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2` |
-
 ## Từ điển chính tả
 
 - `assets/dictionaries/en_US/` — **SCOWL / en_US Hunspell Dictionary 2020.12.07** (Kevin Atkinson,

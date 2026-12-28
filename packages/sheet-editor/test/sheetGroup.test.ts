@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SheetCommand, SheetHost } from '@blueoffice/platform';
-import { clickTab, forOneSheet, groupable, groupedSheetHost, SheetGroup } from '../src/sheetGroup';
+import { clickTab, groupable, groupedSheetHost } from '../src/sheetGroup';
 
 function host() {
   const seen: SheetCommand[] = [];
@@ -104,27 +104,4 @@ describe('clicks on the tabs', () => {
     expect(clickTab([0, 1], 0, 3, plain, tabs)).toEqual({ group: [3], show: 3 });
     expect(clickTab([0, 1, 3], 0, 1, plain, tabs)).toEqual({ group: [1], show: 1 });
   });
-});
-
-it('leaves out the commands of one sheet', () => {
-  for (const id of ['insert.table', 'insert.icon', 'data.sortAsc', 'data.group', 'draw.pen'])
-    expect(forOneSheet(id), id).toBe(true);
-  for (const id of [
-    'insert.headerFooter',
-    'format.bold',
-    'page.setup',
-    'data.getData',
-    'edit.find',
-  ])
-    expect(forOneSheet(id), id).toBe(false);
-});
-
-it('starts with the sheets the file was left with', () => {
-  const g = new SheetGroup();
-  g.set([0, 1]);
-  g.open([1, 2]);
-  g.restart();
-  expect(g.get()).toEqual([1, 2]);
-  g.restart();
-  expect(g.get()).toEqual([]);
 });

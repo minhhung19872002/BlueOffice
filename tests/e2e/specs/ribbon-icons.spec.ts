@@ -15,8 +15,7 @@ for (const app of ['doc', 'sheet', 'slide'] as const) {
     await expect(buttons.first()).toBeVisible();
     const missing = await buttons.evaluateAll((els) =>
       els
-        // The shapes in reach on Home are drawn from their outlines, in a control of their own.
-        .filter((el) => !el.closest('[data-control]') && !el.querySelector('svg.bo-icon'))
+        .filter((el) => !el.querySelector('svg.bo-icon'))
         .map((el) => el.getAttribute('data-command') ?? '?'),
     );
     expect(missing, 'command ids without an icon').toEqual([]);

@@ -61,8 +61,6 @@ pub struct PresFields {
     pub slide_size: bo_model::slide::SlideSize,
     /// Notes and handout page size (§19.2.1.23 notesSz).
     pub notes_size: bo_model::slide::SlideSize,
-    /// Number of the first slide (§19.2.1.26 presentation@firstSlideNum).
-    pub first_number: usize,
     /// Text style of text outside placeholders (§19.2.1.8 defaultTextStyle).
     pub default_text_style: Option<Box<bo_model::slide::ListStyle>>,
 }
@@ -78,7 +76,6 @@ impl PresFields {
             themes: p.themes.clone(),
             slide_size: p.slide_size.clone(),
             notes_size: p.notes_size.clone(),
-            first_number: p.first_slide_number(),
             default_text_style: p.default_text_style.clone(),
         }
     }
@@ -258,7 +255,6 @@ impl SlideOp {
                 pres.themes.clone_from(&after.themes);
                 pres.slide_size.clone_from(&after.slide_size);
                 pres.notes_size.clone_from(&after.notes_size);
-                pres.set_first_slide_number(after.first_number);
                 pres.default_text_style
                     .clone_from(&after.default_text_style);
                 Ok(())

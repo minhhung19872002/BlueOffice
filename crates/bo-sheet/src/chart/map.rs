@@ -2,7 +2,7 @@
 //! region of a boundary set ([`crate::geo`]) and filled from the colour scale (numbers) or with a
 //! colour per category (texts); the view fits the data's extent in the chosen projection.
 
-use super::{fmt_num, rect, text_width, Align, ColorFn, LabelFn, Ser, TEXT};
+use super::{rect, short_num, text_width, Align, ColorFn, LabelFn, Ser, TEXT};
 use crate::cells::resolve_ref;
 use crate::geo::{self, projection::Projection, LonLat, MapLevel};
 use crate::numfmt::Locale;
@@ -341,7 +341,7 @@ pub(super) fn draw(
         Some(_) if has_scale || !cats.is_empty() => {
             let w = if has_scale {
                 let title = text_width(label, &ser.name, font);
-                let values = [scale.lo, scale.hi].map(|v| fmt_num(v, locale));
+                let values = [scale.lo, scale.hi].map(|v| short_num(v, locale));
                 let widest = values.map(|t| text_width(label, &t, font));
                 let k = font / 9.0;
                 title.max(widest[0].max(widest[1]) + 16.0 * k) + 5.0 * k
@@ -603,7 +603,7 @@ fn draw_legend_v(
         });
         let lx = x + thick + 5.5 * k;
         for (v, y) in [(scale.hi, y0), (scale.lo, y0 + long)] {
-            let text = fmt_num(v, locale);
+            let text = short_num(v, locale);
             label(
                 &text,
                 [lx, y - font, r, y + font],
@@ -645,7 +645,7 @@ fn draw_legend_h(
         // The name of the series left of the bar, the ends of the scale under those of the bar.
         let k = font / 9.0;
         let (long, thick) = (BAR.0 * k, BAR.1 * k);
-        let ends = [scale.lo, scale.hi].map(|v| fmt_num(v, locale));
+        let ends = [scale.lo, scale.hi].map(|v| short_num(v, locale));
         let over = (ends.iter()).fold(0.0_f64, |w, t| w.max(text_width(label, t, font))) / 2.0;
         let name = text_width(label, title, font);
         let gap = 9.5 * k;

@@ -13,7 +13,6 @@ import type {
   EditResult,
   PageDisplayList,
   PageSize,
-  SlideEraseMode,
   SlideInkStrokeIn,
 } from '@blueoffice/platform';
 import {
@@ -453,7 +452,12 @@ interface DrawPagesProps {
   replay: { page: number; backdrop: PageDisplayList; objects: DocInkObject[] } | null;
   onReplayDone: () => void;
   onStroke: (page: number, s: SlideInkStrokeIn) => Promise<void>;
-  onErase: (page: number, points: [number, number][], radius: number, mode: SlideEraseMode) => void;
+  onErase: (
+    page: number,
+    points: [number, number][],
+    radius: number,
+    mode: 'stroke' | 'point',
+  ) => void;
   onLasso: (page: number, path: [number, number][], add: boolean) => void;
   onMove: (dx: number, dy: number) => void;
 }
@@ -572,7 +576,7 @@ function PageDrawLayer({
   return (
     <>
       <svg
-        className={`${styles.wet} ${wet.some((w) => w.stroke.highlighter) ? styles.multiply : ''}`}
+        className={styles.wet}
         viewBox={`0 0 ${size.width} ${size.height}`}
         preserveAspectRatio="none"
         aria-hidden="true"
@@ -597,7 +601,7 @@ function PageDrawLayer({
               .join(' ')}
             fill="none"
             stroke={`#${s.color}`}
-            strokeOpacity={1}
+            strokeOpacity={s.highlighter ? 0.5 : 1}
             strokeWidth={s.width}
             strokeLinecap={s.highlighter ? 'square' : 'round'}
             strokeLinejoin="round"

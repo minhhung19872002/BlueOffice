@@ -13,7 +13,6 @@ import type {
   SlideShowInfo,
   SlideTransitionInfo,
 } from '@blueoffice/platform';
-import { filterMask } from '../src/softEdge';
 import {
   ALL_TRANSITIONS,
   advance,
@@ -536,28 +535,6 @@ describe('BlueSlideEditor', () => {
     expect(screen.queryByTestId('show-stage')).toBeNull();
     act(() => open({ name: 'Tự chạy.ppsx', bytes: new Uint8Array([1]) }));
     await screen.findByTestId('show-stage');
-  });
-
-  it('says what an old file had that is not shown, and that a damaged one was searched', async () => {
-    const { p, engine, open } = fakePlatform();
-    const base = engine.open.getMockImplementation()!;
-    let lost = ['media'];
-    engine.open.mockImplementation(async (b, name) => ({ ...(await base(b, name)), lost }));
-    render(<BlueSlideEditor platform={p} language="en-US" />);
-    await openDeck(p, 'Open');
-    const bar = await screen.findByTestId('lost-notice');
-    expect(bar.textContent).toContain('sound and video files');
-    expect(bar.textContent).not.toContain('damaged');
-    lost = ['pptRecovered'];
-    act(() => open({ name: 'old.ppt', bytes: new Uint8Array([1]) }));
-    await waitFor(() =>
-      expect(screen.getByTestId('lost-notice').textContent).toContain(
-        'slides that had been deleted can be among them',
-      ),
-    );
-    expect(screen.getByTestId('lost-notice').textContent).not.toContain('cannot show yet');
-    fireEvent.click(screen.getByTestId('lost-notice').querySelector('button')!);
-    expect(screen.queryByTestId('lost-notice')).toBeNull();
   });
 
   it('opens a template as a new deck and saves as another type (CORE-FMT-001)', async () => {
@@ -1446,6 +1423,12 @@ describe('slide show playback', () => {
       [0.98, 0.5],
       [0.5, 0.98],
     ];
+    const corners: [number, number][] = [
+      [0.02, 0.02],
+      [0.98, 0.02],
+      [0.98, 0.98],
+      [0.02, 0.98],
+    ];
     const covered = (kind: string, dir: string, at: [number, number][], q = 0.25) => {
       const f = transitionPlan(info(kind, dir)).incoming ?? [];
       const read = (v: unknown) => (String(v).match(/-?[\d.]+(?=%)/g) ?? []).map((n) => +n / 100);
@@ -1465,6 +1448,20 @@ describe('slide show playback', () => {
       };
       return at.map(inside).join('');
     };
+    for (const [dir, want] of [
+      ['l', '0010'],
+      ['u', '0001'],
+      ['r', '1000'],
+      ['d', '0100'],
+    ] as const)
+      expect(covered('wipe', dir, sides), `wipe ${dir}`).toBe(want);
+    for (const [dir, want] of [
+      ['lu', '0010'],
+      ['ru', '0001'],
+      ['rd', '1000'],
+      ['ld', '0100'],
+    ] as const)
+      expect(covered('strips', dir, corners), `strips ${dir}`).toBe(want);
     expect(covered('zoom', 'in', sides)).toBe('1111');
     expect(covered('zoom', 'in', [[0.5, 0.5]], 0.9)).toBe('0');
     expect(covered('zoom', 'out', [...sides, [0.5, 0.5]])).toBe('00001');
@@ -1507,6 +1504,9 @@ describe('slide show playback', () => {
       ]);
     expect(blinds[0]?.clipPath).toBe(rectsPolygon(strips(0)));
     expect(blinds.at(-1)?.clipPath).toBe(rectsPolygon(strips(1)));
+    expect(transitionPlan(info('circle', null)).incoming?.at(-1)).toEqual({
+      clipPath: 'circle(72% at 50% 50%)',
+    });
     // Random picks one effect by the seed (the slide index); dissolving is deterministic too.
     expect(transitionPlan(info('random', null), 1)).toEqual(transitionPlan(info('push', null), 1));
     expect(transitionPlan(info('dissolve', null), 4)).toEqual(
@@ -1657,17 +1657,26 @@ describe('slide show playback', () => {
       )?.transform,
     ).toBe('translate(0%, 0%) rotate(0deg) scale(1.5, 1.5)');
     // The wipe that starts from the top edge, `wipe(up)`, inside the shape box (x 0.4..0.5,
-    // y 0.4..0.5): nothing first, the whole box last, with a soft edge.
+    // y 0.4..0.5): nothing first, the whole box last.
     const wipe = playFrames(
       anim('entr', [show, { ...t, kind: 'filter', filter: 'wipe(up)', entering: true }]),
       W,
       H,
     )!;
-    expect(wipe[0]?.mask).toBe(filterMask('wipe(up)', 0, [0.4, 0.4, 0.1, 0.1], true));
-    expect(wipe.at(-1)?.mask).toBe(filterMask('wipe(up)', 1, [0.4, 0.4, 0.1, 0.1], true));
-    // Every filter with hard edges keeps one polygon shape from frame to frame.
+    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.4]]));
+    expect(wipe.at(-1)?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.5]]));
+    // Every filter keeps one polygon shape from frame to frame.
     for (const f of [
+      'blinds(vertical)',
       'checkerboard(down)',
+      'barn(inVertical)',
+      'box(out)',
+      'circle(in)',
+      'diamond(out)',
+      'plus(in)',
+      'wedge',
+      'wheel(4)',
+      'strips(upLeft)',
       'randombar(horizontal)',
       'dissolve',
       'slide(fromLeft)',
@@ -1800,9 +1809,9 @@ describe('slide show playback', () => {
     const push = transitionPlan(t('push', 'u'));
     expect(push.incoming?.[0]).toEqual({ transform: 'translate(0%, 100%)' });
     expect(push.outgoing?.[1]).toEqual({ transform: 'translate(0%, -100%)' });
-    expect(transitionPlan(t('wipe', 'r')).incoming?.[0]?.mask).toMatch(
-      /^linear-gradient\(to right,/,
-    );
+    expect(transitionPlan(t('wipe', 'r')).incoming?.[0]).toEqual({
+      clipPath: 'inset(0% 100% 0% 0%)',
+    });
     expect(transitionPlan(t('pull', 'l')).outgoingOnTop).toBe(true);
     expect(transitionPlan(t('cut')).duration).toBe(0);
     expect(transitionPlan({ ...t('dissolve'), known: false }).incoming).toEqual([
@@ -2123,7 +2132,7 @@ describe('Draw tab (CORE-INK-001)', () => {
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Vẽ' }));
-    fireEvent.click(await waitFor(() => document.querySelector('[data-pen="1"]')!));
+    fireEvent.click(await waitFor(() => document.querySelector('[data-command="draw.pen"]')!));
     const layer = await screen.findByTestId('draw-layer');
     fireEvent.pointerDown(layer, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
     fireEvent.pointerMove(layer, { clientX: 40, clientY: 10, pointerId: 1 });
@@ -2133,7 +2142,7 @@ describe('Draw tab (CORE-INK-001)', () => {
         expect.objectContaining({
           cmd: 'addInk',
           name: 'Nét mực',
-          stroke: expect.objectContaining({ color: '1B1B1B', width: expect.closeTo(0.99, 2) }),
+          stroke: expect.objectContaining({ color: '1B1B1B', width: 3 }),
         }),
       ),
     );

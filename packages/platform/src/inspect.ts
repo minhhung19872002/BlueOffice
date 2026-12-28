@@ -146,7 +146,6 @@ export interface InspectReport {
 
 /** The inspector commands, the same in the three bridges. */
 export type InspectCommand =
-  /** `accessibilityOnly` (workbooks): the other two parts are empty, a large file answers at once. */
-  | { cmd: 'inspect'; accessibilityOnly?: boolean }
+  | { cmd: 'inspect' }
   | { cmd: 'inspectRemove'; categories: InspectCategory[] }
   | { cmd: 'inspectKeep'; categories: InspectCategory[] };

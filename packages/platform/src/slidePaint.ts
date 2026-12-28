@@ -162,29 +162,12 @@ export interface SlideTexture {
 export type SlidePaintCommand =
   /** Colours and patterns of the pickers → `paintPalette` (nothing changes). */
   | { cmd: 'paintPalette' }
-  /** How the layouts look → `layoutPreviews` (nothing changes). */
-  | { cmd: 'layoutPreviews' }
   | { cmd: 'setShapeFill'; fill: SlidePaintFill }
   /** Fields left out stay as they are. */
   | { cmd: 'setShapeLine'; line: Partial<SlidePaintLine> }
   | { cmd: 'setShapeEffect'; effect: SlidePaintEffect }
   | { cmd: 'clearShapeEffect'; effect: SlidePaintEffect['kind'] }
   | { cmd: 'setTextPaint'; fill?: SlidePaintFill; line?: Partial<SlidePaintLine> }
-  /** Shadow, reflection or glow of the text: of the selected cells, or of the selected shapes. */
-  | { cmd: 'setTextEffect'; effect: SlidePaintEffect }
-  | { cmd: 'clearTextEffect'; effect: SlidePaintEffect['kind'] }
-  /** 3-D look of the text of the selected shapes; what is left out stays. */
-  | { cmd: 'setTextThreeD'; to: Partial<SlideThreeD> }
-  | { cmd: 'resetTextThreeD'; rotation?: boolean }
-  /** ST_PresetCameraType; without one the text is seen from the front. */
-  | { cmd: 'setTextCamera'; preset?: string }
-  /** Effects and 3-D look of the selected shapes, in place of those they have. */
-  | {
-      cmd: 'setShapeLook';
-      effects?: SlidePaintEffect[];
-      threeD?: Partial<SlideThreeD>;
-      camera?: string;
-    }
   | { cmd: 'setTextBox'; to: Partial<SlidePaintTextBox> }
   /** → `backgroundFormat` (nothing changes). */
   | { cmd: 'backgroundFormat' }

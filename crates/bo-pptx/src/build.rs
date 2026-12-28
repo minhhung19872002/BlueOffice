@@ -137,8 +137,6 @@ pub enum LayoutKind {
 /// One slide.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SlideSpec {
-    /// §19.2.1.33 sldId@id: 256 to 2147483647, each once; else the slide gets the next free one.
-    pub id: Option<u32>,
     /// Layout the slide is based on.
     pub layout: LayoutKind,
     /// Index of its master in [`DeckSpec::masters`].
@@ -648,8 +646,6 @@ pub struct ShapeSpec {
     /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
     /// on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
-    /// What the groups that start with this shape are themselves.
-    pub group_looks: Vec<GroupSpec>,
     /// Where a click leads (§21.1.2.3.5 hlinkClick): an address out of the file, `#` and a slide
     /// number from 1, a jump of the show (`ppaction://hlinkshowjump?jump=nextslide`, …), a macro
     /// (`ppaction://macro?name=…`) or a program (`ppaction://program?` and its command line). The
@@ -1053,25 +1049,15 @@ fn link_elements(
     format!("{}{}", of(link), of(hover).replace("a:hlinkClick", over))
 }
 
-/// Title and description as attributes of a `p:cNvPr` (§20.1.2.2.8).
-fn alt_attrs(alt: &[String; 2]) -> String {
+/// `p:cNvPr` (§20.1.2.2.8) of a shape with its links.
+fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
+    let l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
     let mut a = String::new();
-    for (k, v) in ["title", "descr"].iter().zip(alt) {
+    for (k, v) in ["title", "descr"].iter().zip(&s.alt) {
         if !v.is_empty() {
             let _ = write!(a, r#" {k}="{}""#, escape(v));
         }
     }
-    a
-}
-
-/// `p:cNvPr` (§20.1.2.2.8) of a shape with its links.
-fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
-    let mut l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
-    if s.media.is_some() && s.link.is_none() {
-        // A click on a clip plays it.
-        l.insert_str(0, r#"<a:hlinkClick r:id="" action="ppaction://media"/>"#);
-    }
-    let a = alt_attrs(&s.alt);
     if l.is_empty() {
         return format!(r#"<p:cNvPr id="{id}" name="{name}"{a}/>"#);
     }
@@ -1761,30 +1747,11 @@ fn bounds<'a>(shapes: impl Iterator<Item = &'a ShapeSpec>) -> [i64; 4] {
     [l, t, r - l, bottom - t]
 }
 
-/// What a group of shapes is itself.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct GroupSpec {
-    /// Its number in [`ShapeSpec::group`].
-    pub number: u32,
-    /// Its name; empty: one is made.
-    pub name: String,
-    /// Title and what it shows in words (§20.1.2.2.8 cNvPr@title, @descr).
-    pub alt: [String; 2],
-    /// Its box in EMU: left, top, width, height; `None`: the box around its shapes.
-    pub frame: Option<[i64; 4]>,
-}
-
 /// The start of a group (§19.3.1.22 grpSp) whose children keep the slide's coordinates
 /// (§20.1.7.2 chExt, §20.1.7.3 chOff equal to the group's own box).
-fn group_head(id: u32, look: Option<&GroupSpec>, around: [i64; 4]) -> String {
-    let [x, y, cx, cy] = look.and_then(|g| g.frame).unwrap_or(around);
-    let name = match look {
-        Some(g) if !g.name.is_empty() => escape(&g.name),
-        _ => format!("Group {id}"),
-    };
-    let alt = look.map_or_else(String::new, |g| alt_attrs(&g.alt));
+fn group_head(id: u32, [x, y, cx, cy]: [i64; 4]) -> String {
     format!(
-        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{id}" name="{name}"{alt}/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="{x}" y="{y}"/><a:chExt cx="{cx}" cy="{cy}"/></a:xfrm></p:grpSpPr>"#
+        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{id}" name="Group {id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="{x}" y="{y}"/><a:chExt cx="{cx}" cy="{cy}"/></a:xfrm></p:grpSpPr>"#
     )
 }
 
@@ -1825,7 +1792,7 @@ fn theme(name: &str, spec: Option<&MasterSpec>) -> String {
         )
     };
     format!(
-        r#"{DECL}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="{name}"><a:themeElements><a:clrScheme name="{name}">{dk1}{lt1}{dk2}{lt2}{a1}{a2}{a3}{a4}{a5}{a6}{h}{fh}</a:clrScheme><a:fontScheme name="{name}"><a:majorFont><a:latin typeface="{major}"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="{minor}"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="{name}"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="50000"/></a:schemeClr></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:shade val="80000"/></a:schemeClr></a:solidFill></a:fillStyleLst><a:lnStyleLst>{l1}{l2}{l3}</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="93000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>"#,
+        r#"{DECL}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="{name}"><a:themeElements><a:clrScheme name="{name}">{dk1}{lt1}{dk2}{lt2}{a1}{a2}{a3}{a4}{a5}{a6}{h}{fh}</a:clrScheme><a:fontScheme name="{name}"><a:majorFont><a:latin typeface="{major}"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="{minor}"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="{name}"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="50000"/></a:schemeClr></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:shade val="80000"/></a:schemeClr></a:solidFill></a:fillStyleLst><a:lnStyleLst>{l1}{l2}{l3}</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>"#,
         dk1 = base("dk1", "windowText", 0),
         lt1 = base("lt1", "window", 1),
         dk2 = clr("dk2", 2),
@@ -2267,16 +2234,10 @@ fn tree_xml(
         shapes.push_str(&"</p:grpSp>".repeat(open.len() - same));
         open.truncate(same);
         for d in same..path.len() {
-            // Groups in each other that start at one shape can have one number: inner ones are
-            // first.
-            let outer = path[same..d].iter().filter(|n| **n == path[d]).count();
-            let look = (sh.group_looks.iter().rev())
-                .filter(|g| g.number == path[d])
-                .nth(outer);
             let members = list[k..]
                 .iter()
                 .take_while(|m| groups_of(m).starts_with(&path[..=d]));
-            shapes.push_str(&group_head(next_id, look, bounds(members)));
+            shapes.push_str(&group_head(next_id, bounds(members)));
             open.push((path[d], next_id));
             groups.push((path[d], next_id));
             next_id += 1;
@@ -2333,24 +2294,6 @@ fn without_equations(s: &ShapeSpec) -> ShapeSpec {
         }
     }
     s
-}
-
-/// The identifiers of the slides (§19.2.1.33 sldId@id).
-fn slide_ids(deck: &DeckSpec) -> Vec<u32> {
-    let own: Vec<_> = deck
-        .slides
-        .iter()
-        .map(|s| s.id.filter(|v| (256..0x8000_0000).contains(v)))
-        .collect();
-    let mut used = std::collections::HashSet::new();
-    let kept: Vec<_> = own
-        .into_iter()
-        .map(|id| id.filter(|v| used.insert(*v)))
-        .collect();
-    let mut free = (256..).filter(|v| !used.contains(v));
-    kept.into_iter()
-        .map(|id| id.or_else(|| free.next()).unwrap_or(u32::MAX))
-        .collect()
 }
 
 /// Writes `deck` as a `.pptx` package.
@@ -2411,10 +2354,9 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     );
     let mut prels = vec![rel("rId1", "slideMaster", "slideMasters/slideMaster1.xml")];
     let mut sld_ids = String::new();
-    let ids = slide_ids(deck);
-    for (i, id) in ids.iter().enumerate() {
+    for i in 0..deck.slides.len() {
         let rid = format!("rId{}", i + 2);
-        let _ = write!(sld_ids, r#"<p:sldId id="{id}" r:id="{rid}"/>"#);
+        let _ = write!(sld_ids, r#"<p:sldId id="{}" r:id="{rid}"/>"#, 256 + i);
         prels.push((rid, "slide".into(), format!("slides/slide{}.xml", i + 1)));
     }
     let n = deck.slides.len() + 2;
@@ -2483,8 +2425,10 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     );
     pkg.put_part("/ppt/_rels/presentation.xml.rels", rels_xml(&prels));
     let mut media = Media::default();
-    // Only the sounds something plays: a file can still have those of slides that were deleted.
-    let mut played = vec![false; deck.sounds.len()];
+    for (i, (_, data)) in deck.sounds.iter().enumerate() {
+        pkg.put_part(&format!("/ppt/media/{}", sound_file(i)), data.clone());
+        media.ext("wav");
+    }
     for (m, spec) in masters.iter().enumerate() {
         let n = m + 1;
         let first = 3 * m;
@@ -2624,7 +2568,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             .into_bytes(),
         );
         if !s.comments.is_empty() {
-            let id = ids[i];
+            let id = u32::try_from(256 + i).unwrap_or(u32::MAX);
             let file = format!("comments/modernComment_{id:X}_0.xml");
             let part = format!("/ppt/{file}");
             pkg.put_part(
@@ -2657,19 +2601,11 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
                 format!("../notesSlides/notesSlide{notes_n}.xml"),
             ));
         }
-        for (k, on) in played.iter_mut().enumerate() {
-            let file = format!("../media/{}", sound_file(k));
-            *on |= rels.iter().any(|(_, _, target)| *target == file);
-        }
         pkg.put_part(
             &format!("/ppt/slides/_rels/slide{}.xml.rels", i + 1),
             rels_xml(&rels),
         );
         ct.set_override(&name, &format!("{CT}presentationml.slide+xml"));
-    }
-    for (i, (_, data)) in deck.sounds.iter().enumerate().filter(|(i, _)| played[*i]) {
-        pkg.put_part(&format!("/ppt/media/{}", sound_file(i)), data.clone());
-        media.ext("wav");
     }
     for n in 1..=media.charts {
         ct.set_override(
@@ -2854,10 +2790,7 @@ mod tests {
         let deck = DeckSpec {
             width: 12_192_000,
             height: 6_858_000,
-            sounds: vec![
-                ("ding.wav".into(), b"RIFF".to_vec()),
-                ("of a deleted slide.wav".into(), b"RIFF-unplayed".to_vec()),
-            ],
+            sounds: vec![("ding.wav".into(), b"RIFF".to_vec())],
             shows: vec![("A & B".into(), vec![1, 0, 7])],
             slides: vec![
                 SlideSpec {
@@ -2893,9 +2826,6 @@ mod tests {
         assert!(s.contains(r#"<a:snd r:embed="rId3" name="ding.wav"/></a:hlinkClick><a:hlinkHover r:id="" action="ppaction://noaction" endSnd="1"/>"#), "{s}");
         assert!(s.contains(r#"<p:transition advClick="0"><p:fade/><p:sndAc><p:stSnd loop="1"><p:snd r:embed="rId4" name="ding.wav"/></p:stSnd></p:sndAc></p:transition>"#), "{s}");
         assert!(text("/ppt/slides/_rels/slide1.xml.rels").contains("../media/sound1.wav"));
-        // Nothing plays the second one.
-        assert_eq!(pkg.part("/ppt/media/sound1.wav").unwrap().data, b"RIFF");
-        assert!(!pkg.parts().iter().any(|p| p.data == b"RIFF-unplayed"));
         assert!(crate::read_pptx(&bytes).is_ok());
     }
 
@@ -2976,51 +2906,5 @@ mod tests {
         assert!(s.contains(r#"<a:buAutoNum type="alphaLcParenR" startAt="3"/>"#));
         assert!(s.contains(r#"<a:buAutoNum type="arabicPeriod"/>"#));
         assert!(s.contains(r#"marL="51206400" indent="-342900""#));
-    }
-
-    #[test]
-    fn a_group_has_its_own_name_words_and_box() {
-        let look = GroupSpec {
-            number: 7,
-            name: "A & B".into(),
-            alt: [String::new(), "Hai khối".into()],
-            frame: Some([1, 2, 30, 40]),
-        };
-        let xml = group_head(9, Some(&look), [5, 5, 5, 5]);
-        assert!(
-            xml.contains(r#"id="9" name="A &amp; B" descr="Hai khối"/>"#),
-            "{xml}"
-        );
-        let place = r#"<a:off x="1" y="2"/><a:ext cx="30" cy="40"/><a:chOff x="1" y="2"/><a:chExt cx="30" cy="40"/>"#;
-        assert!(xml.contains(place), "{xml}");
-        let xml = group_head(9, None, [5, 6, 7, 8]);
-        assert!(xml.contains(r#"name="Group 9"/>"#) && xml.contains(r#"<a:off x="5" y="6"/>"#));
-    }
-
-    #[test]
-    fn slides_keep_their_numbers_and_clips_play() {
-        let slide = |id| SlideSpec {
-            id,
-            ..SlideSpec::default()
-        };
-        let deck = |ids: &[Option<u32>]| DeckSpec {
-            slides: ids.iter().map(|i| slide(*i)).collect(),
-            ..DeckSpec::default()
-        };
-        let d = deck(&[Some(256), Some(258), None, Some(258), Some(7)]);
-        assert_eq!(slide_ids(&d), [256, 258, 257, 259, 260]);
-        assert_eq!(slide_ids(&deck(&[None, None])), [256, 257]);
-
-        let mut clip = ShapeSpec {
-            media: Some(MediaSpec::default()),
-            ..ShapeSpec::default()
-        };
-        let xml = c_nv_pr(2, "C", &clip, &Links::new());
-        assert!(
-            xml.contains(r#"r:id="" action="ppaction://media""#),
-            "{xml}"
-        );
-        clip.link = Some("#1".into());
-        assert!(!c_nv_pr(2, "C", &clip, &Links::new()).contains("media"));
     }
 }

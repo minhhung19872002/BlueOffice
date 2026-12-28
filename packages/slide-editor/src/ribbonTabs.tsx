@@ -1,18 +1,19 @@
 import type {
   SlideAnimEffect,
-  PageDisplayList,
   SlideAnimInfo,
   SlideCommand,
   SlideDesignChoice,
   SlideEditResult,
+  SlidePaintColor,
 } from '@blueoffice/platform';
-import { SLIDE_SIZES } from '@blueoffice/platform';
-import { allColors, forget, type CustomDesign } from './customDesign';
-import { BackgroundStyles, ThemeSets, type SetRow } from './designMenus';
-import type { ThemeSetEdit } from './themeDialogs';
-import { PasteMenu, TextBoxMenu } from './homeMenus';
-import { LayoutGallery } from './layoutGallery';
-import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
+import {
+  Icon,
+  Popover,
+  ShapeEffectsMenu,
+  type RibbonGroup,
+  type RibbonItem,
+  type RibbonTab,
+} from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -20,16 +21,14 @@ import {
   ENTRANCE_EFFECTS,
   TRANSITIONS,
   base64Of,
+  toMs,
+  toSec,
   transitionDirs,
 } from './AnimationPane';
 import type { SmartArtPreviewLoader } from '@blueoffice/editor';
 import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
-import type { PasteSpecialChoice } from './officeFeel';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import { EffectsMenu } from './fxMenus';
-import { ArrangeMenu, arrangeCommands } from './arrangeMenus';
-import { PaintMenu } from './paintMenus';
 import { BulletMenu } from './bullets';
 import styles from './ribbonTabs.module.css';
 import { type MasterState } from './masterView';
@@ -42,9 +41,8 @@ import {
   styleItems,
   type GalleryLoader,
 } from './styleTools';
-import { TimeField } from './timeField';
 import { TRANSITION_GROUPS } from './transitionFx';
-import { ShapeLibrary, shapeOf } from './shapeLibrary';
+import { ShapeLibrary } from './shapeLibrary';
 import { WindowList } from './viewTools';
 
 /**
@@ -72,11 +70,6 @@ export interface RibbonContext {
     hasText: boolean;
     hasSelection: boolean;
     isShape?: boolean;
-    isPicture?: boolean;
-    /** Every selected object is a line with two ends. */
-    openLine?: boolean;
-    /** Align and Distribute go by the slide for several objects too. */
-    alignToSlide?: boolean;
     mergeable?: boolean;
     multi?: boolean;
     isGroup?: boolean;
@@ -89,28 +82,12 @@ export interface RibbonContext {
   exec: (id: string) => void;
   /** Slides selected in the slide pane. */
   slides: number[];
-  /** Colour sets, font sets and themes of one's own. */
-  own?: CustomDesign;
-  editThemeSet?: (x: ThemeSetEdit) => void;
   /** What the style galleries show in this slide's theme. */
   gallery?: GalleryLoader;
   /** Colours of this slide's theme. */
   palette?: PaletteLoader;
   /** Thumbnails of the smart diagram layouts. */
   diagrams?: SmartArtPreviewLoader;
-  /** An answer of the engine that changes nothing. */
-  query?: (cmd: SlideCommand) => Promise<SlideEditResult | null>;
-  /** A page the engine described, `width` CSS pixels wide. */
-  drawPage?: (page: PageDisplayList, width: number) => ReactNode;
-  /** Forms the copied shapes can be pasted in. */
-  paste?: {
-    choices: () => readonly PasteSpecialChoice[];
-    onPick: (c: PasteSpecialChoice) => void;
-  };
-  /** A picture file as base64; `null` when none is chosen. */
-  pickPicture?: () => Promise<string | null>;
-  /** A colour from the screen (`RRGGBB`), where the platform can pick one. */
-  pickColor?: () => Promise<string | null>;
 }
 
 /** Drawings of commands whose icon in the set belongs to another app or has one colour. */
@@ -123,10 +100,6 @@ export const SLIDE_ICONS: Record<string, string> = {
   'insert.screenRecording': 'slide.screenRecording',
   'insert.video': 'slide.video',
   'insert.audio': 'slide.audio',
-  'insert.recordAudio': 'slide.audio',
-  'review.hideInk': 'ink.hide',
-  'review.deleteInk': 'ink.hide',
-  'review.deleteAllInk': 'ink.hide',
   'file.saveAsShow': 'slide.saveShow',
   'file.exportVideo': 'slide.exportVideo',
   'file.checkUpdates': 'slide.whatsNew',
@@ -346,14 +319,8 @@ export function Gallery({
   );
 }
 
-/** Outlines of the shapes on our themes that are neither a rectangle nor an ellipse. */
-const CLIPS: Record<string, string> = {
-  wave: 'polygon(0 15%, 12% 3%, 25% 0, 38% 5%, 62% 25%, 75% 30%, 88% 27%, 100% 15%, 100% 85%, 88% 97%, 75% 100%, 62% 95%, 38% 75%, 25% 70%, 12% 73%, 0 85%)',
-  rtTriangle: 'polygon(0 0, 100% 100%, 0 100%)',
-};
-
 /** "Aa" in the theme's fonts over a strip of its colours. */
-function ThemeTile({ choice, name }: { choice: Omit<SlideDesignChoice, 'id'>; name: string }) {
+function ThemeTile({ choice, name }: { choice: SlideDesignChoice; name: string }) {
   return (
     <span
       className={styles.theme}
@@ -373,7 +340,6 @@ function ThemeTile({ choice, name }: { choice: Omit<SlideDesignChoice, 'id'>; na
               width: `${w}%`,
               height: `${h}%`,
               borderRadius: d.round ? '50%' : undefined,
-              clipPath: d.shape ? CLIPS[d.shape] : undefined,
               background: d.to ? `linear-gradient(90deg, #${d.color}, #${d.to})` : `#${d.color}`,
               opacity: d.opacity / 100,
             }}
@@ -408,6 +374,50 @@ function VariantTile({ choice }: { choice: SlideDesignChoice }) {
         ))}
       </span>
     </span>
+  );
+}
+
+/** A named number box in seconds, applied on Enter or when it loses the focus. */
+function SecondsField({
+  id,
+  label,
+  icon,
+  ms,
+  min,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  icon?: string;
+  ms: number | null;
+  min: number;
+  disabled: boolean;
+  onChange: (ms: number) => void;
+}) {
+  return (
+    <label className={styles.field}>
+      {icon && <Icon name={icon} size={16} />}
+      <span>{label}</span>
+      <input
+        // Remounted when the value changes elsewhere (undo, another slide).
+        key={String(ms)}
+        type="number"
+        min={min}
+        step={0.25}
+        data-testid={id}
+        disabled={disabled}
+        defaultValue={ms === null ? '' : toSec(ms)}
+        onBlur={(e) => {
+          const v = toMs(e.currentTarget.value);
+          if (e.currentTarget.value !== '' && v !== null && v >= min * 1000 && v !== ms)
+            onChange(v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+    </label>
   );
 }
 
@@ -520,9 +530,9 @@ export function stacked(tab: RibbonTab): RibbonTab {
 
 /**
  * Home: the small buttons of these groups show only their icon (the name is in the
- * tooltip), as the desktop presentation app does.
+ * tooltip), as the desktop presentation app does, so Shapes and Arrange keep their large buttons.
  */
-const ICON_ONLY_GROUPS = ['clipboard', 'font', 'paragraph'];
+const ICON_ONLY_GROUPS = ['clipboard', 'slides', 'font', 'paragraph', 'drawing'];
 
 function iconOnly(group: RibbonGroup): RibbonGroup {
   if (!ICON_ONLY_GROUPS.includes(group.id)) return group;
@@ -550,7 +560,7 @@ function layoutItems(
       id: `${prefix}.${l.index}`,
       label: l.name,
       iconName: 'slide.layout',
-      menuHeading: i > 0 ? undefined : m.theme || m.name || heading,
+      menuHeading: i > 0 ? undefined : masters.length > 1 ? m.name : heading,
       enabled: state.hasDeck,
       onSelect: () => onPick(l.index),
     })),
@@ -566,46 +576,18 @@ function layoutMenu(c: RibbonContext, size: 'large' | 'small'): RibbonItem {
   return kit(c).drop('slide.layout', label, 'slide.layout', menu, {
     size,
     enabled: c.state.hasDeck && menu.length > 0,
-    menuContent: (close) => <LayoutGallery c={c} items={menu} close={close} pressed />,
   });
 }
 
 /** New slide with its menu of layouts and the commands on slides. */
 function newSlide(c: RibbonContext): RibbonItem {
   const { t, item } = c;
-  const layouts = layoutItems(c, 'slide.newLayout', t('slideRibbon.newWithLayout'), (layout) =>
-    c.run({ cmd: 'addSlide', layout }),
-  );
   return {
     ...item('slide.new', t('slideEditor.newSlide'), null),
-    menuContent: (close) => (
-      <LayoutGallery
-        c={c}
-        items={layouts}
-        close={close}
-        more={(
-          [
-            ['slide.duplicate', 'slideMenus.duplicateSlides'],
-            ['slide.fromOutline', 'slideMenus.fromOutline'],
-            ['slide.reuse', 'slideMenus.reuse'],
-          ] as const
-        ).map(([id, key]) => ({
-          id,
-          label: t(key),
-          icon: <Icon name={id} size={20} />,
-          enabled: item(id, '', null).enabled !== false,
-          // The pane of the reused slides is open.
-          ...(id === 'slide.reuse' && { checked: !!item(id, '', null).checked }),
-          onSelect: () => {
-            close();
-            c.exec(id);
-          },
-        }))}
-      />
-    ),
-    // What `Find a command` offers.
     menu: [
-      ...layouts,
+      ...layoutItems(c, 'slide.newLayout', t('slideRibbon.newWithLayout'), (layout) =>
+        c.run({ cmd: 'addSlide', layout }),
+      ),
       {
         ...item('slide.duplicate', t('slideEditor.duplicateSlide'), null),
         menuHeading: t('slideEditor.groupSlides'),
@@ -653,68 +635,33 @@ export function ChangeShapeTiles({
   );
 }
 
-/** The shapes in reach on the Home tab, in rows of six. */
-const HOME_SHAPES = [
-  'insert.textBox',
-  'insert.line.line',
-  'insert.line.lineArrow',
-  'insert.rect',
-  'insert.ellipse',
-  'insert.shape.roundRect',
-  'insert.triangle',
-  'insert.line.elbow',
-  'insert.line.elbowArrow',
-  'insert.arrow',
-  'insert.shape.downArrow',
-  'insert.shape.pentagon',
-  'insert.path.scribble',
-  'insert.path.curve',
-  'insert.line.curve',
-  'insert.shape.leftBrace',
-  'insert.shape.rightBrace',
-  'insert.shape.star5',
-];
-
-/** Insert Shapes on Home and the format tabs: shapes in three rows, all under the arrow. */
-export function shapesGallery(c: RibbonContext, home = false): RibbonItem {
+/** Insert Shapes on a format tab: the first shapes in three rows, all of them under the arrow. */
+export function shapesGallery(c: RibbonContext): RibbonItem {
   const { t, item } = c;
   const label = t('commands.insert.shapes');
-  const ids = home ? HOME_SHAPES : SHAPE_TILES.slice(0, 9).map((s) => s.id);
-  const items = ids.map((id) => {
-    const s = shapeOf(id);
-    return {
-      ...item(id, t(s?.name ?? ''), <ShapeDrawing path={s?.path ?? ''} />),
-      iconName: '',
-    };
-  });
-  return {
-    ...kit(c).control(
-      home ? 'insert.shapes' : 'insert.shapesGallery',
-      label,
-      <div className={styles.shapeStrip} role="group" aria-label={label}>
-        <div className={home ? `${styles.shapeRows} ${styles.six}` : styles.shapeRows}>
-          <Tiles items={items} tile={(i) => i.icon} />
-        </div>
-        <Popover
-          label={label}
-          testId={home ? 'insert.shapes-menu' : 'shapes-gallery'}
-          className={styles.galleryMore}
-          trigger={<ChevronDown size={14} aria-hidden />}
-        >
-          {(close) => (
-            <ShapeLibrary
-              t={t}
-              label={label}
-              enabled={c.state.hasDeck}
-              exec={c.exec}
-              close={close}
-            />
-          )}
-        </Popover>
-      </div>,
-    ),
-    ...(home ? { menu: items } : {}),
-  };
+  const items = SHAPE_TILES.map((s) => ({
+    ...item(s.id, t(s.name), <ShapeDrawing path={s.path} />),
+    iconName: '',
+  }));
+  return kit(c).control(
+    'insert.shapesGallery',
+    label,
+    <div className={styles.shapeStrip} role="group" aria-label={label}>
+      <div className={styles.shapeRows}>
+        <Tiles items={items.slice(0, 9)} tile={(i) => i.icon} />
+      </div>
+      <Popover
+        label={label}
+        testId="shapes-gallery"
+        className={styles.galleryMore}
+        trigger={<ChevronDown size={14} aria-hidden />}
+      >
+        {(close) => (
+          <ShapeLibrary t={t} label={label} enabled={c.state.hasDeck} exec={c.exec} close={close} />
+        )}
+      </Popover>
+    </div>,
+  );
 }
 
 function ShapeDrawing({ path }: { path: string }) {
@@ -727,15 +674,28 @@ function ShapeDrawing({ path }: { path: string }) {
 
 /** Arrange ▾: order, group, align and the selection pane. */
 function arrangeMenu(c: RibbonContext): RibbonItem {
-  return kit(c).drop(
-    'slide.arrange',
-    c.t('slideEditor.arrangeTab'),
-    'slide.arrange',
-    arrangeCommands(c),
-    {
-      menuContent: (close) => <ArrangeMenu c={c} close={close} />,
-    },
-  );
+  const { t, item } = c;
+  const at = (id: string, key: string, heading?: string): RibbonItem => ({
+    ...item(id, t(`slideEditor.${key}`), null),
+    menuHeading: heading,
+  });
+  return kit(c).drop('slide.arrange', t('slideEditor.arrangeTab'), 'slide.arrange', [
+    at('arrange.front', 'bringToFront', t('slideEditor.groupOrder')),
+    at('arrange.back', 'sendToBack'),
+    at('arrange.forward', 'bringForward'),
+    at('arrange.backward', 'sendBackward'),
+    at('arrange.group', 'group', t('slideEditor.groupGroup')),
+    at('arrange.ungroup', 'ungroup'),
+    at('arrange.align.left', 'objLeft', t('slideEditor.groupAlign')),
+    at('arrange.align.center', 'objCenter'),
+    at('arrange.align.right', 'objRight'),
+    at('arrange.align.top', 'objTop'),
+    at('arrange.align.middle', 'objMiddle'),
+    at('arrange.align.bottom', 'objBottom'),
+    at('arrange.distributeH', 'distributeH'),
+    at('arrange.distributeV', 'distributeV'),
+    at('view.selectionPane', 'selectionPane', t('slideRibbon.panes')),
+  ]);
 }
 
 const noGallery: GalleryLoader = () => Promise.resolve(null);
@@ -785,9 +745,6 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
   const f = edit?.format;
   const text = state.hasText;
   const diagrams = styleItems(t, item).diagrams();
-  const textBox = (part: 'columns' | 'direction' | 'anchor') => (close: () => void) => (
-    <TextBoxMenu c={c} part={part} close={close} />
-  );
   const colorDrop = (
     id: string,
     label: string,
@@ -833,13 +790,23 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     label: string,
     icon: ReactNode,
     none: { id: string; label: string },
-    part: 'fill' | 'line',
+    onPick: (color: SlidePaintColor) => void,
   ): RibbonItem => ({
     ...drop(`${id}Menu`, label, '', [item(id, label, icon), item(none.id, none.label, null)], {
       icon,
       size: 'small',
       enabled: state.hasSelection,
-      menuContent: (close) => <PaintMenu c={c} of="shape" part={part} close={close} />,
+      menuContent: (close) => (
+        <ShapeColorMenu
+          load={c.palette ?? noPalette}
+          none={none.label}
+          onPick={(color) => {
+            close();
+            if (color) onPick(color);
+            else exec(none.id);
+          }}
+        />
+      ),
     }),
     labelled: true,
   });
@@ -882,13 +849,10 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           onSelect: o.onClipboardPane,
         },
         items: [
-          {
-            ...split('edit.paste', t('slideEditor.paste'), [
-              item('edit.paste', t('slideEditor.paste'), null),
-              item('edit.pasteSpecial', t('commands.edit.pasteSpecial'), null),
-            ]),
-            menuContent: (close) => <PasteMenu c={c} close={close} />,
-          },
+          split('edit.paste', t('slideEditor.paste'), [
+            item('edit.paste', t('slideEditor.paste'), null),
+            item('edit.pasteSpecial', t('commands.edit.pasteSpecial'), null),
+          ]),
           tiny('edit.cut', t('slideEditor.cut'), { enabled: o.canCopy }),
           tiny('edit.copy', t('slideEditor.copy'), {
             enabled: o.canCopy,
@@ -999,13 +963,10 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             'format.lineSpacingMenu',
             t('slideEditor.lineSpacing'),
             'format.spacing',
-            [
-              ...o.lineSpacings.map((v) => ({
-                ...item(`format.lineSpacing.${v}`, v.toLocaleString(), null),
-                checked: text && (f?.lineSpacing ?? 1) === v,
-              })),
-              item('format.paragraphDialog', t('slideMenus.lineSpacingOptions'), null),
-            ],
+            o.lineSpacings.map((v) => ({
+              ...item(`format.lineSpacing.${v}`, v.toLocaleString(), null),
+              checked: text && (f?.lineSpacing ?? 1) === v,
+            })),
             { size: 'small', row: 1, enabled: text },
           ),
           align('format.alignLeft', t('slideEditor.alignLeft'), !!f?.hasText && f.align === 'left'),
@@ -1019,7 +980,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             TEXT_COLUMNS.map((n) =>
               item(`format.columns.${n}`, t(`slideRibbon.columnCount.${n}`), null),
             ),
-            { size: 'small', row: 2, enabled: text, menuContent: textBox('columns') },
+            { size: 'small', row: 2, enabled: text },
           ),
           drop(
             'format.directionMenu',
@@ -1028,26 +989,14 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             TEXT_DIRECTIONS.map((d) =>
               item(`format.direction.${d}`, t(`slideRibbon.direction.${d}`), null),
             ),
-            {
-              size: 'small',
-              labelled: true,
-              aside: true,
-              enabled: text,
-              menuContent: textBox('direction'),
-            },
+            { size: 'small', labelled: true, aside: true, enabled: text },
           ),
           drop(
             'format.anchorMenu',
             t('slideRibbon.alignText'),
             'slide.anchor',
             TEXT_ANCHORS.map((a) => item(`format.anchor.${a}`, t(`slideRibbon.anchor.${a}`), null)),
-            {
-              size: 'small',
-              labelled: true,
-              aside: true,
-              enabled: text,
-              menuContent: textBox('anchor'),
-            },
+            { size: 'small', labelled: true, aside: true, enabled: text },
           ),
           drop('format.toDiagramMenu', t('slideStyles.toDiagram'), 'slide.toDiagram', diagrams, {
             size: 'small',
@@ -1057,7 +1006,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             menuContent: (close) => (
               <ToDiagramPanel
                 t={t}
-                items={new Map(diagrams.map((i) => [i.id.split('.').at(-1) ?? '', i]))}
+                items={new Map(diagrams.map((i) => [i.id, i]))}
                 load={c.diagrams ?? (() => Promise.resolve([]))}
                 close={close}
               />
@@ -1075,7 +1024,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           enabled: item('format.shapePane', '', null).enabled,
         },
         items: [
-          { ...shapesGallery(c, true), size: 'large' },
+          shapesMenu(c),
           arrangeMenu(c),
           quickStylesMenu(c),
           shapeColor(
@@ -1083,21 +1032,25 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             t('slideRibbon.shapeFill'),
             <Icon name="slide.fill" size={16} />,
             { id: 'format.noFill', label: t('slideEditor.noFill') },
-            'fill',
+            (color) => run({ cmd: 'setShapeFill', fill: { kind: 'solid', color } }),
           ),
           shapeColor(
             'format.line',
             t('slideRibbon.shapeOutline'),
             <Icon name="slide.outline" size={16} />,
             { id: 'format.noLine', label: t('slideRibbon.noOutline') },
-            'line',
+            (color) => run({ cmd: 'setShapeLine', line: { fill: { kind: 'solid', color } } }),
           ),
           drop('slide.effectsMenu', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
             size: 'small',
             labelled: true,
             enabled: !!state.isShape || !!state.mergeable,
             menuContent: (close) => (
-              <EffectsMenu c={c} of={state.isPicture ? 'picture' : 'shape'} close={close} />
+              <ShapeEffectsMenu
+                label={(key, vars) => t(`shapeEffects.${key}`, vars)}
+                exec={exec}
+                close={close}
+              />
             ),
           }),
         ],
@@ -1122,19 +1075,20 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             'slide.select',
             [
               item('edit.selectAll', t('commands.edit.selectAll'), null),
-              item('draw.select', t('slideMenus.selectObjects'), null),
               item('view.selectionPane', t('slideEditor.selectionPane'), null),
             ],
             { size: 'small', labelled: true },
           ),
         ],
       },
+      {
+        id: 'voice',
+        label: t('ribbon.groups.speech'),
+        items: [item('edit.dictate', t('commands.edit.dictate'), null)],
+      },
     ],
   };
-  return {
-    ...tab,
-    groups: tab.groups.map((g) => ({ ...iconOnly(g), smallColumns: g.id === 'drawing' })),
-  };
+  return { ...tab, groups: tab.groups.map(iconOnly) };
 }
 
 function fileItems({ t, item }: RibbonContext): RibbonItem[] {
@@ -1176,10 +1130,6 @@ export function searchOnlyTab(c: RibbonContext): RibbonTab {
           item('edit.delete', t('slideEditor.delete'), null),
           item('format.superscript', t('commands.format.superscript'), null),
           item('format.subscript', t('commands.format.subscript'), null),
-          item('window.sideBySide', t('commands.window.sideBySide'), null),
-          item('window.syncScroll', t('commands.window.syncScroll'), null),
-          item('draw.pen', t('drawTools.pen'), null),
-          item('draw.highlighter', t('drawTools.highlighter'), null),
         ],
       },
     ],
@@ -1217,42 +1167,17 @@ export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'smal
   };
 }
 
-/** Audio ▾: from a file or recorded. */
-export function audioItem(c: RibbonContext, host: { microphone?: boolean }): RibbonItem {
-  const { t, item } = c;
-  const audio = t('recordTab.audio');
-  return host.microphone
-    ? kit(c).drop('insert.audioMenu', audio, 'slide.audio', [
-        item('insert.audio', t('slideMenus.audioFile'), null),
-        item('insert.recordAudio', t('slideMenus.recordAudio'), null),
-      ])
-    : item('insert.audio', audio, null);
-}
-
-/** Video, Audio ▾ and Screen Recording. */
-export function mediaItems(
-  c: RibbonContext,
-  host: { record?: boolean; microphone?: boolean },
-): RibbonItem[] {
-  const { t, item } = c;
-  return [
-    item('insert.video', t('recordTab.video'), null),
-    audioItem(c, host),
-    ...(host.record ? [item('insert.screenRecording', t('recordTab.screen'), null)] : []),
-  ];
-}
-
 /** The Insert tab. */
 export function insertTab(
   c: RibbonContext,
   zoomItems: RibbonItem[],
-  /** What the platform can capture and record. */
-  host: { capture?: boolean; record?: boolean; microphone?: boolean } = {},
+  /** Windows and screens can be captured here. */
+  capture = false,
   /** Equation ▾. */
   equation?: RibbonItem,
 ): RibbonTab {
   const { t, item } = c;
-  const { split, drop } = kit(c);
+  const { named, tiny, split, drop } = kit(c);
   const wordArt = styleItems(t, item).wordArt('insert');
   return {
     id: 'insert',
@@ -1262,15 +1187,15 @@ export function insertTab(
       {
         id: 'tables',
         label: t('ribbon.groups.tables'),
-        items: [{ ...item('insert.table', t('slideEditor.table'), null), opensPanel: true }],
+        items: [item('insert.table', t('slideEditor.table'), null)],
       },
       {
         id: 'images',
         label: t('slideRibbon.images'),
         items: [
           item('insert.picture', t('slideEditor.picture'), null),
-          ...(host.capture ? [screenshotMenu(c, 'large')] : []),
-          item('insert.photoAlbum', t('slideEditor.album.command'), null),
+          ...(capture ? [screenshotMenu(c, 'small')] : []),
+          named('insert.photoAlbum', t('slideEditor.album.command')),
         ],
       },
       {
@@ -1279,9 +1204,9 @@ export function insertTab(
         items: [
           shapesMenu(c),
           item('insert.icon', t('commands.insert.icon'), null),
-          item('insert.model3d', t('slideEditor.model3d.insert'), null),
-          item('insert.smartart', t('slideEditor.smartart.button'), null),
-          item('insert.chart', t('slideEditor.chart'), null),
+          named('insert.model3d', t('slideEditor.model3d.insert')),
+          named('insert.smartart', t('slideEditor.smartart.button')),
+          named('insert.chart', t('slideEditor.chart')),
         ],
       },
       {
@@ -1315,12 +1240,14 @@ export function insertTab(
               <WordArtPanel items={wordArt} load={c.gallery ?? noGallery} close={close} />
             ),
           }),
-          item('insert.dateTime', t('slideRibbon.dateTime'), null),
-          item('insert.slideNumber', t('slideRibbon.slideNumber'), null),
-          split('object.insert', t('commands.object.insert'), [
-            item('object.insert', t('commands.object.insert'), null),
-            item('object.updateLinks', t('commands.object.updateLinks'), null),
-          ]),
+          tiny('insert.dateTime', t('slideRibbon.dateTime')),
+          tiny('insert.slideNumber', t('slideRibbon.slideNumber')),
+          tiny('object.insert', t('commands.object.insert'), {
+            menu: [
+              item('object.insert', t('commands.object.insert'), null),
+              item('object.updateLinks', t('commands.object.updateLinks'), null),
+            ],
+          }),
         ],
       },
       {
@@ -1334,7 +1261,7 @@ export function insertTab(
       {
         id: 'media',
         label: t('ribbon.groups.media'),
-        items: mediaItems(c, host),
+        items: [item('insert.media', t('slideEditor.media'), null)],
       },
     ],
   };
@@ -1344,34 +1271,8 @@ export function insertTab(
 const THEMES_SHOWN = 6;
 
 /** The Design tab: themes, colours, fonts, background, layout, slide size, design ideas. */
-/** Slide Size ▾: Standard, Widescreen, Custom… */
-export function slideSizeMenu(c: RibbonContext): RibbonItem {
-  const { t, item, edit } = c;
-  const now = edit?.design;
-  const preset = (id: 'standard' | 'widescreen') => ({
-    ...item(
-      `design.size.${id}`,
-      t(`slideSize.${id}`),
-      null,
-      'large',
-      now?.cx === SLIDE_SIZES[id].cx && now.cy === SLIDE_SIZES[id].cy,
-    ),
-    iconName: `design.size.${id}`,
-  });
-  return kit(c).drop(
-    'design.slideSizeMenu',
-    t('slideEditor.design.slideSize'),
-    'design.slideSize',
-    [
-      preset('standard'),
-      preset('widescreen'),
-      item('design.slideSize', t('slideSize.custom'), null),
-    ],
-  );
-}
-
 export function designTab(c: RibbonContext): RibbonTab {
-  const { t, item, state, edit } = c;
+  const { t, item, state, edit, run } = c;
   const { drop } = kit(c);
   const design = edit?.design;
   const themes = (design?.themes ?? []).map((x) => {
@@ -1384,10 +1285,8 @@ export function designTab(c: RibbonContext): RibbonTab {
   const colors = (design?.colorVariants ?? []).map((x) => ({
     ...item(
       `design.colors.${x.id}`,
-      t(`slideEditor.design.theme.${x.id}`),
-      null,
-      'large',
-      [`blueoffice ${x.id}`, x.id].includes(design?.colors.toLowerCase() ?? ''),
+      t('slideEditor.design.colorsOf', { name: t(`slideEditor.design.theme.${x.id}`) }),
+      <ColorStrip colors={x.colors} />,
     ),
     iconName: '',
   }));
@@ -1396,53 +1295,9 @@ export function designTab(c: RibbonContext): RibbonTab {
       `design.fonts.${x.id}`,
       t('slideEditor.design.fontsOf', { major: x.fonts?.[0], minor: x.fonts?.[1] }),
       <span style={x.fonts ? { fontFamily: x.fonts[0] } : undefined}>Aa</span>,
-      'large',
-      !!x.fonts && x.fonts.every((f, i) => f === design?.fontPair?.[i]),
     ),
     iconName: '',
   }));
-  const own = c.own ?? { colors: [], fonts: [], themes: [] };
-  const deckThemes = (design?.deckThemes ?? []).map((x) => ({
-    ...item(
-      `design.deckTheme.${x.master}`,
-      t('themeSets.inDeck', { name: x.name }),
-      <ThemeTile choice={x} name={x.name} />,
-    ),
-    iconName: '',
-  }));
-  const ownThemes = own.themes.map((x, i) => ({
-    ...item(`design.customTheme.${i}`, x.name, <ThemeTile choice={x.look} name={x.name} />),
-    iconName: '',
-  }));
-  const set = (id: string, name: string, checked: boolean): RibbonItem => ({
-    ...item(id, name, null, 'large', checked),
-    iconName: '',
-  });
-  const ownColors: SetRow[] = allColors(design?.customColors, own.colors).map((x, i) => ({
-    item: set(`design.customColors.${i}`, x.name, design?.colors === x.name),
-    colors: x.colors.slice(2, 10),
-    onEdit: () => c.editThemeSet?.({ kind: 'colors', from: x }),
-    onDelete: () => {
-      forget('colors', x.name);
-      if (design?.customColors?.some((d) => d.name === x.name))
-        c.run({ cmd: 'forgetThemeColors', name: x.name });
-    },
-  }));
-  const ownFonts: SetRow[] = own.fonts.map((x, i) => ({
-    item: set(`design.customFonts.${i}`, x.name, design?.fonts === x.name),
-    fonts: x.fonts,
-    onEdit: () => c.editThemeSet?.({ kind: 'fonts', from: x }),
-    onDelete: () => forget('fonts', x.name),
-  }));
-  // The colours and fonts the theme has now, whatever their name.
-  const present = (id: string, label: string): RibbonItem => ({
-    id,
-    label,
-    checked: true,
-    onSelect: () => undefined,
-  });
-  const customizeColors = item('design.customizeColors', t('themeSets.customizeColors'), null);
-  const customizeFonts = item('design.customizeFonts', t('themeSets.customizeFonts'), null);
   const grounds = (design?.grounds ?? []).map((x) => ({
     ...item(
       `design.ground.${x.id}`,
@@ -1455,12 +1310,7 @@ export function designTab(c: RibbonContext): RibbonTab {
   }));
   const effects = styleItems(t, item).effects();
   const themeFile = item('design.themeFile', t('slideEditor.design.themeFile'), null);
-  const saveTheme = item('design.saveThemeFile', t('fileVariants.saveThemeFile'), null);
   const label = t('slideEditor.design.groupThemes');
-  const wide = (i: RibbonItem) => ({
-    ...i,
-    icon: <span className={styles.themeFile}>{i.label}</span>,
-  });
   const hide = `design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`;
   const reset = item('design.resetBackground', t('slideEditor.design.resetBackground'), null);
   const formatBackground = item(
@@ -1481,22 +1331,25 @@ export function designTab(c: RibbonContext): RibbonTab {
             label,
             size: 'large',
             onSelect: () => undefined,
-            menu: [...deckThemes, ...ownThemes, ...themes, themeFile, saveTheme],
+            menu: [...themes, themeFile],
             render: (
               <Gallery
                 id="design.themes"
                 label={label}
                 kind="theme"
-                shown={[...deckThemes.slice(0, 1), ...themes].slice(0, THEMES_SHOWN)}
+                shown={themes.slice(0, THEMES_SHOWN)}
                 groups={[
-                  { heading: t('themeSets.thisPresentation'), items: deckThemes },
-                  { heading: t('themeSets.customHead'), items: ownThemes },
-                  { heading: t('themeSets.builtin'), items: themes },
+                  { heading: label, items: themes },
                   {
                     heading: t('slideRibbon.fromFile'),
-                    items: [wide(themeFile), wide(saveTheme)],
+                    items: [
+                      {
+                        ...themeFile,
+                        icon: <span className={styles.themeFile}>{themeFile.label}</span>,
+                      },
+                    ],
                   },
-                ].filter((g) => g.items.length > 0)}
+                ]}
               />
             ),
           },
@@ -1514,87 +1367,8 @@ export function designTab(c: RibbonContext): RibbonTab {
               </div>
             ),
           }),
-          drop(
-            'design.colorsMenu',
-            t('slideRibbon.colors'),
-            'slide.themeColors',
-            [...ownColors.map((r) => r.item), ...colors, customizeColors],
-            {
-              enabled: colors.some((i) => i.enabled),
-              menuContent: (close) => (
-                <ThemeSets
-                  t={t}
-                  label={t('slideRibbon.colors')}
-                  testId="theme-color-sets"
-                  groups={[
-                    {
-                      heading: t('themeSets.thisPresentation'),
-                      rows: design?.scheme
-                        ? [
-                            {
-                              item: present('design.colorsNow', design.colors),
-                              colors: design.scheme.slice(2, 10),
-                            },
-                          ]
-                        : [],
-                    },
-                    { heading: t('themeSets.customHead'), rows: ownColors },
-                    {
-                      heading: t('themeSets.builtin'),
-                      rows: colors.map((i, n) => ({
-                        item: i,
-                        colors: design?.colorVariants[n]?.colors,
-                      })),
-                    },
-                  ]}
-                  commands={[customizeColors]}
-                  close={close}
-                />
-              ),
-            },
-          ),
-          drop(
-            'design.fontsMenu',
-            t('slideRibbon.fonts'),
-            'slide.themeFonts',
-            [...ownFonts.map((r) => r.item), ...fonts, customizeFonts],
-            {
-              enabled: fonts.some((i) => i.enabled),
-              menuContent: (close) => (
-                <ThemeSets
-                  t={t}
-                  label={t('slideRibbon.fonts')}
-                  testId="theme-font-sets"
-                  groups={[
-                    {
-                      heading: t('themeSets.thisPresentation'),
-                      rows: design?.fontPair
-                        ? [
-                            {
-                              item: present('design.fontsNow', design.fonts),
-                              fonts: design.fontPair,
-                            },
-                          ]
-                        : [],
-                    },
-                    { heading: t('themeSets.customHead'), rows: ownFonts },
-                    {
-                      heading: t('themeSets.builtin'),
-                      rows: fonts.map((i, n) => ({
-                        item: {
-                          ...i,
-                          label: design?.fontVariants[n]?.fonts?.join(' / ') ?? i.label,
-                        },
-                        fonts: design?.fontVariants[n]?.fonts,
-                      })),
-                    },
-                  ]}
-                  commands={[customizeFonts]}
-                  close={close}
-                />
-              ),
-            },
-          ),
+          drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors),
+          drop('design.fontsMenu', t('slideRibbon.fonts'), 'slide.themeFonts', fonts),
           drop('design.effectsMenu', t('slideStyles.effects'), 'slide.themeEffects', effects, {
             enabled: state.hasDeck && !state.pageMaster,
             menuContent: (close) => (
@@ -1615,7 +1389,26 @@ export function designTab(c: RibbonContext): RibbonTab {
             ],
             {
               menuContent: (close) => (
-                <BackgroundStyles c={c} close={close} commands={[formatBackground, reset]}>
+                <ShapeColorMenu
+                  load={c.palette ?? noPalette}
+                  none={reset.label}
+                  onPick={(color) => {
+                    close();
+                    if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
+                    else reset.onSelect();
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={styles.wide}
+                    data-command={formatBackground.id}
+                    onClick={() => {
+                      close();
+                      c.exec(formatBackground.id);
+                    }}
+                  >
+                    {formatBackground.label}
+                  </button>
                   <label className={styles.checkRow}>
                     <input
                       type="checkbox"
@@ -1628,7 +1421,7 @@ export function designTab(c: RibbonContext): RibbonTab {
                     />
                     {t('slideEditor.design.hideGraphics')}
                   </label>
-                </BackgroundStyles>
+                </ShapeColorMenu>
               ),
             },
           ),
@@ -1637,7 +1430,10 @@ export function designTab(c: RibbonContext): RibbonTab {
       {
         id: 'designSlides',
         label: t('slideEditor.groupSlides'),
-        items: [...(state.masterView ? [] : [layoutMenu(c, 'large')]), slideSizeMenu(c)],
+        items: [
+          ...(state.masterView ? [] : [layoutMenu(c, 'large')]),
+          item('design.slideSize', t('slideEditor.design.slideSize'), null),
+        ],
       },
       ...(state.masterView
         ? []
@@ -1652,18 +1448,18 @@ export function designTab(c: RibbonContext): RibbonTab {
   };
 }
 
+function ColorStrip({ colors }: { colors: string[] }) {
+  return (
+    <span className={styles.themeColors}>
+      {colors.map((c, i) => (
+        <span key={i} style={{ background: `#${c}` }} />
+      ))}
+    </span>
+  );
+}
+
 /** Transitions on the ribbon before the gallery's arrow, as the reference orders them. */
-const TRANSITIONS_SHOWN = [
-  'none',
-  'morph',
-  'fade',
-  'push',
-  'wipe',
-  'split',
-  'reveal',
-  'cut',
-  'randomBar',
-];
+const TRANSITIONS_SHOWN = ['none', 'morph', 'fade', 'push', 'wipe', 'split', 'reveal'];
 
 export interface TransitionOptions {
   /** Ask for a WAV file; `null` when cancelled. */
@@ -1701,7 +1497,7 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
     id: 'transitions',
     label: t('slideEditor.transitionTab'),
     groups: [
-      previewGroup(c, 'transition'),
+      previewGroup(c),
       {
         id: 'transitionEffects',
         label,
@@ -1785,7 +1581,7 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
           control(
             'transition.duration',
             t('slideEditor.durationSec'),
-            <TimeField
+            <SecondsField
               id="ribbon-transition-duration"
               label={t('slideEditor.durationSec')}
               icon="slide.clock"
@@ -1817,9 +1613,8 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
                 // 0 = never by itself.
                 onChange={(e) => set({ advanceAfterMs: e.target.checked ? 5000 : 0 })}
               />
-              <TimeField
+              <SecondsField
                 id="ribbon-advance-seconds"
-                minutes
                 label={t('slideEditor.advanceAfter')}
                 ms={tr?.advanceAfterMs ?? null}
                 min={0.1}
@@ -1835,19 +1630,11 @@ export function transitionsTab(c: RibbonContext, o: TransitionOptions): RibbonTa
   };
 }
 
-function previewGroup({ t, item }: RibbonContext, id: 'anim' | 'transition'): RibbonGroup {
-  const play = {
-    ...item(`${id}.preview`, t('slideEditor.preview'), null),
-    iconName: 'anim.preview',
-  };
+function previewGroup({ t, item }: RibbonContext): RibbonGroup {
   return {
     id: 'animPreview',
     label: t('slideEditor.groupPreview'),
-    items: [
-      id === 'anim'
-        ? { ...play, menu: [play, item('anim.autoPreview', t('slideMenus.autoPreview'), null)] }
-        : play,
-    ],
+    items: [item('anim.preview', t('slideEditor.preview'), null)],
   };
 }
 
@@ -1867,7 +1654,7 @@ export const ANIMATION_CLASSES: {
   { cls: 'emph', icon: 'slide.emphasis', effects: EMPHASIS_EFFECTS },
   { cls: 'exit', icon: 'slide.exit', effects: ENTRANCE_EFFECTS },
 ];
-const ANIMATIONS_SHOWN = ['appear', 'fade', 'flyIn', 'float', 'split', 'wipe'];
+const ANIMATIONS_SHOWN = ['appear', 'fade', 'flyIn', 'wipe'];
 
 /** The Animations tab. */
 export function animationsTab(c: RibbonContext): RibbonTab {
@@ -1883,7 +1670,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
           : `${t(`slideEditor.effect.${e}`)} (${t(`slideEditor.animClass.${cls.cls}`)})`,
         null,
       );
-      const drawn = cls.cls === 'entr' && ANIMATIONS_SHOWN.includes(e);
+      const drawn = cls.cls === 'entr' && ['fade', 'flyIn', 'wipe'].includes(e);
       return { ...i, iconName: drawn ? `anim.in.${e}` : cls.icon };
     });
   const groups = ANIMATION_CLASSES.map((x) => ({
@@ -1902,7 +1689,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
     id: 'animations',
     label: t('slideEditor.animationsTab'),
     groups: [
-      previewGroup(c, 'anim'),
+      previewGroup(c),
       {
         id: 'animation',
         label,
@@ -2022,7 +1809,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
           control(
             'anim.duration',
             t('slideEditor.durationSec'),
-            <TimeField
+            <SecondsField
               id="ribbon-anim-duration"
               label={t('slideEditor.durationSec')}
               icon="slide.clock"
@@ -2036,7 +1823,7 @@ export function animationsTab(c: RibbonContext): RibbonTab {
           control(
             'anim.delay',
             t('slideEditor.delaySec'),
-            <TimeField
+            <SecondsField
               id="ribbon-anim-delay"
               label={t('slideEditor.delaySec')}
               icon="slide.clock"
@@ -2065,11 +1852,6 @@ export function animationsTab(c: RibbonContext): RibbonTab {
 export function reviewTab(c: RibbonContext): RibbonTab {
   const { t, item } = c;
   const { split, drop } = kit(c);
-  const deletes = [
-    item('review.deleteComment', t('commands.review.deleteComment'), null),
-    item('review.deleteSlideComments', t('commands.review.deleteSlideComments'), null),
-    item('review.deleteAllComments', t('commands.review.deleteAllComments'), null),
-  ];
   return {
     id: 'review',
     label: t('ribbon.tabs.review'),
@@ -2092,12 +1874,7 @@ export function reviewTab(c: RibbonContext): RibbonTab {
       {
         id: 'check',
         label: t('slideRibbon.accessibility'),
-        items: [
-          kit(c).split('review.checkDocument', t('slideRibbon.checkDocument'), [
-            item('review.checkDocument', t('slideRibbon.checkDocument'), null),
-            { ...item('format.altText', t('docRibbon.altText'), null), iconName: 'doc.altText' },
-          ]),
-        ],
+        items: [item('review.checkDocument', t('slideRibbon.checkDocument'), null)],
       },
       {
         id: 'language',
@@ -2107,7 +1884,6 @@ export function reviewTab(c: RibbonContext): RibbonTab {
             item('review.translate', t('commands.review.translate'), null),
             item('review.translateDeck', t('commands.review.translateDeck'), null),
           ]),
-          item('review.language', t('slideMenus.language'), null),
         ],
       },
       {
@@ -2118,7 +1894,6 @@ export function reviewTab(c: RibbonContext): RibbonTab {
             item('review.readAloud', t('slideRibbon.readAloud'), null),
             item('review.readAloudNotes', t('readAloud.withNotes'), null),
           ]),
-          item('edit.dictate', t('commands.edit.dictate'), null),
         ],
       },
       {
@@ -2126,25 +1901,16 @@ export function reviewTab(c: RibbonContext): RibbonTab {
         label: t('slideEditor.comments.title'),
         items: [
           item('review.newComment', t('slideRibbon.newComment'), null),
-          drop('review.deleteMenu', t('slideView.deleteComments'), 'doc.commentDelete', deletes, {
-            enabled: deletes.some((i) => i.enabled),
-          }),
+          drop('review.deleteMenu', t('slideView.deleteComments'), 'doc.commentDelete', [
+            item('review.deleteComment', t('commands.review.deleteComment'), null),
+            item('review.deleteSlideComments', t('commands.review.deleteSlideComments'), null),
+            item('review.deleteAllComments', t('commands.review.deleteAllComments'), null),
+          ]),
           item('review.previousComment', t('slideView.previous'), null),
           item('review.nextComment', t('slideView.next'), null),
           split('review.comments', t('slideRibbon.showComments'), [
             item('review.comments', t('slideView.commentsPane'), null),
             item('review.showMarkup', t('slideView.showMarkup'), null),
-          ]),
-        ],
-      },
-      {
-        id: 'ink',
-        label: t('slideMenus.ink'),
-        items: [
-          split('review.hideInk', t('docDraw.hideInk'), [
-            item('review.hideInk', t('docDraw.hideInk'), null),
-            item('review.deleteInk', t('slideMenus.deleteInk'), null),
-            item('review.deleteAllInk', t('slideMenus.deleteAllInk'), null),
           ]),
         ],
       },
@@ -2253,6 +2019,8 @@ export function viewTab(
               <WindowList label={t('slideView.switchWindows')} windows={windows} close={close} />
             ),
           }),
+          named('window.sideBySide', t('commands.window.sideBySide')),
+          named('window.syncScroll', t('commands.window.syncScroll')),
         ],
       },
       {

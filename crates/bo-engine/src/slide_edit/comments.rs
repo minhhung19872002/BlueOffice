@@ -442,11 +442,6 @@ pub fn list(pres: &Presentation) -> Vec<ThreadAt> {
         .collect()
 }
 
-/// Whether any slide of the deck has a comment.
-pub fn any(pres: &Presentation) -> bool {
-    (0..pres.slides.len()).any(|i| !comments_out(pres, i).is_empty())
-}
-
 /// Delete all threads of `slide`, of every slide without one.
 pub fn cmd_delete_all(tx: &mut Tx<'_>, slide: Option<usize>) -> R<()> {
     let slides = slide.map_or(0..tx.pres.slides.len(), |s| s..s + 1);

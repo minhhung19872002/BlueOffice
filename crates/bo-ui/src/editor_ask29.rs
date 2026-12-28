@@ -28,8 +28,6 @@ pub(crate) enum Dlg29 {
     FolioInfo,
     FolioTabs,
     FolioToc,
-    /// Recognize the text of a signed document?
-    Signed39,
 }
 
 /// Pages of another file on their way into the document.
@@ -233,7 +231,6 @@ impl EditorWindow {
                 }
             }
             Dlg29::Leave if yes => self.end_run29(),
-            Dlg29::Signed39 if yes => self.run39(),
             Dlg29::Scan if yes => self.scan_ok29(&f),
             Dlg29::Open if yes => self.view_ok29(&f),
             Dlg29::IndexOptions if yes => self.index_options_ok29(&f),

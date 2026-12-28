@@ -11,11 +11,11 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=9 [12.8 119.3 243.2 166.7] fill=#1f6fb2ff
   path n=9 [12.8 119.3 243.2 166.7] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 12.8 119.3]
-    text 9.0pt 102.9,22.4 #ffffffff "Hà "
-    text 9.0pt 114.8,22.4 #ffffffff "Nội"
-    text 7.2pt 102.4,31.5 #ffffffff "• "
-    text 7.2pt 107.6,31.5 #ffffffff "Thủ "
-    text 7.2pt 120.3,31.5 #ffffffff "đô"
+    text 8.0pt 104.3,22.5 #ffffffff "Hà "
+    text 8.0pt 114.9,22.5 #ffffffff "Nội"
+    text 6.4pt 103.7,30.6 #ffffffff "• "
+    text 6.4pt 108.4,30.6 #ffffffff "Thủ "
+    text 6.4pt 119.8,30.6 #ffffffff "đô"
   pop transform
   clip path n=5 [268.8 8.8 499.2 111.4]
     image /ppt/media/image2.png 268.8,8.8 230.4x102.7 crop=Some([0.0, 0.3886, 0.0, 0.3886])

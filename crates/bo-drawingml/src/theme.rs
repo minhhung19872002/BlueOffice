@@ -32,58 +32,6 @@ pub fn object_default<'a>(t: &'a Theme, kind: &str) -> Option<&'a XmlElement> {
         .child(kind)
 }
 
-/// Colour schemes kept beside the one of the theme (§20.1.6.5 extraClrSchemeLst): the
-/// `a:clrScheme` elements.
-pub fn extra_schemes(t: &Theme) -> impl Iterator<Item = &XmlElement> {
-    t.extra
-        .iter()
-        .filter(|x| x.xml.name == "a:extraClrSchemeLst")
-        .flat_map(|x| x.xml.elements())
-        .filter_map(|e| e.child("a:clrScheme"))
-}
-
-/// Keeps the colours of `scheme` in the theme (§20.1.6.5 extraClrSchemeLst), instead of an
-/// earlier scheme of the same name.
-pub fn keep_scheme(t: &mut Theme, scheme: &bo_model::slide::ColorScheme) {
-    let mut colors = El::new("a:clrScheme").a("name", &scheme.name);
-    for (slot, c) in &scheme.colors {
-        colors = colors.child(El::new(&format!("a:{slot}")).child(write_color(c)).done());
-    }
-    let mut kept: Vec<XmlElement> = extra_schemes(t)
-        .filter(|e| e.attr("name") != Some(scheme.name.as_str()))
-        .cloned()
-        .collect();
-    kept.push(colors.done());
-    put_schemes(t, kept);
-}
-
-/// Takes the scheme `name` out of the kept ones.
-pub fn forget_scheme(t: &mut Theme, name: &str) {
-    let kept: Vec<XmlElement> = extra_schemes(t)
-        .filter(|e| e.attr("name") != Some(name))
-        .cloned()
-        .collect();
-    put_schemes(t, kept);
-}
-
-/// Writes §20.1.6.5 extraClrSchemeLst.
-fn put_schemes(t: &mut Theme, kept: Vec<XmlElement>) {
-    let mut list = El::new("a:extraClrSchemeLst");
-    for c in kept {
-        list = list.child(El::new("a:extraClrScheme").child(c).done());
-    }
-    t.extra.retain(|x| x.xml.name != "a:extraClrSchemeLst");
-    let key = dom::key_for(THEME, "a:extraClrSchemeLst", 0);
-    let at = t.extra.iter().take_while(|x| x.key <= key).count();
-    t.extra.insert(
-        at,
-        Extra {
-            key,
-            xml: list.done(),
-        },
-    );
-}
-
 /// Set the default of the kind `def` is named after.
 pub fn set_object_default(t: &mut Theme, def: XmlElement) {
     /// Schema order of the kinds (`CT_ObjectStyleDefaults`).

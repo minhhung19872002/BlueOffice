@@ -15,9 +15,7 @@ use bo_model::sheet::{
 };
 use bo_model::slide::XmlElement;
 use bo_opc::xml::{escape, unescape};
-use bo_sheet::chart::with_live_caches;
 use bo_sheet::geometry::{Rect, SheetGeometry};
-use bo_sheet::numfmt::Locale;
 use bo_sheet::shapes::{chart_box, place_shape, shape_box};
 use bo_xlsx::chart_write::{add_chart_parts, chart_parts};
 use serde::{Deserialize, Serialize};
@@ -59,17 +57,6 @@ impl Copied {
             .flat_map(|p| &p.series)
             .flat_map(|s| [&s.name_ref, &s.cat_ref, &s.val_ref])
             .flatten()
-    }
-
-    /// Its charts with the values the cells of `sheet` have now: in another workbook they show
-    /// what they bring, and a part with other values is written anew.
-    pub(super) fn take_values(&mut self, wb: &Workbook, sheet: usize, locale: &Locale) {
-        for c in &mut self.charts {
-            let now = with_live_caches(wb, sheet, &c.chart, locale);
-            if now != c.chart {
-                c.chart = Chart { dirty: true, ..now };
-            }
-        }
     }
 }
 

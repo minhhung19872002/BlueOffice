@@ -18,8 +18,6 @@ use std::path::{Path, PathBuf};
 pub(crate) enum Dlg28 {
     /// Optimize Multiple Files.
     Optimize,
-    /// Recognize Text in several files (round 39).
-    Recognize,
     /// Its Output Options.
     Output,
     /// Create Portfolio.
@@ -74,20 +72,9 @@ type Folio = Result<(Vec<u8>, Vec<String>), String>;
 pub(crate) struct Multi28 {
     pub files: Vec<File28>,
     pub out: Output28,
-    /// The list `out` was chosen for.
-    out_for: Option<Dlg28>,
     job: Option<Job28<Done>>,
     /// A portfolio being put together.
     folio: Option<Job28<Folio>>,
-}
-
-impl Multi28 {
-    /// What came of file `k`.
-    pub(crate) fn note(&mut self, k: usize, note: String) {
-        if let Some(f) = self.files.get_mut(k) {
-            f.note = note;
-        }
-    }
 }
 
 /// Optimize `from` with the settings of Reduce File Size and write the result to `to`.
@@ -141,9 +128,11 @@ impl EditorWindow {
     pub(crate) fn multi28_command(&mut self, cmd: &str) -> bool {
         match cmd {
             "multi28.optimize" => {
+                self.multi28.files.clear();
                 self.open_files28(Dlg28::Optimize);
             }
             "folio28.files" => {
+                self.multi28.files.clear();
                 self.open_files28(Dlg28::Portfolio);
             }
             "folio28.blank" => self.make_folio28(),
@@ -152,21 +141,12 @@ impl EditorWindow {
         true
     }
 
-    pub(crate) fn open_files28(&mut self, what: Dlg28) {
-        let (title, size) = match what {
-            Dlg28::Optimize => ("pdfRound28.optimizeTitle", (895.0, 533.0)),
-            Dlg28::Recognize => ("pdfEditor.recognizeText", (895.0, 533.0)),
-            _ => ("pdfRound28.folioTitle", (706.0, 472.0)),
+    fn open_files28(&mut self, what: Dlg28) {
+        let (title, size) = if what == Dlg28::Optimize {
+            ("pdfRound28.optimizeTitle", (895.0, 533.0))
+        } else {
+            ("pdfRound28.folioTitle", (706.0, 472.0))
         };
-        self.multi28.files.clear();
-        if what != Dlg28::Portfolio && self.multi28.out_for.replace(what) != Some(what) {
-            self.multi28.out = Output28::default();
-            if what == Dlg28::Recognize {
-                // The files stay; what was read goes beside them.
-                self.multi28.out.after = "_ocr".into();
-                self.multi28.out.overwrite = false;
-            }
-        }
         let f = Form::new(self.t(title), size, Vec::new());
         self.form8.push((f, FormWhat::D28(what)));
         self.files_fill28();
@@ -179,13 +159,13 @@ impl EditorWindow {
         };
         let what = *what;
         let sel = f.pick("list28").min(self.multi28.files.len());
-        let busy = self.multi28.job.is_some() || self.multi28.folio.is_some() || self.ocr39.busy();
+        let busy = self.multi28.job.is_some() || self.multi28.folio.is_some();
         let on = |b: bool| if b && !busy { On::Always } else { On::Never };
         let n = self.multi28.files.len();
         let t = |k: &str| self.t(k);
         let mut c = Vec::new();
         let (list, cols, y): ([f32; 4], Vec<(&str, f32)>, f32) = match what {
-            Dlg28::Optimize | Dlg28::Recognize => {
+            Dlg28::Optimize => {
                 c.push(Ctl::Box {
                     r: [13.0, 69.0, 871.0, 415.0],
                 });
@@ -219,11 +199,7 @@ impl EditorWindow {
             ),
             _ => return,
         };
-        let x = if matches!(what, Dlg28::Optimize | Dlg28::Recognize) {
-            24.0
-        } else {
-            16.0
-        };
+        let x = if what == Dlg28::Optimize { 24.0 } else { 16.0 };
         let right = list[0] + list[2];
         c.push(button(
             "add28",
@@ -268,7 +244,7 @@ impl EditorWindow {
             t("pdfRound28.remove"),
             on(sel > 0),
         ));
-        let (ok, oy, ox) = if matches!(what, Dlg28::Optimize | Dlg28::Recognize) {
+        let (ok, oy, ox) = if what == Dlg28::Optimize {
             (t("pdfReader.ok"), 489.0, 688.0)
         } else {
             (t("pdfEditor.bsCreate"), 427.0, 497.0)
@@ -361,7 +337,7 @@ impl EditorWindow {
         let sel = self.form8.last().map_or(0, |(f, _)| f.pick("list28"));
         match (id, what) {
             ("add28", _) => {
-                let filters = if matches!(what, Dlg28::Optimize | Dlg28::Recognize) {
+                let filters = if what == Dlg28::Optimize {
                     vec![("PDF (*.pdf)".into(), "*.pdf".into())]
                 } else {
                     vec![(self.t("pdfRound28.allFiles"), "*.*".into())]
@@ -394,8 +370,6 @@ impl EditorWindow {
             }),
             ("ok", Dlg28::Output) => self.output_ok28(),
             ("ok", Dlg28::Optimize) if self.multi28.job.is_none() => self.run_multi28(),
-            ("ok", Dlg28::Recognize) => self.files_ok39(),
-            ("cancel", Dlg28::Recognize) if self.ocr39.busy() => self.stop_files39(),
             ("ok", Dlg28::Portfolio) if self.multi28.folio.is_none() => self.make_folio28(),
             ("cancel", Dlg28::Optimize) if self.multi28.job.is_some() => {
                 // The file in hand is finished; the rest stay as they are.
@@ -489,13 +463,13 @@ impl EditorWindow {
         }
     }
 
-    /// The files of the list, where their results go and why one is left alone. Files that are
-    /// open here are: their window would go on showing, and later save, what the file no longer
-    /// is.
-    pub(crate) fn targets28(&mut self) -> Vec<(PathBuf, PathBuf, Option<&'static str>)> {
+    /// Start optimizing the list. Files that are open here are left alone: their window would
+    /// go on showing, and later save, what the file no longer is.
+    fn run_multi28(&mut self) {
         // Windows compares names without case.
         let low = |p: &Path| p.to_string_lossy().to_lowercase();
         let open: Vec<String> = self.r.open_paths28().iter().map(|p| low(p)).collect();
+        let over = self.multi28.out.overwrite;
         let mut taken: Vec<String> = Vec::new();
         let mut list = Vec::new();
         for f in &mut self.multi28.files {
@@ -512,13 +486,6 @@ impl EditorWindow {
             list.push((f.path.clone(), to, clash));
             taken.push(name);
         }
-        list
-    }
-
-    /// Start optimizing the list.
-    fn run_multi28(&mut self) {
-        let over = self.multi28.out.overwrite;
-        let list = self.targets28();
         self.multi28.job = Some(Job28::start(list, move |(from, to, clash)| match clash {
             Some(key) => Err((*key).to_owned()),
             None => optimize(from, to, over),

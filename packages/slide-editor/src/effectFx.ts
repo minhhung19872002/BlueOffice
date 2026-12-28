@@ -1,5 +1,4 @@
 import type { SlideAnimInfo, SlideEffectPlay, SlideEffectTrack } from '@blueoffice/platform';
-import { filterMask } from './softEdge';
 import { polygonsClip } from './transitionFx';
 
 /**
@@ -294,12 +293,6 @@ export function playFrames(
     (t): t is Extract<SlideEffectTrack, { kind: 'filter' }> =>
       t.kind === 'filter' && !t.filter.startsWith('fade'),
   );
-  // A soft edge is a gradient, which does not interpolate: a frame per screen refresh.
-  const soft = filter !== undefined && filterMask(filter.filter, 0, box, true) !== null;
-  if (soft) steps = Math.max(steps, Math.min(240, Math.ceil(dur / 16)));
-  const edge = (f: string, p: number, entering: boolean) =>
-    (soft && filterMask(f, p, box, entering, W / H)) || filterClip(f, p, box, entering);
-  const cut = soft ? 'mask' : 'clipPath';
   const frames: Frames = [];
   for (let k = 0; k <= steps; k++) {
     const ms = (dur * k) / steps;
@@ -321,7 +314,7 @@ export function playFrames(
           if (t.filter.startsWith('fade')) {
             if (p !== null || t.entering) opacity *= shown;
           } else if (t === filter) {
-            clip = edge(t.filter, q, t.entering);
+            clip = filterClip(t.filter, q, box, t.entering);
           }
           break;
         }
@@ -366,13 +359,13 @@ export function playFrames(
       transform: `translate(${pct(dx)}, ${pct(dy)}) rotate(${Math.round(rot * 100) / 100}deg) scale(${Math.round(sx * 10000) / 10000}, ${Math.round(sy * 10000) / 10000})`,
       transformOrigin: `${pct(own.x)} ${pct(own.y)}`,
     };
-    if (clip) frame[cut] = clip;
+    if (clip) frame.clipPath = clip;
     frames.push(frame);
   }
   // A filter that starts late still needs a clip on every frame (same polygon shape).
-  if (filter && frames.some((f) => !f[cut])) {
-    const full = edge(filter.filter, 1, filter.entering);
-    for (const f of frames) if (!f[cut]) f[cut] = full;
+  if (filter && frames.some((f) => !f.clipPath)) {
+    const full = filterClip(filter.filter, 1, box, filter.entering);
+    for (const f of frames) if (!f.clipPath) f.clipPath = full;
   }
   return frames;
 }

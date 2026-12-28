@@ -39,6 +39,32 @@ export function BlankPicture({ app }: { app: 'doc' | 'sheet' | 'slide' }) {
   );
 }
 
+/** The New page: a blank file as a picture, further ways to start below. */
+export function BackstageBlank({
+  app,
+  label,
+  command,
+}: {
+  app: 'doc' | 'sheet' | 'slide';
+  label: string;
+  command: BackstageCommand;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.blank}
+      data-command={command.id}
+      disabled={command.enabled === false}
+      onClick={command.onSelect}
+    >
+      <span className={styles.picture}>
+        <BlankPicture app={app} />
+      </span>
+      {label}
+    </button>
+  );
+}
+
 /** A large button of the Info page with what it is about beside it. */
 export interface BackstageTile {
   id: string;
@@ -183,13 +209,10 @@ function Tile({ tile }: { tile: BackstageTile }) {
 
 /** Two columns beside each other, one below the other on a narrow window. */
 export function BackstageColumns({
-  head,
   main,
   side,
   sideFirst,
 }: {
-  /** Over both columns. */
-  head?: ReactNode;
   main: ReactNode;
   side: ReactNode;
   /** The narrow column comes first (Open). */
@@ -197,7 +220,6 @@ export function BackstageColumns({
 }) {
   return (
     <div className={sideFirst ? styles.sideFirst : styles.sideLast}>
-      {head && <div className={styles.head}>{head}</div>}
       {sideFirst ? (
         <>
           <div>{side}</div>

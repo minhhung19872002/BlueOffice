@@ -40,7 +40,7 @@ pub struct TextEditOut {
     pub rects: Vec<BoxR>,
     /// Box of the shape.
     pub rect: BoxR,
-    /// The lines as drawn, for Up and Down in the editor; empty for very long text.
+    /// The lines as drawn, for Up and Down in the editor; empty for vertical and very long text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<TextLine>,
     /// Number of AutoCorrect corrections made so far: what is typed names the last one it knows.
@@ -101,16 +101,15 @@ pub fn text_lines(g: &TextGeometry, body: &str) -> Vec<TextLine> {
         .collect()
 }
 
+/// The text of a shape runs down the page (§21.1.2.1.1 bodyPr@vert): its lines are columns.
+pub fn is_vertical(pres: &Presentation, slide: usize, s: &Shape) -> bool {
+    let body = effective_body(&chain(pres, Level::Slide(slide), s));
+    body.vert.as_deref().is_some_and(|v| v != "horz")
+}
+
 /// Degrees the text of a shape is turned by in its box (§21.1.2.1.1 bodyPr@vert).
 fn turn(pres: &Presentation, slide: usize, s: &Shape) -> f64 {
     bo_pptx::text_turn(&effective_body(&chain(pres, Level::Slide(slide), s)))
-}
-
-/// How the text's box lies in the shape (§21.1.2.1.1 bodyPr@rot, @upright).
-fn pose(pres: &Presentation, slide: usize, s: &Shape) -> bo_pptx::TextPose {
-    let ch = chain(pres, Level::Slide(slide), s);
-    let x = bo_pptx::inherit::effective_xfrm(&ch);
-    bo_pptx::text_pose(&effective_body(&ch), bo_pptx::text_rotation(x.as_ref()))
 }
 
 /// Box in which the text is laid out: the shape box turned upside down when
@@ -122,13 +121,15 @@ pub fn text_box(pres: &Presentation, slide: usize, p: &Placed, node: &ShapeNode)
     };
     let flip_v = s.props.xfrm.as_ref().and_then(|x| x.flip_v) == Some(true);
     let turn = turn(pres, slide, s);
-    let pose = pose(pres, slide, s);
-    let (w, h) = pose.size((p.b.w, p.b.h));
-    let (w, h) = if turn == 0.0 { (w, h) } else { (h, w) };
+    let (w, h) = if turn == 0.0 {
+        (p.b.w, p.b.h)
+    } else {
+        (p.b.h, p.b.w)
+    };
     BoxR {
         w,
         h,
-        rot: p.b.rot + pose.angle + turn + if flip_v { 180.0 } else { 0.0 },
+        rot: p.b.rot + turn + if flip_v { 180.0 } else { 0.0 },
         ..p.b
     }
 }
@@ -146,7 +147,6 @@ pub fn geometry(
     } else {
         (b.h, b.w)
     };
-    let (w, h) = pose(pres, slide, s).size((w, h));
     bo_pptx::shape_text_geometry(pres, slide, s, w, h, fonts)
 }
 
@@ -206,8 +206,7 @@ pub fn offset_at(g: &TextGeometry, b: &BoxR, x: f64, y: f64) -> usize {
 }
 
 /// Auto-fit a shape after its text changed: `spAutoFit` sets the height to the
-/// text (top edge fixed), or the width of turned text (the edge its lines start at fixed).
-/// Returns the new box when it changed.
+/// text (top edge fixed). Returns the new box when it changed.
 pub fn autofit(
     pres: &Presentation,
     slide: usize,
@@ -218,8 +217,6 @@ pub fn autofit(
     let ch = chain(pres, Level::Slide(slide), s);
     let body = effective_body(&ch);
     match body.autofit {
-        // Upright text across its shape would size the wrong side.
-        Some(Autofit::Shape) if pose(pres, slide, s).across() => None,
         Some(Autofit::Shape) => {
             let g = bo_pptx::shape_text_geometry(pres, slide, s, b.w, b.h, fonts)?;
             let h = g.content_height.max(1.0);
@@ -231,10 +228,7 @@ pub fn autofit(
                 if grow.abs() < 0.5 {
                     return None;
                 }
-                // The columns of these two run from the left to the right (§20.1.10.83).
-                let from_left =
-                    matches!(body.vert.as_deref(), Some("mongolianVert" | "wordArtVert"));
-                let to_left = turn == 90.0 && !from_left;
+                let to_left = turn == 90.0 && body.vert.as_deref() != Some("mongolianVert");
                 let dx = match body.anchor.as_deref() {
                     Some("ctr") => 0.0,
                     Some("b") => -grow / 2.0,

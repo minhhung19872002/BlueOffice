@@ -118,8 +118,6 @@ export interface SheetPlace {
 /** The sheet shown first and where each one was left. */
 export interface SheetPlaces {
   active: number;
-  /** Sheets selected together; empty when one is. */
-  group?: number[];
   sheets: SheetPlace[];
 }
 
@@ -164,7 +162,6 @@ export type SheetViewCommand =
   | {
       cmd: 'setPlaces';
       active: number;
-      group?: number[];
       sheets: (Omit<SheetPlace, 'topLeft'> & { sheet: number; topLeft?: [number, number] })[];
     }
   /** → {@link CustomViewInfo}[]. */

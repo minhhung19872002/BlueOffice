@@ -18,8 +18,8 @@ import styles from './SlideEditor.module.css';
 /** Thumbnail width asked from the engine, points. */
 export const IDEA_WIDTH = 200;
 
-/** A page drawn from its display list, `width` CSS pixels wide. */
-export function PageThumb({
+/** One suggestion's thumbnail drawn from its display list. */
+function IdeaCanvas({
   page,
   glyphs,
   images,
@@ -127,7 +127,7 @@ export function DesignIdeasPane({
             title={t('designIdeas.apply', { n: i + 1 })}
             onClick={() => void run({ cmd: 'designApply', idea: idea.id })}
           >
-            <PageThumb page={idea.page} glyphs={glyphs} images={images} width={width} />
+            <IdeaCanvas page={idea.page} glyphs={glyphs} images={images} width={width} />
           </button>
         ))}
       </div>

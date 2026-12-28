@@ -179,14 +179,17 @@ fn label_body(d: &DataLabels, plot: &ChartPlot, leader: bool) -> String {
     );
     let stacked = matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"));
     let pos = d.pos.as_deref().filter(|p| match kind {
-        // A position on bars, lines or areas with depth is refused.
-        _ if plot.three_d && !pie => false,
+        // A position on bars, lines or areas with depth is refused, as is one on areas, doughnuts and
+        // radars (each value of ST_DLblPos opened on each kind of chart).
+        ChartKind::Bar | ChartKind::Line if plot.three_d => false,
         ChartKind::Pie | ChartKind::OfPie => {
             matches!(*p, "bestFit" | "ctr" | "inEnd" | "outEnd")
         }
         ChartKind::Bar if stacked => matches!(*p, "ctr" | "inEnd" | "inBase"),
         ChartKind::Bar => matches!(*p, "ctr" | "inEnd" | "inBase" | "outEnd"),
-        ChartKind::Line | ChartKind::Scatter => matches!(*p, "t" | "b" | "l" | "r" | "ctr"),
+        ChartKind::Line | ChartKind::Scatter | ChartKind::Bubble | ChartKind::Stock => {
+            matches!(*p, "t" | "b" | "l" | "r" | "ctr")
+        }
         _ => false,
     });
     let mut out = String::new();
@@ -271,6 +274,19 @@ pub(crate) fn gridlines(fmt: &ChartFormat) -> String {
         ),
         None => "<c:majorGridlines/>".to_owned(),
     }
+}
+
+/// §21.2.2.100 minorGridlines: the line of the major ones unless they have a colour of their own.
+pub(crate) fn minor_gridlines(fmt: &ChartFormat, own: Option<&ChartColor>) -> String {
+    let xml = match own {
+        Some(c) => gridlines(&ChartFormat {
+            grid_color: Some(c.clone()),
+            grid_w: fmt.grid_w,
+            ..ChartFormat::default()
+        }),
+        None => gridlines(fmt),
+    };
+    xml.replace("majorGridlines", "minorGridlines")
 }
 
 /// `c:spPr` of an axis: its line in the format's colour, or none (`shown`).

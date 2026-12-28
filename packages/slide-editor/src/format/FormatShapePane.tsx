@@ -19,9 +19,9 @@ import type {
   SlideShapeBox,
   SlideShapeFormat,
 } from '@blueoffice/platform';
+import { REFLECTION_PRESETS, SOFT_EDGE_PRESETS } from '@blueoffice/ui';
 import {
   AlignVerticalJustifyCenter,
-  Baseline,
   Image as ImageIcon,
   Minus,
   Move,
@@ -31,19 +31,6 @@ import {
   Type,
 } from 'lucide-react';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import {
-  ACCENTS,
-  REFLECTION,
-  SHADOW,
-  box,
-  glowTiles,
-  innerTiles,
-  leaningTiles,
-  reflectionTiles,
-  shadowTiles,
-  softTiles,
-  type Effect,
-} from './effectTiles';
 import {
   Check,
   Choice,
@@ -70,7 +57,7 @@ type T = ReturnType<typeof useTranslation>['t'];
 // ------------------------------------------------------------------------ Fill
 
 /** Background of a gradient for a thumbnail. */
-export function gradientCss(
+function gradientCss(
   stops: SlidePaintStop[],
   path: string | undefined,
   angle: number,
@@ -85,8 +72,10 @@ export function gradientCss(
 
 type Gradient = Extract<SlidePaintFill, { kind: 'gradient' }>;
 
+const ACCENTS = [1, 2, 3, 4, 5, 6].map((n) => `accent${n}`);
+
 /** Preset gradients: each accent light, from light to full, full to dark, and from the middle. */
-export const PRESET_GRADIENTS: { accent: string; row: number; fill: Gradient }[] = [
+const PRESET_GRADIENTS: { accent: string; row: number; fill: Gradient }[] = [
   {
     mods: [
       [20, 80],
@@ -400,12 +389,12 @@ function PatternFace({ tile, fg, bg }: { tile: number[]; fg: string; bg: string 
   );
 }
 
-export const TILE: SlidePaintTile = { tx: 0, ty: 0, sx: 100, sy: 100, algn: 'tl', flip: 'none' };
+const TILE: SlidePaintTile = { tx: 0, ty: 0, sx: 100, sy: 100, algn: 'tl', flip: 'none' };
 const ALIGNMENTS = ['tl', 't', 'tr', 'l', 'ctr', 'r', 'bl', 'b', 'br'] as const;
 
 type Picture = Extract<SlidePaintFill, { kind: 'picture' }>;
 
-export const PICTURE: Picture = {
+const PICTURE: Picture = {
   kind: 'picture',
   offsets: [0, 0, 0, 0],
   transparency: 0,
@@ -422,12 +411,12 @@ export interface PictureSources {
 }
 
 /** The textures as tiles, asked for when the gallery opens. */
-export function TextureTiles({
+function TextureTiles({
   t,
   query,
   onPick,
 }: {
-  t: (key: string, o?: Record<string, unknown>) => string;
+  t: T;
   query: Query;
   onPick: (x: SlideTexture) => void;
 }) {
@@ -792,7 +781,7 @@ function SolidFields({
 
 // ------------------------------------------------------------------------ Line
 
-export const DASHES: readonly (readonly [string, string])[] = [
+const DASHES: readonly (readonly [string, string])[] = [
   ['solid', ''],
   ['sysDot', '2 2'],
   ['sysDash', '5 2'],
@@ -803,14 +792,9 @@ export const DASHES: readonly (readonly [string, string])[] = [
   ['lgDashDotDot', '12 3 2 3 2 3'],
 ];
 
-export const dashFace = (dash: string, width = 64) => (
-  <svg width={width} height="12" aria-hidden="true">
-    <path
-      d={`M2 6h${width - 4}`}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeDasharray={dash || undefined}
-    />
+const dashFace = (dash: string) => (
+  <svg width="64" height="12" aria-hidden="true">
+    <path d="M2 6h60" stroke="currentColor" strokeWidth="2" strokeDasharray={dash || undefined} />
   </svg>
 );
 
@@ -1032,38 +1016,130 @@ function LineFields({
 
 // --------------------------------------------------------------------- Effects
 
-/** The command of a shape's effect for its text. */
-function ofText(cmd: SlideCommand): SlideCommand {
-  switch (cmd.cmd) {
-    case 'setShapeEffect':
-      return { ...cmd, cmd: 'setTextEffect' };
-    case 'clearShapeEffect':
-      return { ...cmd, cmd: 'clearTextEffect' };
-    case 'setThreeD':
-      return { ...cmd, cmd: 'setTextThreeD' };
-    case 'resetThreeD':
-      return { ...cmd, cmd: 'resetTextThreeD' };
-    case 'shapeEffects':
-      if (cmd.op.kind !== 'rotation3d') return cmd;
-      return { cmd: 'setTextCamera', ...(cmd.op.preset ? { preset: cmd.op.preset } : {}) };
-    default:
-      return cmd;
-  }
-}
+type Effect<K extends SlidePaintEffect['kind']> = Extract<SlidePaintEffect, { kind: K }>;
+
+const SHADOW: Effect<'shadow'> = {
+  kind: 'shadow',
+  color: { rgb: '000000', transparency: 60 },
+  size: 100,
+  blur: 4,
+  angle: 45,
+  distance: 3,
+};
+const INNER: Effect<'shadow'> = {
+  ...SHADOW,
+  inner: true,
+  color: { rgb: '000000', transparency: 50 },
+  blur: 5,
+  distance: 4,
+};
+/** Where the shadow falls: the eight directions around the shape, and behind it. */
+const SHADOWS = [45, 90, 135, 0, null, 180, 315, 270, 225];
+
+/** Shadows on the ground: values measured on the reference app. */
+const LEANING = (
+  [
+    ['upperLeft', 80, 6, 225, 0, 100, 23, 20, 'br', 'translate(-4px, 3px) skewX(35deg) scaleY(.4)'],
+    [
+      'upperRight',
+      80,
+      6,
+      315,
+      0,
+      100,
+      23,
+      -20,
+      'bl',
+      'translate(4px, 3px) skewX(-35deg) scaleY(.4)',
+    ],
+    ['below', 85, 12, 90, 25, 90, -19, 0, 'b', 'translate(0, 11px) scaleY(.25)'],
+    [
+      'lowerLeft',
+      80,
+      6,
+      135,
+      1,
+      100,
+      -23,
+      13.34,
+      'br',
+      'translate(-3px, 9px) skewX(-35deg) scaleY(.4)',
+    ],
+    [
+      'lowerRight',
+      80,
+      6,
+      45,
+      1,
+      100,
+      -23,
+      -13.34,
+      'bl',
+      'translate(3px, 9px) skewX(35deg) scaleY(.4)',
+    ],
+  ] as const
+).map(([id, transparency, blur, angle, distance, size, height, skew, align, face]) => ({
+  id,
+  color: { rgb: '000000', transparency },
+  blur,
+  angle,
+  distance,
+  size,
+  perspective: { height, skew, align },
+  face,
+}));
+
+const REFLECTION: Effect<'reflection'> = {
+  kind: 'reflection',
+  transparency: 50,
+  size: 35,
+  blur: 0.5,
+  distance: 0,
+};
+
+const GLOW_SIZES = [5, 8, 11, 18];
+
+const box = (style: Record<string, string>) => <span className={styles.shape} style={style} />;
+
+/** The outer shadows as tiles. */
+export const shadowTiles = (t: (key: string, o?: Record<string, unknown>) => string) =>
+  SHADOWS.map((a) => {
+    const rad = ((a ?? 0) * Math.PI) / 180;
+    const d = a === null ? 0 : 4;
+    return {
+      id: a === null ? 'center' : String(a),
+      label: a === null ? t('slideFormat.shadowCenter') : t('slideFormat.shadowTo', { n: a }),
+      value: a === null ? { ...SHADOW, size: 102, blur: 5, distance: 0 } : { ...SHADOW, angle: a },
+      face: box({
+        boxShadow: `${(d * Math.cos(rad)).toFixed(1)}px ${(d * Math.sin(rad)).toFixed(1)}px 4px 1px rgb(0 0 0 / 45%)`,
+      }),
+    };
+  });
+
+/** The reflections as tiles. */
+export const reflectionTiles = (t: (key: string, o?: Record<string, unknown>) => string) =>
+  REFLECTION_PRESETS.filter((p) => p.size !== null).map((p) => ({
+    id: p.id,
+    label: t(`shapeEffects.reflectionPreset.${p.id}`),
+    value: { ...REFLECTION, size: (p.size ?? 0) * 100, distance: p.distance },
+    face: (
+      <span className={styles.mirror}>
+        {box({})}
+        <span style={{ height: (p.size ?? 0) * 14, marginTop: p.distance ? 3 : 0 }} />
+      </span>
+    ),
+  }));
 
 function EffectFields({
   t,
   f,
   palette,
   run,
-  text,
 }: {
   t: T;
   f: SlideShapeFormat;
   palette: SlidePaintPalette | null;
   run: (c: SlideCommand) => void;
-  /** The effects are those of text; text of cells has no solid. */
-  text?: 'text' | 'cells';
 }) {
   const of = <K extends SlidePaintEffect['kind']>(kind: K) =>
     f.effects.find((e): e is Effect<K> => e.kind === kind) ?? null;
@@ -1143,6 +1219,7 @@ function EffectFields({
       />
     );
   }
+  const accent = (n: string) => drawn(scheme(n), palette);
   return (
     <>
       <Section id="shadow" title={t('slideFormat.shadow')}>
@@ -1150,8 +1227,36 @@ function EffectFields({
           'shadow',
           3,
           shadowTiles(t),
-          { label: t('slideFormat.innerShadows'), items: innerTiles(t) },
-          { label: t('slideFormat.perspectiveShadows'), items: leaningTiles(t) },
+          {
+            label: t('slideFormat.innerShadows'),
+            items: SHADOWS.map((a) => {
+              const rad = ((a ?? 0) * Math.PI) / 180;
+              const d = a === null ? 0 : 3;
+              return {
+                id: a === null ? 'inner-center' : `inner-${a}`,
+                label:
+                  a === null ? t('slideFormat.innerCenter') : t('slideFormat.innerTo', { n: a }),
+                value: a === null ? { ...INNER, blur: 9, distance: 0 } : { ...INNER, angle: a },
+                face: box({
+                  boxShadow: `inset ${(d * Math.cos(rad)).toFixed(1)}px ${(d * Math.sin(rad)).toFixed(1)}px 3px rgb(0 0 0 / 55%)`,
+                }),
+              };
+            }),
+          },
+          {
+            label: t('slideFormat.perspectiveShadows'),
+            items: LEANING.map(({ id, face, ...p }) => ({
+              id: `perspective-${id}`,
+              label: t(`slideFormat.perspectiveTo.${id}`),
+              value: { ...SHADOW, ...p },
+              face: (
+                <span className={styles.leaning}>
+                  <span style={{ transform: face }} />
+                  {box({})}
+                </span>
+              ),
+            })),
+          },
         )}
         <ColorField
           id="format-shadow-rgb"
@@ -1174,7 +1279,18 @@ function EffectFields({
         {num(reflection, REFLECTION, 'distance', t('slideFormat.distance'), 'pt', 100)}
       </Section>
       <Section id="glow" title={t('slideFormat.glow')}>
-        {presets('glow', 6, glowTiles(t, palette))}
+        {presets(
+          'glow',
+          6,
+          GLOW_SIZES.flatMap((size) =>
+            ACCENTS.map((a) => ({
+              id: `${a}-${size}`,
+              label: t('slideFormat.glowOf', { n: size, name: t(`slideFormat.themeColor.${a}`) }),
+              value: { kind: 'glow' as const, color: { ...scheme(a), transparency: 60 }, size },
+              face: box({ boxShadow: `0 0 ${size / 2}px ${size / 4}px #${accent(a).rgb}` }),
+            })),
+          ),
+        )}
         <ColorField
           id="format-glow-rgb"
           label={t('slideFormat.color')}
@@ -1199,13 +1315,20 @@ function EffectFields({
           100,
         )}
       </Section>
-      {!text && (
-        <Section id="softEdge" title={t('slideFormat.softEdges')}>
-          {presets('softEdge', 3, softTiles(t))}
-          {num(soft, { kind: 'softEdge', size: 5 }, 'size', t('slideFormat.effectSize'), 'pt', 100)}
-        </Section>
-      )}
-      {text !== 'cells' && <ThreeDFields t={t} f={f} palette={palette} run={run} />}
+      <Section id="softEdge" title={t('slideFormat.softEdges')}>
+        {presets(
+          'softEdge',
+          3,
+          SOFT_EDGE_PRESETS.filter((n) => n > 0).map((n) => ({
+            id: String(n),
+            label: t('slideFormat.points', { n }),
+            value: { kind: 'softEdge' as const, size: n },
+            face: box({ filter: `blur(${Math.min(4, 0.6 + n / 12)}px)` }),
+          })),
+        )}
+        {num(soft, { kind: 'softEdge', size: 5 }, 'size', t('slideFormat.effectSize'), 'pt', 100)}
+      </Section>
+      <ThreeDFields t={t} f={f} palette={palette} run={run} />
     </>
   );
 }
@@ -1445,17 +1568,9 @@ function TextBoxFields({
 
 // ------------------------------------------------------------------------ Pane
 
-type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textEffects' | 'textBox';
+type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textBox';
 
-const PAGE_OF = {
-  shape: 'paint',
-  effects: 'effects',
-  text: 'textPaint',
-  textEffects: 'textEffects',
-  size: 'size',
-  textBox: 'textBox',
-} as const;
-export type FormatPart = keyof typeof PAGE_OF;
+const PAGE_OF = { shape: 'paint', text: 'textPaint', size: 'size' } as const;
 
 export function FormatShapePane({
   edit,
@@ -1477,7 +1592,7 @@ export function FormatShapePane({
   /** Points. */
   slideSize?: readonly [number, number];
   /** The part a command asked for; `n` changes with every call. */
-  open?: { part: FormatPart; n: number };
+  open?: { part: 'shape' | 'text' | 'size'; n: number };
 }) {
   const { t, i18n } = useTranslation();
   const unit = lengthUnit(i18n.language);
@@ -1516,25 +1631,15 @@ export function FormatShapePane({
   // Another object may have no text.
   const lost = chosen.startsWith('text') ? !f.text : chosen === 'picture' && !f.original;
   const page = lost ? 'paint' : chosen;
-  const isText = page.startsWith('text');
+  const isText = page === 'textPaint' || page === 'textBox';
   const pages: { id: Page; label: string; icon: ReactNode }[] = isText
     ? [
         { id: 'textPaint', label: t('slideFormat.textPaint'), icon: <Type size={18} /> },
         {
-          id: 'textEffects',
-          label: t('slideEffects.textEffects'),
-          icon: <Baseline size={18} />,
+          id: 'textBox',
+          label: t('slideFormat.textBox'),
+          icon: <AlignVerticalJustifyCenter size={18} />,
         },
-        // The box of a cell is on the Table Layout tab.
-        ...(f.textBox
-          ? [
-              {
-                id: 'textBox' as const,
-                label: t('slideFormat.textBox'),
-                icon: <AlignVerticalJustifyCenter size={18} />,
-              },
-            ]
-          : []),
       ]
     : [
         { id: 'paint', label: t('slideFormat.fillLine'), icon: <PaintBucket size={18} /> },
@@ -1622,7 +1727,7 @@ export function FormatShapePane({
         )}
         {page === 'effects' &&
           (f.lineable ? (
-            <EffectFields key="shape" t={t} f={f} palette={palette} run={run} />
+            <EffectFields t={t} f={f} palette={palette} run={run} />
           ) : (
             <p className={styles.hint}>{t('slideFormat.nothingHere')}</p>
           ))}
@@ -1663,21 +1768,6 @@ export function FormatShapePane({
               />
             </Section>
           </>
-        )}
-        {page === 'textEffects' && f.text && (
-          <EffectFields
-            key="text"
-            t={t}
-            f={{
-              ...f,
-              effects: f.textEffects,
-              threeD: f.textThreeD,
-              rotation3d: f.textRotation3d,
-            }}
-            palette={palette}
-            run={(cmd) => run(ofText(cmd))}
-            text={f.table ? 'cells' : 'text'}
-          />
         )}
         {page === 'textBox' && f.textBox && (
           <Section id="textBox" title={t('slideFormat.textBox')} open>

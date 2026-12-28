@@ -1,6 +1,6 @@
 /** Info page of the File screen: the name of the file and where it is, with its path to copy and its folder to open. */
 import { useTranslation } from '@blueoffice/i18n';
-import type { FileTimes, Platform } from '@blueoffice/platform';
+import type { Platform } from '@blueoffice/platform';
 import { Copy, FolderOpen } from 'lucide-react';
 import { useState } from 'react';
 import styles from './FilePlace.module.css';
@@ -14,8 +14,6 @@ export interface FilePlaceAccess {
   copy: (text: string) => Promise<void>;
   /** Shows the file in its folder; absent where that cannot be done. */
   reveal?: (path: string) => Promise<void>;
-  /** When the file was made and last written; absent where that is not known. */
-  times?: (path: string) => Promise<FileTimes>;
 }
 
 /** The place `path` names, through what the platform can do. */
@@ -28,7 +26,6 @@ export const filePlace = (
   size,
   copy: (text) => platform.clipboard.writeText(text),
   reveal: platform.shell.revealFile?.bind(platform.shell),
-  times: platform.shell.fileTimes?.bind(platform.shell),
 });
 
 export function FilePlace({

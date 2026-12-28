@@ -78,7 +78,6 @@ export * from './designIdeas';
 export * from './slideStyles';
 export * from './slidePaint';
 export type * from './slideTable';
-export type * from './slideView';
 export {
   WebCodecsVideo,
   VIDEO_CODECS,

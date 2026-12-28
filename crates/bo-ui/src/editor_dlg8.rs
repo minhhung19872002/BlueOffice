@@ -1536,7 +1536,6 @@ impl EditorWindow {
         if out != FormOut::Kept {
             self.action_after_input28();
             self.draw38_after_input();
-            self.suspect39_after_input();
             self.index_list_refill29();
         }
         // Round 11: the field Properties dialog shows the page and rows its values call for.
@@ -1681,7 +1680,6 @@ impl EditorWindow {
         }
         self.paint_import37(p);
         self.paint_draw38(p);
-        self.paint_piece39(p);
     }
 }
 

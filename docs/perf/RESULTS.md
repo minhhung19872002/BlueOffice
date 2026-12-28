@@ -428,20 +428,3 @@ trung vị ~35 ms. Khung hình còn chờ tới nhịp quét kế tiếp (≤ 16
 số đo chưa gồm phần này. `age_ms` (thời gian chờ trong hàng thông điệp) đo bằng `GetMessageTime`
 có độ phân giải 10–16 ms nên ghi 0; chưa đo bằng camera / PresentMon.
 
-## Gõ phím sau các vòng dàn trang 18 (2026-12-28)
-
-Hai bản chạy xen kẽ trên cùng một máy CI Linux, 6 lượt, cả bảng lặp lại hai lần (khoảng số). Chỉ thời gian của engine
-(sửa + trang hiển thị), không có cửa sổ. "Trước" = 33e5ffd1, "Nay" = ec0e1db0f đã gộp 58f60ce6f.
-
-| Tài liệu | Trước | Nay | |
-|---|---|---|---|
-| Ngắn (`phase1-sample.docx`), gõ một chữ | 0,02–0,11 ms | 0,02–0,11 ms | +1 đến +6 % |
-| 100 trang (`sample-big --pages 100 --rich`) | 0,57–0,65 ms | 0,41–0,50 ms | −22 đến −28 % |
-| 300 trang | 1,81–2,06 ms | 1,18–1,23 ms | −35 đến −40 % |
-| Ngắn có chú thích trong cột (`r14-15`) | 0,20–0,37 ms | 0,20–0,39 ms | 0 đến +7 % |
-| Dàn trang lần đầu 300 trang | 441–443 ms | 375–376 ms | −15 % |
-| Dàn trang lần đầu, chữ gạch nối tự động | 4,30 ms | 4,65 ms | +8 % |
-| Mở `phase1-sample.docx` | 5,8 ms | 6,1 ms | +6 % |
-| Mở 100 / 300 trang | 148–158 / 357–363 ms | 144–154 / 340–347 ms | −2 / −5 % |
-
-Phần chậm đi đã có trong 58f60ce6f, không phải từ vòng 18; chưa tìm nguyên nhân.

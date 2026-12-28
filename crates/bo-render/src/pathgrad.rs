@@ -65,14 +65,24 @@ pub fn fill(segs: &[PathSeg], frame: &Frame, stops: &[GradientStop]) -> Option<V
         fill: Some(fill),
         stroke: None,
     };
+    // The first layer keeps away from the edges of the second, where it would shine through the smoothed
+    // border; under the slanting sides they overlap a little.
+    let (near, far) = (0.9 * t, 1.0 - 0.9 * (1.0 - b));
+    let sides = ring(&[
+        (0.0, 0.0),
+        (l, near),
+        (r, near),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (r, far),
+        (l, far),
+        (0.0, 1.0),
+    ]);
     Some(vec![
         Command::PushClipPath {
             segs: segs.to_vec(),
         },
-        part(
-            ring(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]),
-            paint(at(0.0, 0.5), at(1.0, 0.5), l, r),
-        ),
+        part(sides, paint(at(0.0, 0.5), at(1.0, 0.5), l, r)),
         part(ends, paint(at(0.5, 0.0), at(0.5, 1.0), t, b)),
         Command::PopClip,
     ])

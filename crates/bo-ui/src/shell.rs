@@ -2626,7 +2626,7 @@ impl DocWindow {
                 if let Some(tool) = doc_tools::command(id, self.view.format(), story, page, &markup)
                 {
                     return match tool {
-                        Tool::Edit(cmd) => self.view.run_command(*cmd),
+                        Tool::Edit(cmd) => self.view.run_command(cmd),
                         Tool::Picture(v) => self.view.picture_command(&v),
                     };
                 }

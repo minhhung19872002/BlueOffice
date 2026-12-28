@@ -176,7 +176,6 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'fontsUsed',
   'shapeFormat',
   'paintPalette',
-  'layoutPreviews',
   // Queries of the editor's panes, exports and the screen-reader outline.
   'docProperties',
   'notesPages',

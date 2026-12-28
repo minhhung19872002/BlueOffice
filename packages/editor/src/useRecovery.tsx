@@ -6,7 +6,6 @@
 import type { Platform } from '@blueoffice/platform';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
-import { CopyTimes } from './copyTimes';
 import { AutosaveSlots, type CopyKind, type RecoveryCopy } from './autosaveSlots';
 import styles from './Editor.module.css';
 
@@ -16,8 +15,6 @@ export interface RecoverySource {
   name: string;
   /** It differs from its file (where the platform has no guard to say so). */
   changed: () => boolean;
-  /** Something that is another value after every change. */
-  version: () => unknown;
   /** The file it would be saved as. */
   bytes: () => Promise<Uint8Array>;
   /** Asks about the open document before a copy takes its place. */
@@ -31,7 +28,7 @@ export interface RecoveryTools {
   /** The open document is a copy that is in no file yet. */
   recovered: boolean;
   /** Writes the copy now. */
-  keep: () => Promise<unknown>;
+  keep: () => Promise<void>;
   /** The changes are given up. */
   drop: () => Promise<void>;
   /** Saved: the copy goes, unless something was changed meanwhile. */
@@ -42,16 +39,8 @@ export interface RecoveryTools {
   bar: ReactNode;
 }
 
-/** The longest wait for a copy of a large document unless the user chose otherwise. */
+/** As office suites do unless the user chose otherwise. */
 const EVERY_MS = 10 * 60_000;
-/**
- * A copy the shell stores beside the window costs the user this much less than one that stops it:
- * only taking the contents does, about a tenth of the time. One that takes 3 s is there within a
- * minute of work without a pause.
- */
-const ASIDE = 10;
-/** How often it is looked whether a copy is due. */
-const LOOK_MS = 5000;
 
 export function useRecovery(
   platform: Pick<Platform, 'offline' | 'window'>,
@@ -74,20 +63,13 @@ export function useRecovery(
   const written = useRef(false);
   const atRisk = useCallback(() => (leave ? leave.atRisk : latest.current.changed()), [leave]);
 
-  /** Answers how long the copy took (ms), less where it does not stop the window. */
   const keep = useCallback(async () => {
     const at = turn.current;
     const { name, bytes } = latest.current;
-    const began = Date.now();
-    const file = await slots.take(bytes);
-    const cost = Date.now() - began;
-    if (turn.current !== at) {
-      await slots.forget(file);
-      return cost;
-    }
+    const file = await bytes();
+    if (turn.current !== at) return;
     written.current = true;
     await slots.write(name, file);
-    return file instanceof Uint8Array ? cost : (Date.now() - began) / ASIDE;
   }, [slots]);
   const drop = useCallback(async () => {
     turn.current++;
@@ -110,31 +92,21 @@ export function useRecovery(
 
   const [pref, setPref] = useState(loadAutosavePref);
   useEffect(() => onAutosavePref(() => setPref(loadAutosavePref())), []);
-  const chosen = pref !== null;
   const every = autosaveInterval(pref, everyMs);
-  const [times] = useState(() => new CopyTimes(everyMs));
   useEffect(() => {
     if (!every) return;
     let busy = false;
-    const look = () => {
-      if (busy) return;
-      const version = latest.current.version();
-      if (!atRisk()) {
-        times.clean(version);
-        return;
-      }
-      if (!chosen && !times.due(version, Date.now())) return;
+    const timer = setInterval(() => {
+      if (busy || !atRisk()) return;
       busy = true;
       void keep()
-        .then((cost) => times.wrote(version, cost, Date.now()))
         .catch(() => {})
         .finally(() => {
           busy = false;
         });
-    };
-    const timer = setInterval(look, chosen ? every : Math.min(LOOK_MS, every));
+    }, every);
     return () => clearInterval(timer);
-  }, [chosen, every, times, atRisk, keep]);
+  }, [every, atRisk, keep]);
 
   const restore = async (copy: RecoveryCopy) => {
     const kept = await slots.read(copy.id);

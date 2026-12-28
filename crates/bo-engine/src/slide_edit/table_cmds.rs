@@ -19,8 +19,8 @@ use crate::{Engine, EngineError};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::props::{parse_effects, write_effects, write_fill, write_line};
 use bo_model::slide::{
-    CellProps, Color, Extra, Fill, GradientShade, GraphicContent, GridCol, Line, Presentation,
-    ShapeNode, Table, TableCell, TableRow, TextBody, XmlElement, XmlNode,
+    CellProps, Color, Extra, Fill, GraphicContent, GridCol, Line, Presentation, ShapeNode, Table,
+    TableCell, TableRow, TextBody, XmlElement, XmlNode,
 };
 use bo_pptx::inherit::{clr_map_of, theme_of, Level};
 use bo_pptx::table_presets::{Family, PLAIN, PRESETS};
@@ -123,10 +123,6 @@ pub enum TableCommand {
         index: usize,
         /// Points to the right or down.
         by: f64,
-        /// The left or upper border of the table instead (`index` 0): the first column or row
-        /// takes what is dragged, the others stay where they are.
-        #[serde(default)]
-        outer: bool,
     },
     /// Column `index` just as wide as its text needs.
     TableFitColumn {
@@ -173,12 +169,6 @@ pub enum TableCommand {
         /// Which one to take away.
         #[serde(default)]
         clear: Option<EffectKind>,
-    },
-    /// Bevel of the selected cells (§21.1.3.1 cell3D); `None`: taken away.
-    TableCellBevel {
-        /// §20.1.10.9 `ST_BevelPresetType`.
-        #[serde(default)]
-        preset: Option<String>,
     },
     /// WordArt style of the text of the selected cells; `None`: cleared.
     TableWordArt {
@@ -231,7 +221,6 @@ const COMMANDS: &[&str] = &[
     "tableEraseLine",
     "tableDraw",
     "tableEffect",
-    "tableCellBevel",
     "tableWordArt",
     "tableTextPaint",
     "tableSelectPart",
@@ -298,13 +287,8 @@ pub struct TableFormat {
     pub margins: Option<[f64; 4]>,
     /// More than one cell is selected.
     pub can_merge: bool,
-    /// Rows and columns of the selected cells, merged ones counted once.
-    pub picked: [usize; 2],
     /// Effects of the table.
     pub effects: Vec<PaintEffect>,
-    /// Bevel of the first selected cell.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bevel: Option<String>,
 }
 
 /// The grid of a table of the slide: for View Gridlines and for dragging its lines.
@@ -373,15 +357,6 @@ pub(super) fn table_format(
         .into_iter()
         .map(|(r, c)| t.rows[r].cells[c].props.clone().unwrap_or_default())
         .collect();
-    // Lines between the cells: as many as there are different edges to start at.
-    let starts = anchors_in(&t, s);
-    let count = |of: fn(&(usize, usize)) -> usize| {
-        let mut v: Vec<usize> = starts.iter().map(of).collect();
-        v.sort_unstable();
-        v.dedup();
-        v.len()
-    };
-    let picked = [count(|c| c.0), count(|c| c.1)];
     let map = clr_map_of(pres, Level::Slide(sel.slide));
     let cx = colors(pres, sel.slide, &map);
     let look = table_style::table_look(pres, cx.theme, t.props.as_ref());
@@ -413,13 +388,7 @@ pub(super) fn table_format(
         ),
         margins: common(props.iter().map(margins)),
         can_merge: props.len() > 1,
-        picked,
         effects: read_effects(Some(&look.effects), None, &cx),
-        bevel: props.first().and_then(|p| {
-            let cell = &p.extra.iter().find(|e| e.xml.local() == "cell3D")?.xml;
-            let b = cell.elements().find(|e| e.local() == "bevel")?;
-            Some(b.attr("prst").unwrap_or("circle").to_owned())
-        }),
     })
 }
 
@@ -443,22 +412,6 @@ fn margins(p: &CellProps) -> [f64; 4] {
         pt(p.mar_r.unwrap_or(91_440)),
         pt(p.mar_b.unwrap_or(45_720)),
     ]
-}
-
-/// The selected cells: of the table being edited, or all of a selected one.
-pub(super) fn cells_of(
-    pres: &Presentation,
-    sel: &SlideSel,
-    cells: Option<TableSel>,
-) -> Option<TableSel> {
-    cells.or_else(|| whole_table(pres, sel)).map(TableSel::norm)
-}
-
-/// Text of the first selected cell.
-pub(super) fn first_text(pres: &Presentation, slide: usize, s: TableSel) -> Option<TextBody> {
-    let t = table_of(pres, slide, s.id)?;
-    let &(r, c) = anchors_in(&t, s).first()?;
-    t.rows.get(r)?.cells.get(c)?.text.clone()
 }
 
 /// Cells of the selection that are not covered by another.
@@ -520,122 +473,69 @@ fn flat_color(f: Option<&Fill>) -> Option<&Color> {
     }
 }
 
-/// Width and height of the drawing of a style: five rows of five cells and the last line.
-const PREVIEW: (usize, usize) = (71, 51);
-
-/// What `fill` paints the `w × h` rectangle at (x, y) with: a colour with its opacity, or a
-/// gradient added to `out` (§20.1.8.33 gradFill; a path gradient runs from its middle).
-fn svg_fill(
-    out: &mut String,
-    fill: Option<&Fill>,
-    cx: &ColorContext<'_>,
-    grads: &mut usize,
-) -> Option<String> {
-    let paint = |c: &Color| {
-        let r = resolve(c, cx);
-        let a = (r.a * 100.0).round() / 100.0;
-        (format!("#{:06X}", r.to_hex() & 0x00FF_FFFF), a)
-    };
-    let Some(Fill::Gradient(g)) = fill else {
-        let (rgb, a) = paint(flat_color(fill)?);
-        return Some(format!(r#"fill="{rgb}" fill-opacity="{a}""#));
-    };
-    *grads += 1;
-    let id = *grads;
-    let around = matches!(g.shade, Some(GradientShade::Path { .. }));
-    let tag = if around {
-        let _ = write!(out, r#"<radialGradient id="g{id}" r=".7">"#);
-        "radialGradient"
-    } else {
-        let ang = match g.shade {
-            Some(GradientShade::Linear { ang, .. }) => ang,
-            _ => 0,
-        };
-        let a = (f64::from(ang) / 60_000.0).to_radians();
-        let (dx, dy) = (a.cos() / 2.0, a.sin() / 2.0);
-        let _ = write!(
-            out,
-            r#"<linearGradient id="g{id}" x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}">"#,
-            0.5 - dx,
-            0.5 - dy,
-            0.5 + dx,
-            0.5 + dy
-        );
-        "linearGradient"
-    };
-    for s in &g.stops {
-        let (rgb, a) = paint(&s.color);
-        let at = f64::from(s.pos) / 100_000.0;
-        let _ = write!(
-            out,
-            r#"<stop offset="{at}" stop-color="{rgb}" stop-opacity="{a}"/>"#
-        );
-    }
-    let _ = write!(out, "</{tag}>");
-    Some(format!(r#"fill="url(#g{id})""#))
-}
-
 fn style_svg(st: &table_style::TableStyle, f: Flags, cx: &ColorContext<'_>) -> String {
     const N: usize = 5;
-    const W: usize = 14;
-    const H: usize = 10;
-    let hex = |c: &Color| {
+    const W: usize = 12;
+    const H: usize = 8;
+    let paint = |c: &Color| {
         let r = resolve(c, cx);
         (
             format!("#{:06X}", r.to_hex() & 0x00FF_FFFF),
             (r.a * 100.0).round() / 100.0,
         )
     };
-    let (vw, vh) = PREVIEW;
-    let mut grads = 0;
-    let mut out = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" shape-rendering="crispEdges">"#
-    );
-    // The page the table lies on.
-    let (page, _) = hex(&Color::scheme("bg1"));
-    let _ = write!(out, r#"<path d="M0 0h{vw}v{vh}h-{vw}z" fill="{page}"/>"#);
-    if let Some(p) = svg_fill(&mut out, st.background.fill.as_ref(), cx, &mut grads) {
+    let mut out = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40">"#);
+    let rect = |out: &mut String, x: usize, y: usize, w: usize, h: usize, c: &Color| {
+        let (rgb, a) = paint(c);
         let _ = write!(
             out,
-            r#"<path d="M0 0h{}v{}h-{}z" {p}/>"#,
-            N * W,
-            N * H,
-            N * W
+            r#"<path d="M{x} {y}h{w}v{h}h-{w}z" fill="{rgb}" fill-opacity="{a}"/>"#
         );
+    };
+    // The page the table lies on.
+    rect(&mut out, 0, 0, 60, 40, &Color::scheme("bg1"));
+    if let Some(c) = flat_color(st.background.fill.as_ref()) {
+        rect(&mut out, 0, 0, 60, 40, c);
     }
     let looks: Vec<_> = (0..N * N)
         .map(|i| table_style::cell_style(st, f, i / N, i % N, N, N))
         .collect();
     for (i, look) in looks.iter().enumerate() {
-        if let Some(p) = svg_fill(&mut out, look.0.as_ref(), cx, &mut grads) {
-            let (x, y) = (i % N * W, i / N * H);
-            let _ = write!(out, r#"<path d="M{x} {y}h{W}v{H}h-{W}z" {p}/>"#);
+        if let Some(c) = flat_color(look.0.as_ref()) {
+            rect(&mut out, i % N * W, i / N * H, W, H, c);
         }
     }
     let text = Color::scheme("tx1");
-    for (i, (_, color, _, _, sides)) in looks.iter().enumerate() {
+    for (i, (_, color, bold, _, sides)) in looks.iter().enumerate() {
         let (x, y) = (i % N * W, i / N * H);
         for (k, l) in sides.iter().enumerate() {
             let Some(l) = l else { continue };
             let Some(c) = flat_color(l.fill.as_ref()) else {
                 continue;
             };
-            let (rgb, a) = hex(c);
-            // One pixel wide on the pixel after the edge.
+            let (rgb, a) = paint(c);
             let d = match k {
-                0 => format!("M{x} {y}v{H}h1v-{H}z"),
-                1 => format!("M{} {y}v{H}h1v-{H}z", x + W),
-                2 => format!("M{x} {y}h{W}v1h-{W}z"),
-                _ => format!("M{x} {}h{W}v1h-{W}z", y + H),
+                0 => format!("M{x} {y}v{H}"),
+                1 => format!("M{} {y}v{H}", x + W),
+                2 => format!("M{x} {y}h{W}"),
+                _ => format!("M{x} {}h{W}", y + H),
             };
-            let _ = write!(out, r#"<path d="{d}" fill="{rgb}" fill-opacity="{a}"/>"#);
+            let w = if l.w.unwrap_or(12_700) > 12_700 {
+                1.4
+            } else {
+                0.7
+            };
+            let _ = write!(
+                out,
+                r#"<path d="{d}" stroke="{rgb}" stroke-opacity="{a}" stroke-width="{w}"/>"#
+            );
         }
-        // The text: a dash in every cell.
-        let (rgb, _) = hex(color.as_ref().unwrap_or(&text));
+        let (rgb, _) = paint(color.as_ref().unwrap_or(&text));
+        let w = if *bold == Some(true) { 1.4 } else { 0.8 };
         let _ = write!(
             out,
-            r#"<path d="M{} {}h10v1h-10z" fill="{rgb}"/>"#,
-            x + 2,
+            r#"<path d="M{} {}h6" stroke="{rgb}" stroke-width="{w}"/>"#,
+            x + 3,
             y + H / 2
         );
     }
@@ -719,19 +619,6 @@ pub(super) fn fit_rows(tx: &mut Tx<'_>, slide: usize, id: u32, fonts: &mut FontM
         }
         true
     })
-}
-
-/// Moves the frame of a table (§19.3.1.21 graphicFrame, §19.3.1.53 xfrm).
-fn shift_table(tx: &mut Tx<'_>, slide: usize, id: u32, (dx, dy): (i64, i64)) -> R<()> {
-    let placed = place_slide(tx.pres, slide);
-    let p = find(&placed, id).ok_or(EditError::Refused("noTable"))?;
-    let mut n = super::node_clone(tx.pres, slide, &p.path)?;
-    if let ShapeNode::Frame(f) = &mut n {
-        let (x, y) = f.xfrm.off.unwrap_or_default();
-        f.xfrm.off = Some((x + dx, y + dy));
-        tx.replace_node(slide, &p.path, n)?;
-    }
-    Ok(())
 }
 
 /// Attribute `name` of `tcPr`.
@@ -1261,13 +1148,9 @@ fn column_need(tx: &Tx<'_>, slide: usize, t: &Table, c: usize, fonts: &mut FontM
             .as_ref()
             .and_then(|p| p.mar_r)
             .unwrap_or(91_440);
-        if let Some((g, _, turn)) =
+        if let Some((g, _, _)) =
             bo_pptx::table_cell_text_geometry(tx.pres, slide, &wide, r, c, fonts)
         {
-            if turn != 0.0 {
-                need = need.max(g.content_height);
-                continue;
-            }
             let end = g.lines.iter().map(|l| l.right).fold(0.0, f64::max);
             need = need.max(end + right as f64 / EMU_PT);
         }
@@ -1424,43 +1307,6 @@ fn change(
             })?;
         }
         TableCommand::TableMoveLine {
-            column,
-            by,
-            outer: true,
-            ..
-        } => {
-            let by = (by.clamp(-MAX_LEN, MAX_LEN) * EMU_PT).round() as i64;
-            let size = |tx: &Tx<'_>| {
-                table_of(tx.pres, sel.slide, s.id)
-                    .map(|t| table::size(&t))
-                    .ok_or(EditError::Refused("noTable"))
-            };
-            let before = size(tx)?;
-            edit_table(tx, sel, s.id, |t| {
-                if *column {
-                    let Some(c) = t.grid.first_mut() else {
-                        return false;
-                    };
-                    c.w = (c.w - by).max(MIN_COL.min(c.w));
-                } else {
-                    let Some(r) = t.rows.first_mut() else {
-                        return false;
-                    };
-                    r.h = (r.h - by).max(0);
-                }
-                true
-            })?;
-            fit_rows(tx, sel.slide, s.id, fonts)?;
-            let after = size(tx)?;
-            // The far border stays: a narrower column can also make rows higher.
-            let to = if *column {
-                (before.0 - after.0, 0)
-            } else {
-                (0, before.1 - after.1)
-            };
-            shift_table(tx, sel.slide, s.id, to)?;
-        }
-        TableCommand::TableMoveLine {
             column, index, by, ..
         } => {
             let by = (by.clamp(-MAX_LEN, MAX_LEN) * EMU_PT).round() as i64;
@@ -1583,33 +1429,6 @@ fn change(
                 true
             })?;
         }
-        TableCommand::TableCellBevel { preset } => {
-            let el = match preset {
-                Some(p) if !super::solid::is_bevel(p) => return refuse("badPreset"),
-                Some(p) => {
-                    let mut b = XmlElement::new("a:bevel");
-                    b.attrs.push(("prst".into(), p.clone()));
-                    let mut e = XmlElement::new("a:cell3D");
-                    e.children.push(XmlNode::Element(b));
-                    Some(e)
-                }
-                None => None,
-            };
-            edit_table(tx, sel, s.id, |t| {
-                for (r, c) in anchors_in(t, s) {
-                    let p = t.rows[r].cells[c]
-                        .props
-                        .get_or_insert_with(Default::default);
-                    p.extra.retain(|e| e.xml.local() != "cell3D");
-                    if let Some(xml) = el.clone() {
-                        // After the lines of the cell (§21.1.3.17 tcPr).
-                        p.extra.push(Extra { key: 6, xml });
-                        p.extra.sort_by_key(|e| e.key);
-                    }
-                }
-                true
-            })?;
-        }
         TableCommand::TableWordArt { style } => {
             super::style_cmds::word_art_text(&mut TextBody::default(), *style)?;
             each_text(tx, sel, s, &mut |tb| {
@@ -1643,7 +1462,7 @@ fn change(
 }
 
 /// `f` on the text of every selected cell.
-pub(super) fn each_text(
+fn each_text(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
     s: TableSel,

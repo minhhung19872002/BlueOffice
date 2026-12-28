@@ -15,9 +15,7 @@ use super::ops::{OpError, Tx};
 use super::{next_shape_id, Outcome, SlideEditResult, SlideSel, R};
 use crate::{EngineError, Result};
 pub use bo_drawingml::ink::EraseMode;
-use bo_drawingml::ink::{
-    tips, Brush, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE,
-};
+use bo_drawingml::ink::{tips, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE};
 use bo_model::slide::{Presentation, Rel, ShapeNode};
 use serde::{Deserialize, Serialize};
 
@@ -78,21 +76,9 @@ pub enum InkCommand {
         points: Vec<[f64; 2]>,
         /// Eraser radius in points.
         radius: f64,
-        /// Whole strokes, only the points under the eraser, or up to the next crossings.
+        /// Whole strokes or only the points under the eraser.
         #[serde(default)]
         mode: EraseMode,
-    },
-    /// Review > Hide Ink: leave ink out of the slides, thumbnails and the show, or show it
-    /// again (a view setting: not saved, no undo step).
-    HideInk {
-        /// Hidden.
-        hidden: bool,
-    },
-    /// Remove all ink of the current slide, or of the presentation (one undo step).
-    DeleteInk {
-        /// Of every slide.
-        #[serde(default)]
-        all: bool,
     },
 }
 
@@ -104,8 +90,6 @@ pub const COMMANDS: &[&str] = &[
     "inkToShapes",
     "inkToText",
     "inkToMath",
-    "hideInk",
-    "deleteInk",
 ];
 
 impl InkCommand {
@@ -186,16 +170,6 @@ pub struct InkStrokeOut {
     pub highlighter: bool,
     /// Rectangular tip.
     pub rect_tip: bool,
-    /// Width and height of a rectangular tip as parts of the width of a point (the longer is 1).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tip: Option<[f64; 2]>,
-}
-
-/// [`InkStrokeOut::tip`] of a brush, from the half axes of its first point.
-pub(crate) fn tip_parts(brush: &Brush, first: Option<(f64, f64)>) -> Option<[f64; 2]> {
-    let (rx, ry) = first.filter(|_| brush.tip == Tip::Rectangle)?;
-    let long = rx.max(ry);
-    (long > 0.0).then(|| [rx / long, ry / long])
 }
 
 /// An ink object found on a slide.
@@ -263,7 +237,7 @@ pub(super) fn objects(pres: &Presentation, slide: usize) -> Vec<Obj> {
                 )
             }
             None => match Placement::natural(&traces) {
-                Some((p, size)) => (p.min, size),
+                Some((p, size)) => ((p.min.0 - p.margin.0, p.min.1 - p.margin.1), size),
                 None => ((0.0, 0.0), (0.0, 0.0)),
             },
         };
@@ -301,7 +275,6 @@ pub(super) fn stroke_out(o: &Obj, t: &Trace) -> InkStrokeOut {
         opacity: t.brush.opacity(),
         highlighter: t.brush.is_highlighter(),
         rect_tip: t.brush.tip == Tip::Rectangle,
-        tip: tip_parts(&t.brush, o.slide_tips(t).first().map(|p| (p.rx, p.ry))),
     }
 }
 
@@ -450,7 +423,7 @@ pub fn add_stroke(
     let traces = doc.traces();
     let (place, size) = Placement::natural(&traces).ok_or(super::EditError::Refused("badInk"))?;
     // Written in slide points, so the frame is the ink's own box.
-    let off = place.min;
+    let off = (place.min.0 - place.margin.0, place.min.1 - place.margin.1);
     let part = build::unique_part(tx.pres, "/ppt/ink/ink", "xml");
     super::chart::put_part(tx, &part, Some(CONTENT_TYPE), doc.to_bytes())?;
     let rid = add_rel(tx, slide, &part)?;
@@ -528,36 +501,13 @@ pub fn cmd_erase(
     if path.is_empty() {
         return Ok(());
     }
-    let all: Vec<_> = objects(tx.pres, slide)
-        .into_iter()
-        .map(|o| {
-            let tips: Vec<_> = o.traces.iter().map(|t| o.slide_tips(t)).collect();
-            (o, tips)
-        })
-        .collect();
-    for (n, (o, tips)) in all.iter().enumerate().rev() {
-        let others: Vec<Vec<(f64, f64)>> = if mode == EraseMode::Segment {
-            let rest = all.iter().enumerate().filter(|(m, _)| *m != n);
-            rest.flat_map(|(_, (_, t))| t)
-                .map(|t| t.iter().map(|p| (p.x, p.y)).collect())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if let Some(doc) = o.doc.erased_among(tips, &path, radius, mode, &others) {
-            put_doc(tx, slide, o, &doc)?;
+    for o in objects(tx.pres, slide).into_iter().rev() {
+        let tips: Vec<_> = o.traces.iter().map(|t| o.slide_tips(t)).collect();
+        if let Some(doc) = o.doc.erased(&tips, &path, radius, mode) {
+            put_doc(tx, slide, &o, &doc)?;
         }
     }
     sel.ids.clear();
-    Ok(())
-}
-
-/// The object, its relationship and its part go.
-fn remove(tx: &mut Tx<'_>, slide: usize, o: &Obj) -> R<()> {
-    tx.remove_node(slide, &[o.index])?;
-    let rid = o.rid.clone();
-    tx.fields(slide, |f| f.rels.retain(|r| r.id != rid))?;
-    super::picture::drop_if_unused(tx, &o.part)?;
     Ok(())
 }
 
@@ -569,7 +519,11 @@ pub(super) fn put_doc(tx: &mut Tx<'_>, slide: usize, o: &Obj, doc: &InkDoc) -> R
     {
         let traces = doc.traces();
         if traces.iter().all(|t| t.samples.is_empty()) {
-            remove(tx, slide, o)?;
+            // Nothing left: the object, its relationship and its part go.
+            tx.remove_node(slide, &[o.index])?;
+            let rid = o.rid.clone();
+            tx.fields(slide, |f| f.rels.retain(|r| r.id != rid))?;
+            super::picture::drop_if_unused(tx, &o.part)?;
             return Ok(true);
         }
         super::chart::put_part(tx, &o.part, Some(CONTENT_TYPE), doc.to_bytes())?;
@@ -579,8 +533,8 @@ pub(super) fn put_doc(tx: &mut Tx<'_>, slide: usize, o: &Obj, doc: &InkDoc) -> R
         };
         let s = o.place.scale;
         let off = (
-            o.off.0 + (np.min.0 - o.place.min.0) * s.0,
-            o.off.1 + (np.min.1 - o.place.min.1) * s.1,
+            o.off.0 + (np.min.0 - np.margin.0 - o.place.min.0 + o.place.margin.0) * s.0,
+            o.off.1 + (np.min.1 - np.margin.1 - o.place.min.1 + o.place.margin.1) * s.1,
         );
         let ext = (nsize.0 * s.0, nsize.1 * s.1);
         let Some(ShapeNode::Other(mut el)) =
@@ -671,10 +625,6 @@ impl crate::Engine {
                 .map(|c| build::salt_of(c.client_id())),
         );
         let mut out = Outcome::default();
-        if let InkCommand::HideInk { hidden } = cmd {
-            self.set_slide_hide_ink(hidden)?;
-            out.all = true;
-        }
         let mut backdrop = false;
         let mut converted = None;
         {
@@ -683,30 +633,12 @@ impl crate::Engine {
             ed.clamp(pres);
             ed.text = None;
             ed.table = None;
-            let looks = matches!(cmd, InkCommand::InkInfo { .. } | InkCommand::HideInk { .. });
-            let blocked = !looks && ed.in_any_master_view();
+            let blocked = !matches!(cmd, InkCommand::InkInfo { .. }) && ed.in_any_master_view();
             if blocked {
                 out.error = Some("masterView".into());
             } else {
                 match cmd {
                     InkCommand::InkInfo { backdrop: b } => backdrop = b,
-                    InkCommand::HideInk { .. } => {}
-                    InkCommand::DeleteInk { all } => {
-                        ed.mutate(pres, &mut out, |tx, sel| {
-                            let slides = if all {
-                                0..tx.pres.slides.len()
-                            } else {
-                                sel.slide..sel.slide + 1
-                            };
-                            for slide in slides {
-                                for o in objects(tx.pres, slide).iter().rev() {
-                                    remove(tx, slide, o)?;
-                                }
-                            }
-                            sel.ids.clear();
-                            Ok(())
-                        });
-                    }
                     InkCommand::AddInk {
                         stroke,
                         name,

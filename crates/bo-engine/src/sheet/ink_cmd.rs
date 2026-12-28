@@ -11,12 +11,11 @@ use super::shapes_cmd::{shape_name, DrawingView};
 use super::shapes_copy::{last_id, new_key};
 use super::smartart_cmd::image_bytes;
 use super::{SheetEngine, ViewRequest};
-use crate::slide_edit::ink::{tip_parts, InkStrokeIn, InkStrokeOut};
+use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
 use crate::{EngineError, Result};
 use bo_drawingml::ink::{tips, EraseMode, InkDoc, NewStroke, Placement, Tip, TipAt, Trace};
 use bo_model::sheet::{CellRef, ControlPlacement, SheetShapeGroup, Workbook};
-use bo_render::{push_ink, Command, Paint, Rgba};
 use bo_sheet::geometry::{Rect, SheetGeometry};
 use bo_sheet::viewport::right_to_left;
 use bo_xlsx::ink;
@@ -26,34 +25,6 @@ use std::fmt::Write as _;
 
 /// EMU per point.
 const EMU_PT: f64 = 12_700.0;
-
-/// `commands` of the object `xml`, one freeform after another, with the colour of its
-/// highlighters multiplied with the cells below, as the ink itself says.
-pub(super) fn blended(wb: &Workbook, xml: &str, commands: Vec<Command>) -> Vec<Command> {
-    let Some(doc) = ink::part_of(xml)
-        .and_then(|part| image_bytes(wb, part))
-        .and_then(InkDoc::parse)
-    else {
-        return commands;
-    };
-    let mut looks = ink::multiplies(&doc).into_iter();
-    let mut out = Vec::with_capacity(commands.len());
-    for c in commands {
-        match c {
-            Command::Path {
-                segs,
-                fill: Some(Paint::Solid { color }),
-                stroke: None,
-            } => {
-                let multiply = looks.next().flatten();
-                let Rgba(r, g, b, a) = color;
-                push_ink(&mut out, segs, [r, g, b], f64::from(a) / 255.0, multiply);
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
 
 fn bad(msg: &str) -> EngineError {
     EngineError::Sheet(msg.into())
@@ -114,7 +85,7 @@ impl Obj {
 
     /// The frame of `doc`, what is left of the ink, which stays where it is.
     fn rest(&self, doc: &InkDoc) -> Option<Rect> {
-        let (np, size) = Placement::natural(&doc.traces())?;
+        let (np, size) = Placement::natural_points(&doc.traces())?;
         let s = self.place.scale;
         let (w, h) = (size.0 * s.0, size.1 * s.1);
         let left = (np.min.0 - self.place.min.0) * s.0;
@@ -346,7 +317,7 @@ impl SheetEngine {
             let rect = mirrored(rtl, frame_of(g, turn.rot, &geom));
             Some(Obj {
                 index,
-                place: Placement::fit(&traces, rect.w, rect.h)?,
+                place: Placement::fit_points(&traces, rect.w, rect.h)?,
                 shape: g.clone(),
                 doc,
                 traces,
@@ -421,7 +392,6 @@ impl SheetEngine {
                     opacity: t.brush.opacity(),
                     highlighter: t.brush.is_highlighter(),
                     rect_tip: t.brush.tip == Tip::Rectangle,
-                    tip: tip_parts(&t.brush, o.tips(t).first().map(|p| (p.rx, p.ry))),
                 })
                 .collect();
             out.push(InkObjectOut {
@@ -487,7 +457,7 @@ impl SheetEngine {
             width,
             highlighter: stroke.highlighter,
         }]);
-        let (p, size) = Placement::natural(&doc.traces()).ok_or_else(|| bad("badInk"))?;
+        let (p, size) = Placement::natural_points(&doc.traces()).ok_or_else(|| bad("badInk"))?;
         let rect = inside(Rect {
             x: p.min.0,
             y: p.min.1,
@@ -779,30 +749,6 @@ mod tests {
         let p = &ink(&mut e)[0]["strokes"][0]["points"][1];
         assert!((p[0].as_f64().unwrap() - 300.0).abs() < 0.1, "{p}");
         assert!((p[2].as_f64().unwrap() - 14.0).abs() < 0.1, "{p}");
-    }
-
-    #[test]
-    fn a_highlighter_multiplies_on_the_screen_and_in_a_pdf() {
-        let blends = |e: &mut SheetEngine| {
-            e.refresh_drawings();
-            let all = e.drawings.values().flat_map(|d| &d.commands);
-            all.filter(|c| matches!(c, Command::PushGroup { blend: Some(_), .. }))
-                .count()
-        };
-        let mut e = engine();
-        draw(&mut e, &line(50.0));
-        assert_eq!(blends(&mut e), 0);
-        draw(
-            &mut e,
-            &json!({ "points": [[100.0, 90.0], [200.0, 90.0]], "color": "FFE600", "width": 14.0, "highlighter": true }),
-        );
-        assert_eq!(blends(&mut e), 1);
-        // Where nothing blends (the fallback of the file) it is a half opaque shape.
-        let xml = part(&save(&mut e), "/xl/drawings/drawing1.xml");
-        assert!(xml.contains("<a:alpha "), "{xml}");
-        let bytes = e.export_pdf().unwrap();
-        let has = |w: &[u8]| bytes.windows(w.len()).any(|x| x == w);
-        assert!(has(b"/BM /Multiply") || has(b"/BM/Multiply"));
     }
 
     #[test]

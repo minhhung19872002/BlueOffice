@@ -335,7 +335,7 @@ test.describe('Home › Cells', () => {
       ['B2', '20'],
       ['B3', '30'],
     ])
-      await typeAt(page, ref!, v!);
+      await typeAt(page, ref, v);
     await typeAt(page, 'D1', '=SUM(A1:A3)');
     // Insert a cell at A2: shift down is proposed.
     await goTo(page, 'A2');
@@ -477,7 +477,7 @@ test.describe('Format as table', () => {
       ['A3', 'vở'],
       ['B3', '20'],
     ])
-      await typeAt(page, ref!, v!);
+      await typeAt(page, ref, v);
     await goTo(page, 'B2');
     await page.keyboard.press('Control+t');
     const dialog = page.getByTestId('create-table');
@@ -496,7 +496,7 @@ test.describe('Format as table', () => {
       ['E2', '3'],
       ['F2', '4'],
     ])
-      await typeAt(page, ref!, v!);
+      await typeAt(page, ref, v);
     await goTo(page, 'E1');
     await page.keyboard.press('Control+l');
     await expect(page.getByTestId('create-table-range')).toHaveValue('E1:F2');

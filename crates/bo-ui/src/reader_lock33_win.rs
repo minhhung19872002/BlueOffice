@@ -83,7 +83,6 @@ const CHANGES: &[&str] = &[
     "ed.media",
     "ed.add3d",
     "ed.ocr",
-    "ocr39.file",
     "conv.quickOcr",
     "conv.suspect",
     "view.transitions",
@@ -160,7 +159,7 @@ impl ReaderWindow {
     }
 
     /// `id` is grey because a signature allows no change of the active document.
-    pub(crate) fn locked33(&self, id: &str) -> bool {
+    pub(super) fn locked33(&self, id: &str) -> bool {
         (changes(id) && self.sealed32()) || self.denied35(id)
     }
 

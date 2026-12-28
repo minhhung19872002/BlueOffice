@@ -538,7 +538,6 @@ impl SheetEngine {
             if o.row_levels == 0 && o.col_levels == 0 {
                 return Err(bad("autoOutline: none"));
             }
-            super::outline_cmd::style_new(wb, sheet);
             Ok(json!(o))
         })
     }

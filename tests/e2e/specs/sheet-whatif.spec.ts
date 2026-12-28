@@ -63,7 +63,7 @@ test('BlueSheet: a one-variable data table fills its results', async ({ page }) 
   await page.getByTestId('datatable-ok').click();
   await expect(page.getByTestId('datatable-dialog')).toHaveCount(0);
   await goTo(page, 'B3:B5');
-  await expect(page.getByTestId('status-sum')).toHaveText('Tổng: 1000');
+  await expect(page.getByTestId('status-sum')).toHaveText('Tổng: 1.000');
   expect(errors).toEqual([]);
 });
 

@@ -290,13 +290,13 @@ const PICTURES = {
 } as const satisfies Record<string, readonly Layer[]>;
 
 /** A small picture of a setting. */
-export function PrintPicture({ of, size = 32 }: { of: keyof typeof PICTURES; size?: number }) {
+export function PrintPicture({ of }: { of: keyof typeof PICTURES }) {
   const layers: readonly Layer[] = PICTURES[of];
   return (
     <svg
       viewBox="0 0 32 32"
-      width={size}
-      height={size}
+      width={32}
+      height={32}
       strokeWidth={1.3}
       strokeLinejoin="round"
       strokeLinecap="round"

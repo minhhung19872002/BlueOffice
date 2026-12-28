@@ -24,8 +24,6 @@ export interface PictureFx {
   sharpen?: number;
   /** Saturation, 100000 = unchanged. */
   saturation?: number | null;
-  /** [MS-ODRAWXML] a14:colorTemperature, kelvins; 6500 = unchanged. */
-  temperature?: number | null;
   /** §20.1.8.34 grayscl. */
   grayscale?: boolean;
   /** §20.1.8.11 biLevel threshold. */

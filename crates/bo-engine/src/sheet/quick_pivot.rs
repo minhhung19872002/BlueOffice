@@ -120,7 +120,8 @@ pub(super) fn recommend(wb: &Workbook, sheet: usize, r: CellRange, limit: usize)
     }
     // Every row field once before the next value.
     if numbers.len() > 1 {
-        picks[..rows.len() * numbers.len()].sort_by_key(|(row, value, _)| {
+        let n = rows.len().max(1);
+        picks[..n * numbers.len()].sort_by_key(|(row, value, _)| {
             let a = rows.iter().position(|(r, _)| r == row).unwrap_or(0);
             let b = numbers.iter().position(|v| v == value).unwrap_or(0);
             (a + b, b)

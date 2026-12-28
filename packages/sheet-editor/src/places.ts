@@ -277,28 +277,25 @@ export function usePlaces(o: PlacesOptions) {
   );
 
   /** Tells the workbook where its sheets are, for the file that is written next. */
-  const store = useCallback(
-    async (group: readonly number[]) => {
-      if (!host || !info) return;
-      const sheets = await Promise.all(
-        info.sheets.map(async (s, i) => {
-          const at = kept.current.get(s.name);
-          if (!at?.scroll) return null;
-          const r = rangeOf(at.selection);
-          const topLeft = await topLeftOf(host, i, s, at.scroll);
-          return {
-            sheet: i,
-            active: [at.selection.active.row, at.selection.active.col] as [number, number],
-            range: [r.r0, r.c0, r.r1, r.c1] as [number, number, number, number],
-            ...(topLeft ? { topLeft } : {}),
-          };
-        }),
-      );
-      const known = sheets.filter((p) => p !== null);
-      await host.exec({ cmd: 'setPlaces', active: sheet, group: [...group], sheets: known });
-    },
-    [host, info, sheet],
-  );
+  const store = useCallback(async () => {
+    if (!host || !info) return;
+    const sheets = await Promise.all(
+      info.sheets.map(async (s, i) => {
+        const at = kept.current.get(s.name);
+        if (!at?.scroll) return null;
+        const r = rangeOf(at.selection);
+        const topLeft = await topLeftOf(host, i, s, at.scroll);
+        return {
+          sheet: i,
+          active: [at.selection.active.row, at.selection.active.col] as [number, number],
+          range: [r.r0, r.c0, r.r1, r.c1] as [number, number, number, number],
+          ...(topLeft ? { topLeft } : {}),
+        };
+      }),
+    );
+    const known = sheets.filter((p) => p !== null);
+    await host.exec({ cmd: 'setPlaces', active: sheet, sheets: known });
+  }, [host, info, sheet]);
 
   return { enter, opened, store, placeFor, scrollSheet };
 }

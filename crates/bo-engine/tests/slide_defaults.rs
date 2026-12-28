@@ -73,9 +73,7 @@ fn comments_are_listed_and_deleted_by_slide_and_deck() {
     assert_eq!(left(&mut e), 1);
     run(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(left(&mut e), 3);
-    assert!(run(&mut e, r#"{"cmd":"commentList"}"#).deck_comments);
     run(&mut e, r#"{"cmd":"deleteComments","deck":true}"#);
-    assert!(!run(&mut e, r#"{"cmd":"commentList"}"#).deck_comments);
     assert_eq!(left(&mut reopen(&e)), 0);
     // One step for the whole deck.
     run(&mut e, r#"{"cmd":"undo"}"#);

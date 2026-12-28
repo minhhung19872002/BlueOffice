@@ -12,7 +12,7 @@ fn allowed(r: Rights, id: &str) -> bool {
         "edit.copy" | "home.snapshot" | "view.textViewer" | "comment.summarize" | "cm.summary"
         | "conv.exportImages" | "conv.html" | "conv.officeMenu" | "conv.imageMenu"
         | "conv.otherMenu" => r.copy,
-        "conv.quickOcr" | "ed.ocr" | "ocr39.file" => r.copy && r.modify,
+        "conv.quickOcr" => r.copy && r.modify,
         "org.extract" | "org.split" | "org.flatten" => r == Rights::ALL,
         "ed.crossRef" | "view.transitions" | "prot.whiteout" | "prot.hiddenMenu" => {
             r.annotate && r.modify

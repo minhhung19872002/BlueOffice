@@ -902,8 +902,7 @@ fn cmd_save(
         use_timings: true,
         ..setup.clone()
     };
-    // A deck without a showPr plays narrations too; what was recorded says so in the file.
-    if want != setup || (narrated && !present::has_show_pr(tx.pres)) {
+    if want != setup {
         present::cmd_set_show_setup(tx, &want)?;
     }
     Ok(())

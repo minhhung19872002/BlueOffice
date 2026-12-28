@@ -263,7 +263,7 @@ describe('References and View menus', () => {
 });
 
 describe('Picture Format', () => {
-  const panels = { gallery: () => null, crop: () => null, recolor: () => null };
+  const panels = { gallery: () => null, crop: () => null };
   const info = {
     fx: {},
     shape: 'rect',

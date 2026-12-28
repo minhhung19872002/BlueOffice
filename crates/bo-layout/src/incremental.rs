@@ -254,7 +254,7 @@ fn decorate(
         let Some(blocks) = blocks else {
             continue;
         };
-        let st = stack_header_footer(ctx, blocks, w, &setup, header)?;
+        let st = stack_header_footer(ctx, blocks, w)?;
         let y0 = if header {
             setup.header.to_pt()
         } else {
@@ -434,7 +434,6 @@ fn new_ctx<'a>(
         note: None,
         textbox: None,
         story_zones: None,
-        cell_wrap: None,
         background: None,
         in_cell: false,
         vertical: false,
@@ -1063,7 +1062,7 @@ fn hf_heights(
             for v in 0..3u8 {
                 if let Some(blocks) = hf_blocks(doc, si, header, v) {
                     hf_fields |= blocks_have_fields(blocks);
-                    let st = stack_header_footer(ctx, blocks, w, &setup, header)?;
+                    let st = stack_header_footer(ctx, blocks, w)?;
                     let slot = &mut room.heights[usize::from(v)];
                     let y0 = if header {
                         slot.0 = st.h;

@@ -2,20 +2,10 @@
  * The keyboard inside an equation of a slide (CORE-MATH-010): an unseen text field takes the keys
  * and the input method, the engine keeps the equation and its caret, the overlay draws them.
  */
-import type {
-  MathMotion,
-  SlideCommand,
-  SlideEditResult,
-  SlideMathState,
-} from '@blueoffice/platform';
+import type { MathMotion, SlideEditResult, SlideMathState } from '@blueoffice/platform';
 import { useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { SlideController } from './controller';
 import styles from './SlideEditor.module.css';
-
-/** Runs the commands: the slide's controller or the sheet's. */
-export interface MathRunner {
-  run: (cmd: SlideCommand) => Promise<SlideEditResult | Pick<SlideEditResult, 'math'> | null>;
-  redoOrRepeat: () => Promise<unknown>;
-}
 
 const MOTIONS: Record<string, MathMotion> = {
   ArrowLeft: 'left',
@@ -26,10 +16,8 @@ const MOTIONS: Record<string, MathMotion> = {
 };
 
 /** Gives the keyboard back to the equation after a control of the ribbon. */
-export function focusMath(): boolean {
-  const el = document.querySelector<HTMLTextAreaElement>('[data-testid="slide-math-editor"]');
-  el?.focus({ preventScroll: true });
-  return !!el;
+export function focusMath(): void {
+  document.querySelector<HTMLTextAreaElement>('[data-testid="slide-math-editor"]')?.focus();
 }
 
 export function MathEditor({
@@ -43,7 +31,7 @@ export function MathEditor({
   math: SlideMathState;
   scale: number;
   label: string;
-  controller: MathRunner;
+  controller: Pick<SlideController, 'run' | 'redoOrRepeat'>;
   /** A key took the caret out of the equation. */
   onLeave?: (r: SlideEditResult) => void;
   onShortcut?: (e: KeyboardEvent) => boolean;
@@ -66,9 +54,9 @@ export function MathEditor({
     insert(typed);
   };
   /** Runs a command that may leave the equation. */
-  const step = (cmd: SlideCommand) =>
+  const step = (cmd: Parameters<SlideController['run']>[0]) =>
     void controller.run(cmd).then((r) => {
-      if (r && !r.math) onLeave?.(r as SlideEditResult);
+      if (r && !r.math) onLeave?.(r);
     });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {

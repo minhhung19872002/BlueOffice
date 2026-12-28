@@ -35,8 +35,6 @@ impl PdfStore for Store {
 struct Rec {
     pages: Vec<usize>,
     texts: Vec<String>,
-    /// The clip each text was drawn in.
-    within: Vec<[f32; 4]>,
     /// Page image parts drawn: key and destination.
     parts: Vec<(usize, [f32; 4])>,
     /// Clips open now, and those each page was drawn in with its place.
@@ -54,8 +52,6 @@ impl Painter for Rec {
     }
     fn text(&mut self, text: &str, _: f32, _: f32, _: TextStyle, _: Rgba) {
         self.texts.push(text.to_owned());
-        self.within
-            .push(self.clips.last().copied().unwrap_or_default());
     }
     fn path(&mut self, _: &[PathSeg], _: Option<Rgba>, _: Option<(Rgba, f32)>) {}
     fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) {
@@ -96,22 +92,6 @@ fn press(w: &mut ReaderWindow, x: f32, y: f32) {
         &Fixed,
     );
     w.handle(Input::Release { x, y }, &Fixed);
-}
-
-/// Round 39: a long message in the status bar ends before the buttons on its right.
-#[test]
-fn a_long_status_message_ends_before_the_view_buttons() {
-    let mut w = window();
-    w.status = "A folder with a long name cannot be reached. ".repeat(9);
-    let mut p = Rec::default();
-    w.paint(&mut p);
-    let k = p.texts.iter().position(|t| *t == w.status).expect("drawn");
-    let [x, y, wide, high] = p.within[k];
-    let left = w.controls.iter().filter(|c| c.id == "view.single");
-    let left = left.map(|c| c.r).filter(|r| r[1] >= y - 1.0);
-    let left = left.map(|r| r[0]).fold(f32::MAX, f32::min);
-    assert!(wide > 300.0 && x + wide <= left, "{x} + {wide}, {left}");
-    assert!(high > 0.0);
 }
 
 /// Round 29: a page's picture can be a pixel larger than the page; it must not cover the edge

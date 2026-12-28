@@ -48,7 +48,7 @@ impl Drop for Building {
 
 /// The open workbook plus a lazily built legacy-array index.
 pub(crate) struct WbSlot {
-    /// Shared only with a thread building the formula engine or writing a file.
+    /// Shared only with a thread building the formula engine.
     wb: Arc<Workbook>,
     /// Per-sheet array anchors; `None` until read after the last mutable access.
     arrays: Mutex<Option<Vec<SheetArrays>>>,
@@ -68,11 +68,6 @@ impl WbSlot {
             #[cfg(not(target_arch = "wasm32"))]
             building: None,
         }
-    }
-
-    /// The workbook as it is now: a change made while this is held copies it first.
-    pub(crate) fn share(&self) -> Arc<Workbook> {
-        Arc::clone(&self.wb)
     }
 
     /// Builds the formula engine with `calc` before the first change.

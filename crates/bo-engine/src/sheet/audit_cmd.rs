@@ -16,11 +16,10 @@
 //! and are parsed before [`super::cmd::SheetCommand`].
 
 use super::cmd::Recalc;
-use super::shapes_cmd::DrawingView;
-use super::{SheetEngine, ViewRequest};
+use super::SheetEngine;
 use crate::{EngineError, Result};
 use bo_formula::{Area, CellId, CellProvider, Expr, Value as FValue};
-use bo_model::sheet::{CellRange, CellRef, CellValue, Workbook};
+use bo_model::sheet::{CellRef, CellValue, Workbook};
 use bo_sheet::calcopts::CalcSettings;
 use bo_sheet::errcheck::{self, ErrorRule, ErrorRules};
 use bo_sheet::numfmt::Locale;
@@ -73,17 +72,11 @@ pub enum AuditCommand {
     /// Syntax check of a formula text, nothing is changed or evaluated:
     /// `{ ok, error: { message, pos } | null, functions, unknownFunctions }`.
     CheckFormula { formula: String },
-    /// Error-checking findings of a sheet (row-major): `[{ row, col, rule, … }]`. With `view`
-    /// those of the cells on the screen; with `from` (row, column) a part of the sheet that
-    /// takes a moment: `{ found, next }`, `next` being the `from` of the next part or `null`.
+    /// Error-checking findings of a sheet (row-major): `[{ row, col, rule, … }]`.
     ErrorCheck {
         sheet: usize,
         #[serde(default)]
         rules: ErrorRules,
-        #[serde(default)]
-        view: Option<DrawingView>,
-        #[serde(default)]
-        from: Option<(u32, u32)>,
     },
     /// Ignore one finding (saved with the sheet). One undo step.
     IgnoreError {
@@ -250,29 +243,6 @@ fn has_error(wb: &Workbook, a: &Area) -> bool {
 }
 
 impl SheetEngine {
-    /// The cells on the screen: one area for each pane.
-    fn areas_shown(&mut self, sheet: usize, view: &DrawingView) -> Result<Vec<CellRange>> {
-        let (layout, _) = self.layout(&ViewRequest {
-            sheet,
-            scroll_x: view.scroll_x,
-            scroll_y: view.scroll_y,
-            width: view.width,
-            height: view.height,
-        })?;
-        let filled = layout
-            .panes
-            .iter()
-            .filter(|p| !p.rows.is_empty() && !p.cols.is_empty());
-        Ok(filled
-            .map(|p| {
-                CellRange::new(
-                    CellRef::new(p.rows.start, p.cols.start),
-                    CellRef::new(p.rows.end - 1, p.cols.end - 1),
-                )
-            })
-            .collect())
-    }
-
     /// Runs an auditing command.
     pub fn audit(&mut self, cmd: AuditCommand) -> Result<Value> {
         if cmd.edits() {
@@ -336,31 +306,12 @@ impl SheetEngine {
                 v["fixed"] = fixed.map_or(Value::Null, Value::String);
                 Ok(v)
             }
-            AuditCommand::ErrorCheck {
-                sheet,
-                rules,
-                view,
-                from,
-            } => {
-                self.sheet(sheet)?;
-                let areas = match view {
-                    Some(view) => Some(self.areas_shown(sheet, &view)?),
-                    None => None,
-                };
+            AuditCommand::ErrorCheck { sheet, rules } => {
                 let wb = self.wb()?;
+                self.sheet(sheet)?;
                 let locale = self.locale;
                 let number = |s: &str| super::parse_number(s, &locale);
-                let engine = self.live.engine();
-                if let Some(from) = from {
-                    let (found, next) =
-                        errcheck::check_step(wb, sheet, &rules, engine, &number, from);
-                    return Ok(json!({ "found": found, "next": next }));
-                }
-                let found = if let Some(areas) = areas {
-                    errcheck::check_areas(wb, sheet, &rules, engine, &number, &areas)
-                } else {
-                    errcheck::check(wb, sheet, &rules, engine, &number)
-                };
+                let found = errcheck::check(wb, sheet, &rules, self.live.engine(), &number);
                 serde_json::to_value(found).map_err(|e| bad(e.to_string()))
             }
             AuditCommand::IgnoreError {

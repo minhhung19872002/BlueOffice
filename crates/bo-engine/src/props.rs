@@ -62,7 +62,7 @@ pub struct DocProperties {
     pub modified: String,
     /// `cp:revision`, read only.
     pub revision: String,
-    /// `cp:lastPrinted` (Part 2 §11.1), set by printing.
+    /// `cp:lastPrinted` (Part 2 §11.1), read only.
     pub last_printed: String,
     /// Bytes of the file as it was opened; 0 for a new document. Read only.
     pub size: u64,
@@ -77,7 +77,7 @@ type Field = (
     &'static str,
 );
 
-const EDITABLE: [Field; 10] = [
+const EDITABLE: [Field; 9] = [
     (|p| &p.title, CORE_PART, NS_DC, "title", "dc"),
     (|p| &p.subject, CORE_PART, NS_DC, "subject", "dc"),
     (|p| &p.author, CORE_PART, NS_DC, "creator", "dc"),
@@ -85,7 +85,6 @@ const EDITABLE: [Field; 10] = [
     (|p| &p.comments, CORE_PART, NS_DC, "description", "dc"),
     (|p| &p.category, CORE_PART, NS_CP, "category", "cp"),
     (|p| &p.status, CORE_PART, NS_CP, "contentStatus", "cp"),
-    (|p| &p.last_printed, CORE_PART, NS_CP, "lastPrinted", "cp"),
     (|p| &p.company, APP_PART, NS_APP, "Company", ""),
     (|p| &p.manager, APP_PART, NS_APP, "Manager", ""),
 ];
@@ -152,7 +151,6 @@ impl DocProperties {
             status: t(&edit.status, &self.status),
             company: t(&edit.company, &self.company),
             manager: t(&edit.manager, &self.manager),
-            last_printed: t(&edit.last_printed, &self.last_printed),
             ..self.clone()
         }
     }
@@ -181,8 +179,6 @@ pub struct PropsEdit {
     pub company: Option<String>,
     /// New `manager`.
     pub manager: Option<String>,
-    /// When the document was printed (`xsd:dateTime`).
-    pub last_printed: Option<String>,
 }
 
 /// Properties of the open file: as read, and as edited.
@@ -522,21 +518,5 @@ mod tests {
             "B",
         );
         assert!(x.contains("<Company>B</Company></Properties>"));
-    }
-
-    /// Printing notes the time; the saved file has it.
-    #[test]
-    fn the_time_of_printing_is_kept_in_the_file() {
-        let mut e = crate::sheet::SheetEngine::new();
-        e.new_workbook("a.xlsx").unwrap();
-        let printed = "2026-12-27T09:30:00Z";
-        let set =
-            serde_json::json!({ "cmd": "setDocProperties", "props": { "lastPrinted": printed } });
-        e.exec_json(&set.to_string()).unwrap();
-        let bytes = e.save("xlsx", 0).unwrap();
-        let mut back = crate::sheet::SheetEngine::new();
-        back.open(&bytes, "b.xlsx").unwrap();
-        let all = back.exec_json(r#"{"cmd":"docProperties"}"#).unwrap();
-        assert!(all.contains(printed), "{all}");
     }
 }

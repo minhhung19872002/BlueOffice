@@ -74,7 +74,7 @@
 }
 
 .galleryAll {
-  width: min(640px, 90vw);
+  max-width: min(560px, 90vw);
 }
 
 .heading {
@@ -137,11 +137,6 @@
 
 .themeColors > span {
   flex: 1;
-}
-
-.tile:has(> .themeFile) {
-  grid-column: span 2;
-  max-width: none;
 }
 
 .themeFile {
@@ -230,33 +225,12 @@
   height: 18px;
 }
 
-/* Home. */
-.shapeRows.six {
-  grid-template-columns: repeat(6, 22px);
-}
-
-.shapeRows.six .tile {
-  min-width: 22px;
-}
-
-:global([data-level='compact']) .shapeRows.six {
-  grid-template-columns: repeat(2, 24px);
-}
-
-:global([data-level='compact']) .shapeRows.six .tile:nth-of-type(n + 4) {
-  display: block;
-}
-
-:global([data-level='compact']) .shapeRows.six .tile:nth-of-type(n + 7) {
-  display: none;
-}
-
 /* A group short of room keeps one column. */
-:global([data-level='compact']) .shapeRows:not(.six) {
+:global([data-level='compact']) .shapeRows {
   grid-template-columns: 24px;
 }
 
-:global([data-level='compact']) .shapeRows:not(.six) .tile:nth-of-type(n + 4) {
+:global([data-level='compact']) .shapeRows .tile:nth-of-type(n + 4) {
   display: none;
 }
 

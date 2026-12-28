@@ -3,7 +3,7 @@
 //! first-page thumbnail drawn by the BlueOffice renderer for the template gallery.
 
 use bo_engine::templates::{build, TEMPLATES};
-use bo_engine::{Engine, SheetEngine};
+use bo_engine::Engine;
 
 /// Pixels per point of the thumbnails (A4 → 179 × 253 px).
 pub const THUMBNAIL_SCALE: f32 = 0.3;
@@ -20,70 +20,6 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, Error> {
         engine.load(doc, &format!("{id}.docx"))?;
         out.push((format!("{id}.png"), engine.render_png(0, THUMBNAIL_SCALE)?));
     }
-    Ok(out)
-}
-
-/// What `assets/templates/<app>/` holds: [`files`] for BlueDoc; for the others, whose files the
-/// engine makes when one is asked for, only their pictures.
-pub fn files_of(app: &str) -> Result<Vec<(String, Vec<u8>)>, Error> {
-    match app {
-        "doc" => files(),
-        "sheet" => sheet_pictures(),
-        "slide" => slide_pictures(),
-        _ => Err(format!("unknown app {app}").into()),
-    }
-}
-
-/// 2026-01-05, the day the pictures are made for.
-const PICTURE_DAY: u32 = 46_027;
-
-/// The first page of each workbook template in both languages (`<id>.<en|vi>.png`).
-fn sheet_pictures() -> Result<Vec<(String, Vec<u8>)>, Error> {
-    let mut out = Vec::new();
-    for lang in ["en", "vi"] {
-        for id in bo_engine::templates::sheets::TEMPLATES {
-            let mut e = SheetEngine::with_bundled_fonts();
-            e.open(
-                &bo_engine::templates::sheets::build(id, lang, PICTURE_DAY)?,
-                "t.xlsx",
-            )?;
-            let pages = e.print_job("{}")?;
-            let page = pages.first().ok_or("no page")?;
-            let scale = 260.0 / page.width.max(page.height);
-            let (w, h, rgba) = e.sheet_pixels(page, scale)?;
-            out.push((format!("{id}.{lang}.png"), png_of(w, h, &rgba)?));
-        }
-    }
-    Ok(out)
-}
-
-/// The title slide of an empty presentation in each theme (`<id>.png`), named after it.
-fn slide_pictures() -> Result<Vec<(String, Vec<u8>)>, Error> {
-    let mut out = Vec::new();
-    for theme in bo_engine::slide_edit::master::THEMES {
-        let blank = bo_engine::slide_edit::album::new_deck("")?;
-        let deck = bo_engine::slide_edit::album::themed(&blank, theme.id)?;
-        let mut e = Engine::with_bundled_fonts();
-        e.open(&deck, "t.pptx")?;
-        let name = theme.name.trim_start_matches("BlueOffice ");
-        let title = e
-            .presentation()
-            .and_then(|p| p.slides.first())
-            .and_then(|s| s.data.shapes.first()?.nv())
-            .map_or(0, |nv| nv.id);
-        let cmd = serde_json::json!({ "cmd": "setText", "id": title, "text": name });
-        e.slide_command_json(&cmd.to_string())?;
-        out.push((format!("{}.png", theme.id), e.render_png(0, 0.27)?));
-    }
-    Ok(out)
-}
-
-fn png_of(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()?.write_image_data(rgba)?;
     Ok(out)
 }
 

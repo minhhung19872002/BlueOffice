@@ -195,7 +195,7 @@ function softEdgeThumb(r: number, uid: string): ReactNode {
 }
 
 /** A unit square seen by the camera: a rough sketch (orthographic turn) for the gallery. */
-export function rotationThumb(preset: string): ReactNode {
+function rotationThumb(preset: string): ReactNode {
   const n = preset.toLowerCase();
   if (preset === 'none') {
     return (

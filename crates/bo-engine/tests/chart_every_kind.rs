@@ -8,6 +8,7 @@
 use bo_engine::sheet::SheetEngine;
 use bo_engine::Engine;
 use bo_opc::{Limits, Package};
+use bo_render::Command;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -100,6 +101,62 @@ fn dress(run: &mut dyn FnMut(&Value) -> bool) -> Vec<&'static str> {
 /// How many chart types took an element.
 fn takers(all: &[(String, Vec<&'static str>)], what: &str) -> usize {
     all.iter().filter(|k| k.1.contains(&what)).count()
+}
+
+/// The series of every chart part by name: the reference of its values and the values.
+fn series(bytes: &[u8]) -> Vec<(String, String, Vec<String>)> {
+    let p = Package::read(bytes, &Limits::default()).unwrap();
+    let mut out = Vec::new();
+    let between = |s: &str, a: &str, b: &str| {
+        let s = s.split_once(a).unwrap().1;
+        s.split_once(b).unwrap().0.to_owned()
+    };
+    for part in p.parts() {
+        let xml = String::from_utf8_lossy(&part.data);
+        for s in xml.split("<c:ser>").skip(1) {
+            let (name, val) = s.split_once("<c:val>").unwrap();
+            let numbers = val.split("</c:val>").next().unwrap();
+            let v = numbers.split("<c:v>").skip(1);
+            out.push((
+                between(name, "<c:v>", "</c:v>"),
+                between(val, "<c:f>", "</c:f>"),
+                v.map(|v| v.split('<').next().unwrap().to_owned()).collect(),
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A series put on the secondary axis is in another group; every one keeps its name, values and
+/// cells, also when more is changed after that.
+#[test]
+fn a_series_on_the_other_axis_keeps_its_data() {
+    let more = [
+        json!({"labels": {"value": true}}),
+        json!({"series": [{"index": 0, "secondary": true}]}),
+        json!({"dataTable": {"show": true}}),
+    ];
+    let second = json!({"series": [{"index": 1, "secondary": true}]});
+    let mut e = Engine::with_bundled_fonts();
+    e.open(DECK, "a.pptx").unwrap();
+    let insert = json!({"cmd": "insertChart", "kind": "column", "data": grid()});
+    e.slide_command_json(&insert.to_string()).unwrap();
+    let was = series(&e.save_pptx().unwrap());
+    assert_eq!(was.len(), 5);
+    let same = |bytes: &[u8]| {
+        for ((name, _, values), now) in was.iter().zip(series(bytes)) {
+            assert_eq!((name, values), (&now.0, &now.2));
+        }
+    };
+    for p in std::iter::once(&second).chain(&more) {
+        e.slide_command_json(&json!({"cmd": "setChart", "elements": p}).to_string())
+            .unwrap();
+        let now = e.save_pptx().unwrap();
+        same(&now);
+        // The cells of the workbook stay, too.
+        assert_eq!(was, series(&now));
+    }
 }
 
 /// Every chart is there, and the parts have what Office does not do without.
@@ -335,4 +392,76 @@ fn a_choice_as_excel_saves_it() {
     let mended = e.save("xlsx", 0).unwrap();
     check(&mended, 1);
     keep("excel-choice.xlsx", &mended);
+}
+
+/// Where the texts of a page start on their base line.
+fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
+    let mut at = vec![[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]];
+    let mut out = Vec::new();
+    for c in &e.page(page).unwrap().commands {
+        let m = *at.last().unwrap();
+        match c {
+            Command::PushTransform { m: n } => {
+                let n = n.map(f64::from);
+                at.push([
+                    m[0] * n[0] + m[2] * n[1],
+                    m[1] * n[0] + m[3] * n[1],
+                    m[0] * n[2] + m[2] * n[3],
+                    m[1] * n[2] + m[3] * n[3],
+                    m[0] * n[4] + m[2] * n[5] + m[4],
+                    m[1] * n[4] + m[3] * n[5] + m[5],
+                ]);
+            }
+            Command::PopTransform => {
+                at.pop();
+            }
+            Command::Glyphs { x, y, text, .. } => {
+                let (x, y) = (f64::from(*x), f64::from(*y));
+                let place = (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+                out.push((text.trim().to_owned(), place.0, place.1));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Read off a PDF export of PowerPoint of the charts of [`on_slides`]: where some of their texts
+/// start. Labels of shares, of flat bars over a second axis, of rings, along the spokes of a radar
+/// chart, of prices and of solids.
+#[test]
+fn texts_stand_where_powerpoint_puts_them() {
+    #[rustfmt::skip]
+    let places: &[(&str, &[(&str, f64, f64)])] = &[
+        ("percentColumn", &[("S2; 1; 44", 257.6, 182.9), ("S3; 3; 57", 459.3, 145.6), ("S5; 5; 59", 660.9, 194.7), ("40%", 743.2, 212.1), ("90,0", 368.5, 250.5)]),
+        ("stackedColumn", &[("S2; 1; 44", 251.4, 211.7), ("S4; 3; 39", 462.3, 141.5), ("90,0", 366.9, 261.5)]),
+        ("bar", &[("S2; 1; 44", 353.3, 243.8), ("90,0", 499.5, 225.9), ("Y2", 487.6, 112.3), ("X", 174.9, 197.8)]),
+        ("percentBar", &[("S2; 1; 44", 508.1, 241.9), ("S4; 5; 45", 706.1, 155.6), ("Y2", 485.5, 112.3)]),
+        ("lineMarker", &[("S2; 1; 44", 280.7, 240.7), ("S5; 5; 59", 702.5, 133.1)]),
+        ("stackedArea", &[("S2; 1; 44", 251.4, 211.7), ("S4; 5; 45", 673.2, 161.6)]),
+        ("doughnut", &[("S2; 1; 44", 528.8, 174.2), ("S5; 4; 46", 331.8, 348.9), ("S4; 3; 39", 475.1, 414.8)]),
+        ("radarMarker", &[("S2; 1; 44", 459.3, 200.7), ("S3; 3; 57", 511.6, 348.8), ("S5; 5; 59", 372.7, 248.6)]),
+        ("stock", &[("S1; 1; 120", 284.8, 159.6), ("S5; 5; 59", 739.6, 243.2), ("S4; 3; 39", 512.8, 270.6)]),
+        ("stockVolumeUpDown", &[("S2; 1; 44", 280.7, 171.6), ("S5; 5; 59", 702.5, 133.1), ("60", 757.8, 129.8)]),
+        ("column3D", &[("S2; 1; 44", 274.6, 331.6), ("S5; 5; 59", 669.3, 249.8)]),
+        ("line3D", &[("S2; 1; 44", 306.7, 339.3), ("S5; 5; 59", 701.5, 257.5)]),
+        ("stackedArea3D", &[("S2; 1; 44", 257.2, 297.0), ("S5; 3; 42", 470.9, 147.8)]),
+    ];
+    let mut wrong = String::new();
+    for (kind, texts) in places {
+        let mut e = Engine::with_bundled_fonts();
+        e.open(DECK, "a.pptx").unwrap();
+        e.slide_command_json(r#"{"cmd":"addSlide"}"#).unwrap();
+        slide_chart(&mut e, kind);
+        let drawn = starts(&e, 1);
+        for (text, x, y) in *texts {
+            let off = (drawn.iter().filter(|t| t.0 == *text))
+                .map(|t| (t.1 - x, t.2 - y))
+                .min_by(|a, b| (a.0.hypot(a.1)).total_cmp(&b.0.hypot(b.1)));
+            if off.is_none_or(|o| o.0.hypot(o.1) > 2.5) {
+                let _ = writeln!(wrong, "{kind} {text}: {off:?}");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
 }

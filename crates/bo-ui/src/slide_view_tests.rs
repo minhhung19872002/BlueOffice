@@ -442,11 +442,10 @@ fn show_spins_and_uncovers_with_filters() {
         ..shown
     };
     let look = effect_look(&a, mid, hidden, slide, None);
-    let (soft, q, entering) = look.soft.expect("a soft edge");
-    let blinds = bo_raster::soft_edge::SoftFilter::from_filter("blinds(horizontal)");
-    assert_eq!((Some(soft), entering), (blinds, true));
+    let (rev, q) = look.reveal.expect("a reveal pattern");
+    assert_eq!(rev, crate::slide_reveal::Reveal::Blinds { vert: false });
     assert!(q > 0.2 && q < 0.8, "{q}");
-    // Mid way the layer is drawn as six bands, each with its fading edge.
+    // Mid way the layer is drawn as six bands.
     v.handle(Input::Key(Key::Right, Mods::default()));
     let rec = show_frame(&mut v, 100_000.0 + f64::from(a.start_ms) + mid);
     let bands = rec
@@ -454,9 +453,7 @@ fn show_spins_and_uncovers_with_filters() {
         .iter()
         .filter(|(k, _, _)| *k >= LAYER_KEY && *k < LAYER_KEY + 64)
         .count();
-    assert!(bands >= 12, "{:?}", rec.parts);
-    let clear = |(k, _, o): &&(usize, [f32; 4], f32)| *k >= LAYER_KEY && *o > 0.02 && *o < 0.98;
-    assert!(rec.parts.iter().filter(clear).count() >= 6);
+    assert!(bands >= 6, "{:?}", rec.parts);
 }
 
 #[test]

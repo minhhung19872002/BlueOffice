@@ -32,7 +32,6 @@ fn all_of_these_is_read() {
         "doc-objects",
         "doc-form",
         "doc-equations",
-        "doc-rows",
     ] {
         assert_eq!(open(name).1, [], "{name}");
     }
@@ -70,8 +69,6 @@ fn a_table_with_merged_cells_and_one_inside() {
         [spans(0), spans(1), spans(2)],
         [vec![2, 1], vec![1; 3], vec![1; 3]]
     );
-    // Rows with merged cells carry sprmTFCantSplit90, which says nothing about the row.
-    assert!(t.rows.iter().all(|r| !r.props.cant_split));
     let first = &t.rows[0].cells[0];
     assert_eq!(text(&first.blocks), "Ô 1.1|Ô 1.2");
     assert_eq!(first.props.width, Some(TableWidth::Dxa(Twips(3600))));
@@ -484,29 +481,4 @@ fn equations_are_pictures_without_a_field() {
         .flat_map(|r| &r.content)
         .filter(|c| matches!(c, RunContent::Opaque(_)));
     assert_eq!(opaque.count(), 0);
-}
-
-#[test]
-fn inserted_and_deleted_rows_and_a_changed_page() {
-    let (doc, _) = open("doc-rows");
-    let section = &doc.sections[0];
-    let rows = &table(&section.blocks).rows;
-    let by = |m: &Option<bo_model::RevMark>| m.as_ref().map(|m| m.info.author.clone());
-    let marks = Vec::from_iter(rows.iter().map(|r| (by(&r.props.ins), by(&r.props.del))));
-    let (an, binh) = (Some("Nguyễn Văn An".into()), Some("Trần Thị Bình".into()));
-    assert_eq!(
-        marks,
-        [(None, None), (an, None), (None, binh), (None, None)]
-    );
-    // Somebody formatted the last row; the file does not say what it was before.
-    let formatted = Vec::from_iter(rows.iter().map(|r| r.props.change.is_some()));
-    assert_eq!(formatted, [false, false, false, true]);
-    // The page was turned.
-    let old = section.change.as_ref().unwrap();
-    assert_eq!(old.info.date.as_deref(), Some("2026-11-07T08:00:00Z"));
-    assert!(section.page.width > section.page.height);
-    assert_eq!(
-        (old.page.width, old.page.height),
-        (section.page.height, section.page.width)
-    );
 }

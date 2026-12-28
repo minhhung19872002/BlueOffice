@@ -12,8 +12,8 @@ use crate::xml::{
 };
 use crate::Result;
 use bo_model::sheet::{
-    col_to_letters, AutoFilter, CellRange, CellRef, ColumnFilter, CustomFilter, DateGroup,
-    FilterColumn, RawXml, SortCondition, SortState, Worksheet,
+    AutoFilter, CellRange, ColumnFilter, CustomFilter, DateGroup, FilterColumn, RawXml,
+    SortCondition, SortState,
 };
 use bo_opc::xml::XmlReader;
 use quick_xml::events::BytesStart;
@@ -246,19 +246,6 @@ pub fn auto_filter_xml(af: &AutoFilter) -> String {
     let mut out = String::new();
     write_auto_filter(&mut out, af);
     out
-}
-
-/// The hidden built-in name that gives the range of a sheet's filter (§18.2.5 `definedName`).
-/// Excel takes the range from it when it saves the workbook as `.xls`, where the filter
-/// records have none ([MS-XLS] §2.4.32 AutoFilterInfo).
-pub(crate) const FILTER_DATABASE: &str = "_xlnm._FilterDatabase";
-
-/// What [`FILTER_DATABASE`] holds for a sheet with a filter: `'Sheet'!$A$1:$B$9`.
-pub(crate) fn filter_database(ws: &Worksheet) -> Option<String> {
-    let CellRange { first, last } = ws.auto_filter.as_ref()?.range;
-    let cell = |c: CellRef| format!("${}${}", col_to_letters(c.col), u64::from(c.row) + 1);
-    let sheet = ws.name.replace('\'', "''");
-    Some(format!("'{sheet}'!{}:{}", cell(first), cell(last)))
 }
 
 /// Write an `autoFilter` element.

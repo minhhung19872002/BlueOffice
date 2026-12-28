@@ -4,40 +4,54 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 96.0 108.0]
-  path n=9 [9.6 4.4 374.4 171.1] fill=#c2571aff
-  path n=9 [9.6 4.4 374.4 171.1] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 9.6 4.4]
-    text 20.0pt 150.2,90.1 #ffffffff "Thiết "
-    text 20.0pt 196.2,90.1 #ffffffff "kế"
+  path n=5 [12.8 8.8 243.2 111.4] fill=#e7ecf2ff
+  path n=5 [12.8 8.8 243.2 111.4] stroke=#c2571aff w2.00
+  path n=4 [102.3 49.8 153.7 80.6] fill=#b4bfccff
+  path n=4 [102.3 49.8 153.7 80.6] stroke=#ffffffff w1.00
+  path n=6 [138.3 34.4 151.1 47.3] fill=#b4bfccff
+  path n=6 [138.3 34.4 151.1 47.3] stroke=#ffffffff w1.00
+  path n=9 [12.8 119.3 243.2 166.7] fill=#c2571aff
+  path n=9 [12.8 119.3 243.2 166.7] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 12.8 119.3]
+    text 8.0pt 104.3,22.5 #ffffffff "Hà "
+    text 8.0pt 114.9,22.5 #ffffffff "Nội"
+    text 6.4pt 103.7,30.6 #ffffffff "• "
+    text 6.4pt 108.4,30.6 #ffffffff "Thủ "
+    text 6.4pt 119.8,30.6 #ffffffff "đô"
   pop transform
-  path n=9 [393.6 4.4 758.4 171.1] fill=#c2571aff
-  path n=9 [393.6 4.4 758.4 171.1] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 393.6 4.4]
-    text 20.0pt 144.6,90.1 #ffffffff "Xây "
-    text 20.0pt 177.8,90.1 #ffffffff "dựng"
+  path n=5 [268.8 8.8 499.2 111.4] fill=#e7ecf2ff
+  path n=5 [268.8 8.8 499.2 111.4] stroke=#c2571aff w2.00
+  path n=4 [358.3 49.8 409.7 80.6] fill=#b4bfccff
+  path n=4 [358.3 49.8 409.7 80.6] stroke=#ffffffff w1.00
+  path n=6 [394.3 34.4 407.1 47.3] fill=#b4bfccff
+  path n=6 [394.3 34.4 407.1 47.3] stroke=#ffffffff w1.00
+  path n=9 [268.8 119.3 499.2 166.7] fill=#c2571aff
+  path n=9 [268.8 119.3 499.2 166.7] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 268.8 119.3]
+    text 11.0pt 106.1,27.4 #ffffffff "Huế"
   pop transform
-  path n=9 [9.6 179.9 374.4 346.6] fill=#c2571aff
-  path n=9 [9.6 179.9 374.4 346.6] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 9.6 179.9]
-    text 20.0pt 145.0,90.1 #ffffffff "Kiểm "
-    text 20.0pt 190.5,90.1 #ffffffff "thử"
+  path n=5 [524.8 8.8 755.2 111.4] fill=#e7ecf2ff
+  path n=5 [524.8 8.8 755.2 111.4] stroke=#c2571aff w2.00
+  path n=4 [614.3 49.8 665.7 80.6] fill=#b4bfccff
+  path n=4 [614.3 49.8 665.7 80.6] stroke=#ffffffff w1.00
+  path n=6 [650.3 34.4 663.1 47.3] fill=#b4bfccff
+  path n=6 [650.3 34.4 663.1 47.3] stroke=#ffffffff w1.00
+  path n=9 [524.8 119.3 755.2 166.7] fill=#c2571aff
+  path n=9 [524.8 119.3 755.2 166.7] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 524.8 119.3]
+    text 11.0pt 96.3,27.4 #ffffffff "Đà "
+    text 11.0pt 110.9,27.4 #ffffffff "Nẵng"
   pop transform
-  path n=9 [393.6 179.9 758.4 346.6] fill=#c2571aff
-  path n=9 [393.6 179.9 758.4 346.6] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 393.6 179.9]
-    text 20.0pt 144.4,90.1 #ffffffff "Vận "
-    text 20.0pt 179.3,90.1 #ffffffff "hành"
-  pop transform
-  path n=6 [256.0 117.0 512.0 234.0] fill=#3f4752ff
-  path n=6 [256.0 117.0 512.0 234.0] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 256.0 117.0]
-    text 18.0pt 96.7,47.3 #ffffffff "Khảo "
-    text 18.0pt 137.8,47.3 #ffffffff "sát"
-    text 14.4pt 92.2,65.5 #ffffffff "• "
-    text 14.4pt 102.6,65.5 #ffffffff "Phỏng "
-    text 14.4pt 143.0,65.5 #ffffffff "vấn"
-    text 14.4pt 103.4,82.8 #ffffffff "• "
-    text 14.4pt 113.8,82.8 #ffffffff "Số "
-    text 14.4pt 131.3,82.8 #ffffffff "liệu"
+  path n=5 [12.8 184.3 243.2 286.9] fill=#e7ecf2ff
+  path n=5 [12.8 184.3 243.2 286.9] stroke=#c2571aff w2.00
+  path n=4 [102.3 225.3 153.7 256.1] fill=#b4bfccff
+  path n=4 [102.3 225.3 153.7 256.1] stroke=#ffffffff w1.00
+  path n=6 [138.3 209.9 151.1 222.8] fill=#b4bfccff
+  path n=6 [138.3 209.9 151.1 222.8] stroke=#ffffffff w1.00
+  path n=9 [12.8 294.8 243.2 342.2] fill=#c2571aff
+  path n=9 [12.8 294.8 243.2 342.2] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 12.8 294.8]
+    text 11.0pt 96.8,27.4 #ffffffff "Cần "
+    text 11.0pt 116.1,27.4 #ffffffff "Thơ"
   pop transform
 pop transform

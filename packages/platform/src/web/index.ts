@@ -1,4 +1,3 @@
-import { screenColorPicker } from './eyeDropper';
 import {
   AnonymousSession,
   BroadcastBus,
@@ -297,7 +296,6 @@ export class WebShell implements ShellIntegration {
   /** Insert › Screenshot (getDisplayMedia; see `web/screenCapture.ts`). */
   captureScreen = canCaptureScreen() ? captureScreenPng : undefined;
   recordScreen = canRecordScreen() ? recordScreenVideo : undefined;
-  pickScreenColor = screenColorPicker();
   private recent = new LocalRecentFiles();
   async recentFiles() {
     return this.recent.list();

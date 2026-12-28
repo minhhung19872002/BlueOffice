@@ -73,32 +73,6 @@ fn validate(bytes: &[u8], name: &str) {
     }
 }
 
-/// Cropping on the slide asks for the whole picture, large, and how it lies.
-#[test]
-fn slide_crop_view() {
-    use base64::Engine as _;
-    let mut e = deck();
-    e.slide_insert_picture(photo(900, 600), "a.png").unwrap();
-    slide(
-        &mut e,
-        r#"{"cmd":"pictureCrop","crop":[25000,0,0,0],"keepFrame":false}"#,
-    );
-    let v = slide_json(
-        &mut e,
-        r#"{"cmd":"picturePreviews","presets":[{}],"size":800}"#,
-    );
-    let png = base64::engine::general_purpose::STANDARD
-        .decode(v["picture"]["previews"][0].as_str().unwrap())
-        .unwrap();
-    let img = bo_raster::picfx::decode_rgba(&png).unwrap();
-    assert_eq!((img.width, img.height), (800, 533));
-    let f = slide_json(&mut e, r#"{"cmd":"shapeFormat"}"#)["shapeFormat"].clone();
-    assert_eq!(f["flip"], serde_json::json!([false, false]));
-    slide(&mut e, r#"{"cmd":"flipShapes","horizontal":true}"#);
-    let f = slide_json(&mut e, r#"{"cmd":"shapeFormat"}"#)["shapeFormat"].clone();
-    assert_eq!(f["flip"], serde_json::json!([true, false]));
-}
-
 #[test]
 fn slide_adjust_crop_undo_round_trip() {
     let mut e = deck();

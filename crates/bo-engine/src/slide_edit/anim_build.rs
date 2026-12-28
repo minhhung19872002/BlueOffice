@@ -814,8 +814,6 @@ fn structural(c: &Command) -> bool {
             | Command::PopClip
             | Command::PushOpacity { .. }
             | Command::PopOpacity
-            | Command::PushGroup { .. }
-            | Command::PopGroup
     )
 }
 

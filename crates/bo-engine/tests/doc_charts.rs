@@ -754,6 +754,11 @@ fn edit_data_keeps_the_macros_of_the_workbook() {
     let r = run(&mut e, json!({"cmd": "setChart", "title": "Khác"}));
     assert!(r["error"].is_null(), "{r}");
     let file = e.save_docx().unwrap();
+    // Kept to be opened in Word itself (tools/office-check).
+    if let Ok(dir) = std::env::var("BO_CHART_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join("macro-book.docx"), &file).unwrap();
+    }
     let (name, content_type, data) = book_shown(&file);
     assert!(name.ends_with(".xlsm"), "{name}");
     assert_eq!(content_type, XLSM);

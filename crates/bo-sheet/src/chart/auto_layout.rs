@@ -47,6 +47,15 @@ pub(crate) fn labels_below(font: f64) -> f64 {
     (1.858 * font - 4.55).max(LINE * font)
 }
 
+/// Room for the labels of an axis over the plot, under its title (19.8 pt with the 3.9 to the title at
+/// 12 pt, 18.2 at 9).
+pub(crate) fn labels_above(font: f64) -> f64 {
+    1.83 * font - 2.2
+}
+
+/// From the plot to the middle of the line of labels over it, in ems (16.2 pt at 12 pt, 12.2 at 9).
+pub(crate) const ABOVE: f64 = 1.354;
+
 /// From the plot to the middle of the line of labels under it: their baseline is 1.589 em down
 /// (14.3 pt at 9 pt, 19.1 at 12, 28.6 at 18, 44.5 at 28).
 pub(crate) fn label_middle(font: f64) -> f64 {

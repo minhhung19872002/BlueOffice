@@ -8,7 +8,7 @@ use base64::Engine as _;
 use bo_engine::{Engine, SheetEngine};
 use serde_json::{json, Value};
 
-const LAYOUTS: [&str; 27] = [
+const LAYOUTS: [&str; 17] = [
     "list",
     "listVertical",
     "process",
@@ -26,16 +26,6 @@ const LAYOUTS: [&str; 27] = [
     "relationshipTarget",
     "picture",
     "pictureStrip",
-    "listColumns",
-    "processSteps",
-    "processTimeline",
-    "cycleBlocks",
-    "hierarchyTable",
-    "matrixTitled",
-    "pyramidList",
-    "relationshipResult",
-    "pictureCaption",
-    "pictureCircles",
 ];
 
 fn keep(name: &str, bytes: &[u8]) {

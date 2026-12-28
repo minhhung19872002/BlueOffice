@@ -12,7 +12,6 @@ import {
   LUM_PRESETS,
   RECOLOR_PRESETS,
   SATURATION_PRESETS,
-  TONE_PRESETS,
   SHARPNESS_PRESETS,
   mergeFx,
   type PicturePreset,
@@ -214,17 +213,10 @@ export function PicturePage({
       <Section id="pictureColor" title={t('slideFormat.pictureColor')}>
         {gallery('color', [
           { label: t('slideFormat.saturation'), list: SATURATION_PRESETS, n: 4 },
-          { label: t('pictureTools.tone'), list: TONE_PRESETS, n: 4 },
           { label: t('slideFormat.recolor'), list: RECOLOR_PRESETS, n: 4 },
         ])}
         {percent('saturation', t('slideFormat.saturation'), [0, 400], 100)}
-        {reset('color', {
-          saturation: null,
-          temperature: null,
-          grayscale: false,
-          bilevel: null,
-          duotone: null,
-        })}
+        {reset('color', { saturation: null, grayscale: false, bilevel: null, duotone: null })}
       </Section>
       <Section id="pictureTransparency" title={t('slideFormat.pictureTransparency')}>
         <NumberField

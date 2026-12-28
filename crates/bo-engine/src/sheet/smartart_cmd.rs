@@ -158,13 +158,6 @@ pub enum SmartArtCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
-        /// Only this layout.
-        #[serde(default)]
-        layout: Option<String>,
-        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
-        /// the name of the colouring or look then.
-        #[serde(default)]
-        of: Option<String>,
     },
 }
 
@@ -865,22 +858,18 @@ impl SheetEngine {
                 height,
                 items,
                 rtl,
-                layout,
-                of,
             } => {
                 let mut lk = look(Look::default(), colors.as_deref(), style.as_deref())?;
                 lk.rtl = rtl.unwrap_or(false);
-                let theme = self.wb().ok().and_then(super::shape_theme);
-                let what = crate::smartart::PreviewSpec {
-                    items: items.as_deref(),
-                    layout: layout.as_deref(),
-                    of: of.as_deref(),
-                    size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
-                    theme: theme.as_ref(),
-                };
-                let previews =
-                    crate::smartart::layout_previews_of(lk, &what, &mut self.fonts).map_err(bad)?;
-                Ok(json!({ "previews": previews }))
+                Ok(json!({
+                    "previews": crate::smartart::layout_previews_of(
+                        lk,
+                        items.as_deref(),
+                        width.unwrap_or(96.0),
+                        height.unwrap_or(64.0),
+                        &mut self.fonts,
+                    ),
+                }))
             }
         }
     }
@@ -1110,7 +1099,7 @@ mod tests {
             &mut back,
             &json!({"cmd": "smartArtInfo", "sheet": 0, "index": 0}),
         );
-        assert_eq!(i["layout"], Layout::ALL.last().unwrap().name());
+        assert_eq!(i["layout"], "pictureStrip");
         assert_eq!(i["items"], items(&[("Tâm", 0), ("A", 0), ("B", 0)]));
     }
 
@@ -1322,7 +1311,7 @@ mod tests {
             &mut e,
             &json!({"cmd": "smartArtPreviews", "colors": "gray"}),
         );
-        assert_eq!(p["previews"].as_array().unwrap().len(), 27);
+        assert_eq!(p["previews"].as_array().unwrap().len(), 17);
     }
 
     const FILE_COLORS: &str = r#"<dgm:colorsDef xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" uniqueId="urn:example/colors/test1"><dgm:styleLbl name="node1"><dgm:fillClrLst meth="repeat"><a:srgbClr val="AA1122"/><a:srgbClr val="11AA22"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>"#;

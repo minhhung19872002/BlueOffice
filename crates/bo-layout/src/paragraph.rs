@@ -250,9 +250,6 @@ struct Extents {
     flat: (f32, f32),
     /// Added above and below the text, against its size ([`VERTICAL_ROOM`]).
     extra: f32,
-    /// Highest ascent + external leading of the text and of the list label.
-    text_top: f32,
-    label_top: f32,
 }
 
 /// Room vertical text has more above and below its line than horizontal text, against the
@@ -294,11 +291,8 @@ impl Extents {
         let ascent = a * size - shift;
         self.ascent = self.ascent.max(ascent);
         self.top = self.top.max(ascent + g * size);
-        if st.label {
-            self.label_top = self.label_top.max(ascent + g * size);
-        } else {
-            self.text_top = self.text_top.max(ascent + g * size);
-            self.flat.0 = self.flat.0.max((a + g) * size);
+        self.flat.0 = self.flat.0.max((a + g) * size);
+        if !st.label {
             self.descent = self.descent.max(d * size + shift);
             self.flat.1 = self.flat.1.max(d * size);
         }
@@ -316,16 +310,10 @@ impl Extents {
         (self.top - self.ascent).max(0.0)
     }
 
-    /// How far the list label lifts the line above its text and objects `obj` pt high.
-    fn label_lift(&self, obj: f32) -> f32 {
-        (self.label_top - self.text_top.max(obj)).max(0.0)
-    }
-
     /// Single line height of the line's text, or of the paragraph mark's font on a line
     /// holding only objects: what a multiple of single spacing scales (§17.3.1.33). Raising
     /// or lowering text does not count (measured, layout round 17: 6 pt raised beside plain
-    /// text adds 6 pt at 1.25 lines too), nor does a list label (layout round 19: a label adds
-    /// the same height from 0.8 to 3 lines, Symbol 12 pt and a number of 20 pt).
+    /// text adds 6 pt at 1.25 lines too).
     fn text_line(&self, mark: &RunStyle) -> f32 {
         let (top, descent) = self.flat;
         if top > 0.0 || descent > 0.0 {
@@ -1311,7 +1299,6 @@ fn drawing_of(
         note: None,
         textbox: None,
         story_zones: None,
-        cell_wrap: None,
         background: None,
         in_cell: false,
         vertical: inp.vertical,
@@ -2630,8 +2617,7 @@ fn layout_uncached(
                 // 0.8 / 0.9 lines, baselines within 0.2 pt; the space below each line keeps
                 // the steps unchanged).
                 let base = if m < 1.0 {
-                    let lift = ext.label_lift(obj_ascent);
-                    (gap + ascent - lift) * m.max(0.0) + lift
+                    (gap + ascent) * m.max(0.0)
                 } else {
                     gap + ascent
                 };
@@ -3934,27 +3920,13 @@ pub(crate) fn shape_run(
     // round 17: "shift", "After", "tiến" of Calibri keep the width of their single letters).
     // Scripts that need ligatures to be drawn (Arabic…) keep the font's defaults.
     let set = st.features.iter().any(|(t, _)| t == b"liga");
-    // With ligatures the older `kern` table of a font no longer counts (measured, layout
-    // round 19: Tahoma; six other fonts kern through GPOS either way).
-    let kern = st.kern
-        && !(st.features.iter().any(|&(t, v)| t == *b"liga" && v > 0)
-            && fonts.info(face).kern_table_only);
-    let simple = bo_text::is_simple_script(text);
-    let g = if !simple || set && !kern {
-        fonts.shape_features(face, text, kern, &st.features)
-    } else if st.features.is_empty() && !kern {
-        fonts.shape_features(face, text, kern, &NO_LIGATURES)
+    let g = if set || !bo_text::is_simple_script(text) {
+        fonts.shape_features(face, text, st.kern, &st.features)
+    } else if st.features.is_empty() {
+        fonts.shape_features(face, text, st.kern, &NO_LIGATURES)
     } else {
-        let mut all = st.features.to_vec();
-        if !set {
-            all.extend(NO_LIGATURES);
-        }
-        // Kerned text takes its letters apart where the font does: Cambria kerns "Yế" as "Ye"
-        // (measured, layout round 19).
-        if kern && !all.iter().any(|(t, _)| t == b"ccmp") {
-            all.push((*b"ccmp", 1));
-        }
-        fonts.shape_features(face, text, kern, &all)
+        let all = [&st.features[..], &NO_LIGATURES].concat();
+        fonts.shape_features(face, text, st.kern, &all)
     };
     if (st.scale_x - 1.0).abs() < 1e-6 {
         return g;

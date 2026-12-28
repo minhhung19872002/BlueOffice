@@ -185,6 +185,7 @@ describe('animation pane: builds, after animation, sound, drag and drop', () => 
           revision={0}
           run={run}
           onClose={() => {}}
+          previewToken={0}
           pickSound={pickSound}
         />
       </I18nextProvider>,

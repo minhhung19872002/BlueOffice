@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import styles from './SlideScroller.module.css';
 
 /** One notch of a mouse wheel (px). */
@@ -81,13 +81,7 @@ export function SlideScroller({
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // The slide and the bar may move again while the timer waits: it compares with what is shown then.
-  const latest = useRef({ current, onSlide });
-  useLayoutEffect(() => {
-    latest.current = { current, onSlide };
-  });
-  // Placed with the slide, not after it: a timer that ends in between must not see the old place.
-  useLayoutEffect(() => {
+  useEffect(() => {
     const el = bar.current;
     if (!el) return;
     const place = () => {
@@ -118,7 +112,7 @@ export function SlideScroller({
             const el = bar.current;
             if (!el) return;
             const to = slideAt(el.scrollTop, el.clientHeight, count);
-            if (to !== latest.current.current) latest.current.onSlide(to);
+            if (to !== current) onSlide(to);
           }, REST_MS);
         }}
       >

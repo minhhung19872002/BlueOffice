@@ -13,12 +13,12 @@ transform [1.000 0.000 0.000 1.000 96.0 108.0]
   path n=5 [245.8 3.5 768.0 66.7] fill=#f2f2f2ff
   path n=5 [245.8 3.5 768.0 66.7] stroke=#ffffffff w1.00
   transform [1.000 0.000 0.000 1.000 245.8 3.5]
-    text 12.0pt 231.4,29.9 #1f1f1fff "• "
-    text 12.0pt 240.1,29.9 #1f1f1fff "Phỏng "
-    text 12.0pt 273.6,29.9 #1f1f1fff "vấn"
-    text 9.6pt 244.7,42.0 #1f1f1fff "• "
-    text 9.6pt 251.6,42.0 #1f1f1fff "Số "
-    text 9.6pt 263.2,42.0 #1f1f1fff "liệu"
+    text 9.0pt 238.7,30.3 #1f1f1fff "• "
+    text 9.0pt 245.2,30.3 #1f1f1fff "Phỏng "
+    text 9.0pt 270.4,30.3 #1f1f1fff "vấn"
+    text 7.2pt 248.9,39.4 #1f1f1fff "• "
+    text 7.2pt 254.1,39.4 #1f1f1fff "Số "
+    text 7.2pt 262.7,39.4 #1f1f1fff "liệu"
   pop transform
   path n=9 [0.0 73.7 768.0 136.9] fill=#1f6fb2ff
   path n=9 [0.0 73.7 768.0 136.9] stroke=#ffffffff w1.00

@@ -1,22 +1,10 @@
 //! Flash Fill over the cells of a sheet (SHEET-FLASH-001): which cells are examples, which
 //! are filled, and in which direction. The patterns come from [`bo_sheet::flashfill`].
 
-use super::cmd::{current_region, non_empty, region_within};
+use super::cmd::{current_region, non_empty};
 use bo_model::sheet::{CellRange, CellRef, Workbook, Worksheet, MAX_COLS, MAX_ROWS};
-use bo_sheet::flashfill::{Budget, Lines, Program};
+use bo_sheet::flashfill::{flash_fill, Example};
 use bo_sheet::numfmt::Locale;
-
-/// Sources read for one line, the nearest ones: a table filled along a row has every other
-/// row as a source.
-const MAX_SOURCES: u32 = 100;
-/// What a suggestion looks at while something is typed: rows above and below the cell, and
-/// columns on both sides. It is asked for after every pause in the typing, so it must cost the
-/// same in a sheet of a million cells.
-const ROWS_ABOVE: u32 = 100;
-const ROWS_BELOW: u32 = 200;
-const COLS_BESIDE: u32 = 32;
-/// Steps a suggestion may take (some 50 ms at most).
-const SUGGESTION_STEPS: u64 = 150_000;
 
 /// Cells to fill along one line: a column, or a row when `across`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -35,8 +23,7 @@ pub(super) struct Fills {
 ///
 /// With `typing` (text being typed in the cell), the cell is not an example yet: the pattern
 /// is learned from the others and kept only when its result there starts with the typed text
-/// — the suggestion shown while typing; the cells to fill exclude it. There is one only for
-/// text typed in an empty cell with an empty cell after it, from the cells near it.
+/// — the suggestion shown while typing; the cells to fill exclude it.
 pub(super) fn fills(
     wb: &Workbook,
     ws: &Worksheet,
@@ -46,26 +33,7 @@ pub(super) fn fills(
     across: Option<bool>,
 ) -> Option<Fills> {
     let at = CellRef::new(row.min(MAX_ROWS - 1), col.min(MAX_COLS - 1));
-    let own = CellRange::new(at, at);
-    let region = match typing {
-        None => current_region(ws, own),
-        Some(t) if super::parse_number(t, locale).is_some() => return None,
-        Some(_) if ws.cell(at.row, at.col).is_some_and(non_empty) => return None,
-        Some(_) => region_within(
-            ws,
-            own,
-            CellRange::new(
-                CellRef::new(
-                    at.row.saturating_sub(ROWS_ABOVE),
-                    at.col.saturating_sub(COLS_BESIDE),
-                ),
-                CellRef::new(
-                    (at.row + ROWS_BELOW).min(MAX_ROWS - 1),
-                    (at.col + COLS_BESIDE).min(MAX_COLS - 1),
-                ),
-            ),
-        ),
-    };
+    let region = current_region(ws, CellRange::new(at, at));
     let line = |across| {
         let cells = line_fills(wb, ws, region, at, across, locale, typing)?;
         Some(Fills {
@@ -114,17 +82,8 @@ fn line_fills(
     } else {
         (rows, cols, at.row, at.col)
     };
-    let sources = nearest(other, line);
+    let sources: Vec<u32> = (other.0..=other.1).filter(|&x| x != line).collect();
     if sources.is_empty() {
-        return None;
-    }
-    // A suggestion fills an empty stretch: not a single gap in a full line.
-    let after = if across {
-        ws.cell(line, own + 1)
-    } else {
-        ws.cell(own + 1, line)
-    };
-    if typing.is_some() && after.is_some_and(non_empty) {
         return None;
     }
     // What the user sees in a cell (numbers and dates as formatted).
@@ -135,74 +94,46 @@ fn line_fills(
             .map(|cell| bo_sheet::render::format_cell(wb, cell, locale).text)
             .unwrap_or_default()
     };
-    let mut examples: Vec<u32> = Vec::new();
-    let mut targets: Vec<u32> = Vec::new();
+    let mut examples: Vec<(u32, Example)> = Vec::new();
+    let mut targets: Vec<(u32, Vec<String>)> = Vec::new();
     for i in along.0..=along.1 {
+        let inputs: Vec<String> = sources.iter().map(|&x| text(i, x)).collect();
         if typing.is_some() && i == own {
-            targets.push(i);
-        } else if !text(i, line).is_empty() {
-            examples.push(i);
-        } else if !examples.is_empty() && sources.iter().any(|&x| !text(i, x).is_empty()) {
-            targets.push(i);
+            targets.push((i, inputs));
+            continue;
+        }
+        let output = text(i, line);
+        if !output.is_empty() {
+            examples.push((i, Example { inputs, output }));
+        } else if !examples.is_empty() && inputs.iter().any(|s| !s.is_empty()) {
+            targets.push((i, inputs));
         }
     }
-    let typed = typing.map(str::to_lowercase);
-    // A suggestion is for the other cells: nothing to learn when they are all filled.
-    if typed.is_some() && targets == [own] {
-        return None;
+    let rows: Vec<Vec<String>> = targets.iter().map(|(_, i)| i.clone()).collect();
+    let learn = |ex: &[(u32, Example)]| {
+        let ex: Vec<Example> = ex.iter().map(|(_, e)| e.clone()).collect();
+        flash_fill(&ex, &rows)
+    };
+    let mut result = learn(&examples);
+    // The first one may be a header ("Họ tên" | "Tên") rather than an example.
+    if result.is_none() && examples.len() >= 2 && examples[0].0 == along.0 {
+        result = learn(&examples[1..]);
     }
-    let lines = Lines {
-        sources: sources.len(),
-        source: &|i, k| text(i, sources[k]),
-        output: &|i| text(i, line),
-        budget: Budget::new(typing.map_or(u64::MAX, |_| SUGGESTION_STEPS)),
+    let fills: Vec<(u32, String)> = targets
+        .iter()
+        .zip(result?)
+        .filter_map(|((i, _), v)| v.map(|t| (*i, t)))
+        .collect();
+    let Some(typed) = typing else {
+        return Some(fills);
     };
     // The typed text must begin what the pattern gives for its cell.
-    let begins = |typed: &str, v: Option<&String>| {
-        !typed.is_empty() && v.is_some_and(|v| v.to_lowercase().starts_with(typed))
-    };
-    let possible = |programs: &Option<Vec<Program>>| {
-        let own = programs.as_ref().and_then(|p| lines.result(p, own));
-        (typed.as_ref()).is_none_or(|t| begins(t, own.flatten().as_ref()))
-    };
-    let all = lines.learn(&examples);
-    // The first one may be a header ("Họ tên" | "Tên") rather than an example.
-    let header = examples.len() >= 2 && examples[0] == along.0;
-    let without_header = || {
-        header
-            .then(|| lines.learn(&examples[1..]))
-            .flatten()
-            .filter(|p| possible(&Some(p.clone())))
-    };
-    let mut result = None;
-    if possible(&all) {
-        result = all.and_then(|p| lines.fill(&p, &targets));
-        if result.is_none() {
-            result = without_header().and_then(|p| lines.fill(&p, &targets));
-        }
-    } else if let Some(p) = without_header() {
-        // Not what the first pattern gives, unless that one fails on another line.
-        if all.and_then(|p| lines.fill(&p, &targets)).is_none() {
-            result = lines.fill(&p, &targets);
-        }
+    let typed = typed.to_lowercase();
+    let result = fills.iter().find(|(i, _)| *i == own)?;
+    if typed.is_empty() || !result.1.to_lowercase().starts_with(&typed) {
+        return None;
     }
-    let fills = (targets.iter().zip(result?)).filter_map(|(&i, v)| v.map(|t| (i, t)));
-    Some(match typed {
-        Some(_) => fills.filter(|(i, _)| *i != own).collect(),
-        None => fills.collect(),
-    })
-}
-
-/// The lines of `first..=last` other than `line`, the [`MAX_SOURCES`] nearest to it.
-fn nearest((first, last): (u32, u32), line: u32) -> Vec<u32> {
-    let near = line.saturating_sub(MAX_SOURCES)..=line.saturating_add(MAX_SOURCES);
-    let mut v: Vec<u32> = near
-        .filter(|x| (first..=last).contains(x) && *x != line)
-        .collect();
-    v.sort_by_key(|x| x.abs_diff(line));
-    v.truncate(MAX_SOURCES as usize);
-    v.sort_unstable();
-    v
+    Some(fills.into_iter().filter(|(i, _)| *i != own).collect())
 }
 
 /// Flash Fill stops at the first merged range of the line on either side of `at`.

@@ -39,8 +39,7 @@ pub(crate) fn is_wide(c: char) -> bool {
 /// 15, left-aligned and justified).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EastAsian {
-    /// No language given: lines end anywhere beside Han or kana, whatever the signs (measured,
-    /// layout round 19: 135 signs in five files). Other text follows UAX #14.
+    /// No language given: UAX #14.
     Unknown,
     Japanese,
     Simplified,
@@ -108,20 +107,6 @@ impl EastAsian {
 /// Byte offsets where a line of `text` may end, ascending; the last is its length.
 pub(crate) fn opportunities(text: &str, rules: EastAsian) -> Vec<usize> {
     let mut out = divisions(text, rules);
-    if rules == EastAsian::Unknown {
-        let start = out.len();
-        let mut before = None;
-        for (i, c) in text.char_indices() {
-            if before.is_some_and(|b| divides_unmarked(b, c)) {
-                out.push(i);
-            }
-            before = Some(c);
-        }
-        if out.len() > start {
-            out.sort_unstable();
-            out.dedup();
-        }
-    }
     if !rules.has_signs() {
         return out;
     }
@@ -153,21 +138,6 @@ pub(crate) fn opportunities(text: &str, rules: EastAsian) -> Vec<usize> {
         !(is_wide(a) || is_wide(b)) || !(no_start.contains(b) || no_end.contains(a))
     });
     out
-}
-
-/// Whether text without an East Asian language may divide between `a` and `b`: beside Han and
-/// kana, but not before spaces, tabs, line breaks and marks of the character before, and not
-/// inside a pair of the same dash or dots.
-fn divides_unmarked(a: char, b: char) -> bool {
-    let bound = |c: char| {
-        matches!(c, ' ' | '\t' | '\u{A0}' | '\u{AD}' | '\u{2000}'..='\u{200F}' | '\u{2011}'
-            | '\u{2028}'..='\u{202F}' | '\u{2060}' | '\u{FEFF}')
-            || c.is_control()
-    };
-    let mark = matches!(b, '\u{300}'..='\u{36F}' | '\u{3099}' | '\u{309A}'
-        | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}');
-    let pair = a == b && matches!(a, '—' | '―' | '…' | '‥');
-    (is_wide(a) || is_wide(b)) && !(bound(a) || bound(b) || mark || pair)
 }
 
 /// [`opportunities`] without the signs of a language.
@@ -292,20 +262,9 @@ mod tests {
     #[test]
     fn other_text_follows_uax_14() {
         assert_eq!(show("中文字"), "中¦文¦字");
-        assert_eq!(show("(ab)c"), "(ab)c");
         assert_eq!(show("ab\u{AD}cd"), "ab\u{AD}¦cd");
         assert_eq!(show("a\u{2028}b"), "a\u{2028}¦b");
         assert_eq!(opportunities("abc", EastAsian::Unknown), [3]);
-    }
-
-    /// §17.3.2.20 lang@eastAsia missing: no sign is kept from the start or end of a line.
-    #[test]
-    fn signs_are_free_without_a_language() {
-        assert_eq!(show("サー、「花」。"), "サ¦ー¦、¦「¦花¦」¦。");
-        assert_eq!(show("重(ab)重"), "重¦(ab)¦重");
-        assert_eq!(show("重 重\u{A0}重"), "重 ¦重\u{A0}重");
-        assert_eq!(show("か\u{3099}き\u{FE00}く"), "か\u{3099}¦き\u{FE00}¦く");
-        assert_eq!(show("重\t重"), "重¦\t重");
     }
 
     /// §17.3.1.16 kinsoku, measured in four languages.

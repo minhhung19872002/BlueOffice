@@ -550,7 +550,6 @@ mod tests {
             opacity: 1.0,
             highlighter: false,
             rect_tip: false,
-            tip: None,
         };
         let r = Replay::new(
             0,

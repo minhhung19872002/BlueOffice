@@ -321,10 +321,6 @@ pub struct Document {
     /// file names none. `None` is a document created here (saved as 15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compat_mode: Option<u16>,
-    /// Compatibility options an opened `.doc` has set: element names of ECMA-376 Part 1,
-    /// §17.15.3, in the order of §17.15.1.21 compat. Those of a `.docx` stay in its package.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub compat_options: Vec<String>,
     /// Lines of a justified paragraph that end in a text-wrapping break are not stretched
     /// (`doNotExpandShiftReturn` of §17.15.1.21 compat, §17.15.3). Off by default: the reference word
     /// processor stretches them (layout round 14, `jc-shiftret`).

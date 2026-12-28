@@ -83,12 +83,13 @@ export interface CommentHost {
   openPane: () => void;
 }
 
-export function registerCommentTools<
-  S extends { hasDeck: boolean; hasComments?: boolean; deckComments?: boolean },
->(reg: CommandRegistry<S>, tools: CommentTools, host: CommentHost): () => void {
+export function registerCommentTools<S extends { hasDeck: boolean; hasComments?: boolean }>(
+  reg: CommandRegistry<S>,
+  tools: CommentTools,
+  host: CommentHost,
+): () => void {
   const deck = (s: S) => s.hasDeck;
   const here = (s: S) => s.hasDeck && !!s.hasComments;
-  const any = (s: S) => s.hasDeck && !!s.deckComments;
   const step = (back: boolean) => async () => {
     const list = (await host.query({ cmd: 'commentList' }))?.commentList ?? [];
     const slide = host.last()?.slide ?? 0;
@@ -119,14 +120,14 @@ export function registerCommentTools<
     }),
     reg.register({
       id: 'review.deleteAllComments',
-      isEnabled: any,
+      isEnabled: deck,
       run: async () => {
         await host.run({ cmd: 'deleteComments', deck: true });
         tools.setActive(null);
       },
     }),
-    reg.register({ id: 'review.previousComment', isEnabled: any, run: step(true) }),
-    reg.register({ id: 'review.nextComment', isEnabled: any, run: step(false) }),
+    reg.register({ id: 'review.previousComment', isEnabled: deck, run: step(true) }),
+    reg.register({ id: 'review.nextComment', isEnabled: deck, run: step(false) }),
     reg.register({
       id: 'review.showMarkup',
       isEnabled: deck,

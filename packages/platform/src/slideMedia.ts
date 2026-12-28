@@ -72,6 +72,5 @@ export type SlideMediaCommand =
   | { cmd: 'mediaBookmarkAdd'; id?: number; name?: string; timeMs: number }
   | { cmd: 'mediaBookmarkRemove'; id?: number; name: string }
   | { cmd: 'mediaCaptionAdd'; id?: number; text: string; label?: string; lang?: string }
-  /** Without `track` every one. */
-  | { cmd: 'mediaCaptionRemove'; id?: number; track?: string }
+  | { cmd: 'mediaCaptionRemove'; id?: number; track: string }
   | { cmd: 'mediaBookmarkTrigger'; index: number; media: number; bookmark?: string | null };

@@ -37,17 +37,6 @@ const MIRRORED: ReadonlySet<SheetCommand['cmd']> = new Set([
   'unmerge',
 ]);
 
-/**
- * Commands that are off while several sheets are selected together, as in the reference: objects,
- * tables, comments, sorting, the outline, conditional formatting and the like belong to one sheet
- * (measured black-box: which of 100 commands of the ribbon are off with two sheets selected).
- */
-const ONE_SHEET =
-  /^(insert\.(?!headerFooter$)|draw\.|equation\.|arrange\.|shape\.|edit\.selectObjects$|page\.(setPrintArea|clearPrintArea|printArea|background)$|formulas\.(trace\w+|errorCheck)$|data\.(sort\w*|filter|reapply|showAllData|advancedFilter|textToColumns|removeDuplicates|validation|circleInvalid|consolidate|whatIf|goalSeek|scenarios|dataTable|forecastSheet|group\w*|ungroup\w*|autoOutline|clearOutline|outlineSettings|subtotal)$|review\.(newComment|newNote|protectSheet)$|format\.(conditional\w*|clearConditional|quickAnalysis)$|view\.customViews$)/;
-
-/** Whether command `id` is for one sheet alone. */
-export const forOneSheet = (id: string): boolean => ONE_SHEET.test(id);
-
 type OnSheet = SheetCommand & { sheet: number };
 
 const goesToGroup = (cmd: SheetCommand, group: readonly number[]): cmd is OnSheet =>
@@ -154,7 +143,6 @@ export function clickTab(
 /** The sheets selected together, held outside React: the host reads them when a command runs. */
 export class SheetGroup {
   private sheets: readonly number[] = [];
-  private opened: readonly number[] = [];
   private readonly listeners = new Set<() => void>();
 
   /** The sheets of the group; empty when one sheet is selected. */
@@ -165,17 +153,6 @@ export class SheetGroup {
     if (next.length === 0 && this.sheets.length === 0) return;
     this.sheets = next;
     for (const l of this.listeners) l();
-  };
-
-  /** The sheets a file being opened was left with. */
-  readonly open = (sheets: readonly number[]): void => {
-    this.opened = sheets;
-  };
-
-  /** The workbook has other sheets: the group is over, or it is the one of the file opened. */
-  readonly restart = (): void => {
-    this.set(this.opened);
-    this.opened = [];
   };
 
   readonly subscribe = (listener: () => void): (() => void) => {

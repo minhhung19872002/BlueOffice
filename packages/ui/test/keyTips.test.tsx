@@ -131,20 +131,6 @@ describe('KeyTips on the ribbon', () => {
     expect(screen.queryByTestId('keytips')).toBeNull();
   });
 
-  it('a button replaced after the letters were shown still answers to them', async () => {
-    render(<Ribbon tabs={tabs} />);
-    await act(async () => alt());
-    await act(async () => key('C'));
-    // The group is laid out again: the same command, another button.
-    const old = document.querySelector('button[data-command="insert.table"]')!;
-    const again = old.cloneNode(true) as HTMLElement;
-    const clicked = vi.fn();
-    again.addEventListener('click', clicked);
-    old.replaceWith(again);
-    await act(async () => key('B'));
-    expect(clicked).toHaveBeenCalledTimes(1);
-  });
-
   it('Alt with another key (Alt+Q) does not show KeyTips; Escape turns them off', async () => {
     render(<Ribbon tabs={tabs} />);
     await act(async () => {

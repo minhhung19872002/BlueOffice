@@ -47,7 +47,7 @@ test('BlueSlide: own name, previews, a node picture and on-canvas text edit', as
   // Every layout has a thumbnail drawn by the engine; other colours draw them again.
   const thumb = dialog.getByTestId('smartart-preview-pictureStrip');
   await expect(thumb).toBeVisible();
-  await expect(dialog.locator('img[data-testid^="smartart-preview-"]')).toHaveCount(27);
+  await expect(dialog.locator('img[data-testid^="smartart-preview-"]')).toHaveCount(17);
   const before = await thumb.getAttribute('src');
   expect(before).toContain('data:image/svg+xml');
   await dialog.getByTestId('smartart-colors').selectOption('green');

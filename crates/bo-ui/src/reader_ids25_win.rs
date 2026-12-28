@@ -103,9 +103,6 @@ pub(super) enum Dlg {
     Kept37,
     /// Copies a crash left (round 38).
     Recover38,
-    /// A shared review: where it goes, and the Tracker (round 39).
-    Review39,
-    Tracker39,
     Veiled37,
     /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
     Cert36(Vec<cert36::Recipient>, usize),
@@ -974,10 +971,6 @@ impl ReaderWindow {
             self.answer_veiled37(id == "ok");
             return;
         }
-        if matches!(what, Dlg::Review39 | Dlg::Tracker39) {
-            self.review39_button(id);
-            return;
-        }
         if id == "cancel" {
             self.pop25();
             // "No" to one of several certificates goes on to the next.
@@ -1260,8 +1253,6 @@ impl ReaderWindow {
                 let f = self.password_form25(path);
                 self.push25(f, Dlg::FilePassword(path.to_path_buf(), bytes.to_vec()));
             }
-            _ if self.review38_picked(purpose, path) => {}
-            _ if self.first39_picked(purpose, path) => {}
             "ids25.created" => self.id_saved26(path),
             "ids25.module" => self.pick_token25(path),
             "cert36.file" => {

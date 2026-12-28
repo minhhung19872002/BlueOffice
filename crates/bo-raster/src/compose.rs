@@ -2,7 +2,6 @@
 //! is drawn with an opacity, an offset, a scale about the frame centre and an optional
 //! clip, in that order, over an opaque background.
 
-use crate::soft_edge::{SoftEdge, SoftFilter};
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, Mask, PathBuilder, Pixmap, PixmapPaint, Rect, Transform,
 };
@@ -20,19 +19,6 @@ pub enum Clip {
         cy: f32,
         /// Radius (fraction of the diagonal).
         r: f32,
-    },
-    /// A soft edge at this time (0..1).
-    Soft(SoftEdge, f32),
-    /// An animation filter inside a rectangle `[x0, y0, x1, y1]`.
-    Filter {
-        /// The filter.
-        filter: SoftFilter,
-        /// Its time (0..1).
-        p: f32,
-        /// Coming in, else going out.
-        entering: bool,
-        /// The shape's box.
-        rect: [f32; 4],
     },
 }
 
@@ -178,32 +164,6 @@ fn clip_mask(c: &Clip, w: u32, h: u32) -> Option<Mask> {
             if rad > 0.0 {
                 pb.push_circle(cx * fw, cy * fh, rad);
             }
-        }
-        Clip::Soft(edge, p) => {
-            let mut m = Mask::new(w, h)?;
-            m.data_mut()
-                .copy_from_slice(&edge.mask(*p, w, h, fw / fh).alpha);
-            return Some(m);
-        }
-        Clip::Filter {
-            filter,
-            p,
-            entering,
-            rect: [x0, y0, x1, y1],
-        } => {
-            let mut m = Mask::new(w, h)?;
-            for (r, row) in m.data_mut().chunks_mut(w as usize).enumerate() {
-                let y = ((r as f32 + 0.5) / fh - y0) / (y1 - y0);
-                for (c, a) in row.iter_mut().enumerate() {
-                    let x = ((c as f32 + 0.5) / fw - x0) / (x1 - x0);
-                    if (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y) {
-                        let v = filter.alpha(*p, x, y);
-                        let v = if *entering { v } else { 1.0 - v };
-                        *a = (v * 255.0).round() as u8;
-                    }
-                }
-            }
-            return Some(m);
         }
     }
     let path = pb.finish()?;

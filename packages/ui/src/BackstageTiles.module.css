@@ -182,12 +182,7 @@
 }
 
 .sideLast {
-  grid-template-columns: minmax(0, 740px) minmax(280px, 340px);
-  row-gap: 0;
-}
-
-.head {
-  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 720px) minmax(280px, 400px);
 }
 
 @media (width <= 1000px) {

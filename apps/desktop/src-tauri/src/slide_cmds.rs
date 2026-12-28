@@ -9,10 +9,8 @@ use tauri::ipc::{Request, Response};
 #[tauri::command]
 pub(crate) fn engine_slide_command(state: EngineState, json: String) -> Result<String, String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
-    crate::perf::timed_of("engine_slide_command", &json, || {
-        e.slide_command_json(&json)
-    })
-    .map_err(|e| e.to_string())
+    crate::perf::timed("engine_slide_command", || e.slide_command_json(&json))
+        .map_err(|e| e.to_string())
 }
 
 /// Insert a picture (raw body, `x-file-name` header) on the current slide.

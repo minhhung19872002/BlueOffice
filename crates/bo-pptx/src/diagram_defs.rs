@@ -3,7 +3,6 @@
 //! part, so they say where every shape is, which text it has and how it looks: a `composite`
 //! layout with one layout node per shape, placed by its share of the frame.
 
-use crate::diagram_layout::looks::{style_of, Depth};
 use crate::diagram_layout::{bullets, srgb, DiagramNode};
 use crate::diagram_rules::Labels;
 use std::fmt::Write as _;
@@ -12,7 +11,7 @@ use std::fmt::Write as _;
 pub(crate) const NO_SHAPE: &str = r#"<dgm:shape r:blip=""><dgm:adjLst/></dgm:shape>"#;
 
 /// A shape as it is drawn.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct Drawn {
     /// (x, y, w, h) EMU in the frame.
     pub rect: (i64, i64, i64, i64),
@@ -44,8 +43,6 @@ pub(crate) struct Drawn {
     pub left: bool,
     /// The picture fill (`a:blipFill`) of a picture frame.
     pub picture: Option<String>,
-    /// Effects and solid of the look.
-    pub depth: Depth,
 }
 
 /// The shapes as the definitions have them. A thin bar at an angle becomes a line: a layout sizes a
@@ -80,15 +77,7 @@ pub(crate) fn labels(drawn: &[Drawn], standard: bool) -> Vec<String> {
         return drawn.iter().map(of).collect();
     }
     // Shapes that look the same share one.
-    let look = |d: &Drawn| {
-        (
-            d.fill.clone(),
-            d.line.clone(),
-            d.line_w,
-            d.ink.clone(),
-            d.depth,
-        )
-    };
+    let look = |d: &Drawn| (d.fill.clone(), d.line.clone(), d.line_w, d.ink.clone());
     let mut seen = Vec::new();
     drawn
         .iter()
@@ -195,14 +184,15 @@ fn around((x, y, w, h): (i64, i64, i64, i64), rot: i64) -> (i64, i64, i64, i64) 
     (x + (w - cx) / 2, y + (h - cy) / 2, cx, cy)
 }
 
-/// The constraints and the layout nodes (§21.4.2.19 layoutNode) of the shapes `drawn` in a
+/// The root of the layout definition (§21.4.2.19 layoutNode) of the shapes `drawn` in a
 /// `w` × `h` frame.
-pub(crate) fn placed(
+pub(crate) fn layout_node(
     nodes: &[DiagramNode],
     drawn: &[Drawn],
     labels: &[String],
     (w, h): (i64, i64),
-) -> (String, String) {
+    or_rules: impl FnOnce(String, String) -> (String, String),
+) -> String {
     let share = |v: i64, of: i64| v as f64 / of.max(1) as f64;
     let (mut places, mut shapes) = (String::new(), String::new());
     for (i, (d, label)) in drawn.iter().zip(labels).enumerate() {
@@ -232,7 +222,8 @@ pub(crate) fn placed(
             };
             let _ = write!(
                 places,
-                r#"<dgm:constr type="primFontSz" for="ch" forName="{name}" val="{first}"/>"#
+                r#"<dgm:constr type="primFontSz" for="ch" forName="{name}" val="{first}"/><dgm:constr type="secFontSz" for="ch" forName="{name}" val="{}"/>"#,
+                d.size as f64 * 0.8
             );
             let algn = if d.left { "l" } else { "ctr" };
             // Upright text in a turned shape; the lines of sub-items alone have bullets, too.
@@ -248,12 +239,6 @@ pub(crate) fn placed(
         } else {
             (r#"<dgm:alg type="sp"/>"#.to_owned(), "", "<dgm:ruleLst/>")
         };
-        // Sub-items get smaller together with the first line.
-        let sizes = if text.is_some() {
-            r#"<dgm:constrLst><dgm:constr type="secFontSz" refType="primFontSz" fact="0.8"/></dgm:constrLst>"#
-        } else {
-            "<dgm:constrLst/>"
-        };
         let rot = if rot == 0 {
             String::new()
         } else {
@@ -266,15 +251,11 @@ pub(crate) fn placed(
         };
         let _ = write!(
             shapes,
-            r#"<dgm:layoutNode name="{name}" styleLbl="{label}">{alg}<dgm:shape{rot} type="{}" r:blip=""{picture}><dgm:adjLst/></dgm:shape><dgm:presOf{of}/>{sizes}{rules}</dgm:layoutNode>"#,
+            r#"<dgm:layoutNode name="{name}" styleLbl="{label}">{alg}<dgm:shape{rot} type="{}" r:blip=""{picture}><dgm:adjLst/></dgm:shape><dgm:presOf{of}/><dgm:constrLst/>{rules}</dgm:layoutNode>"#,
             d.prst
         );
     }
-    (places, shapes)
-}
-
-/// The root of the layout definition with these constraints and layout nodes.
-pub(crate) fn root_node(places: &str, shapes: &str) -> String {
+    let (places, shapes) = or_rules(places, shapes);
     format!(
         r#"<dgm:layoutNode name="diagram"><dgm:varLst/><dgm:alg type="composite"/>{NO_SHAPE}<dgm:presOf/>{places}<dgm:ruleLst/>{shapes}</dgm:layoutNode>"#
     )
@@ -290,9 +271,7 @@ pub(crate) fn ruled(
     outline: bool,
 ) -> (Vec<Drawn>, Vec<String>) {
     let white = || Some(srgb("FFFFFF"));
-    let node = drawn.iter().find(|d| d.node.is_some());
-    let line_w = node.map_or(12_700, |d| d.line_w);
-    let depth = node.map(|d| d.depth).unwrap_or_default();
+    let line_w = (drawn.iter().find(|d| d.node.is_some())).map_or(12_700, |d| d.line_w);
     let mut out = (Vec::new(), Vec::new());
     let mut add = |name: &str, d: Drawn| {
         if !labels.iter().any(|l| l == name) {
@@ -300,12 +279,7 @@ pub(crate) fn ruled(
             out.1.push(name.to_owned());
         }
     };
-    // The boxes below a tree's root have the root's colour; with several roots a label can only
-    // follow the first.
-    for (name, tones) in [
-        (names.item, tones),
-        (names.lower, &tones[..tones.len().min(1)]),
-    ] {
+    for name in [names.item, names.lower] {
         for tone in tones {
             let tone = || Some(tone.clone());
             let (fill, line, ink) = if outline {
@@ -320,7 +294,6 @@ pub(crate) fn ruled(
                     line,
                     line_w,
                     ink,
-                    depth,
                     ..Drawn::default()
                 },
             );
@@ -359,11 +332,10 @@ pub(crate) fn style_labels(drawn: &[Drawn], labels: &[String]) -> String {
             w if w > 9_525 => 2,
             _ => 1,
         };
-        let (fill, effect, scene) = style_of(list.first().copied());
         let none = r#"<a:scrgbClr r="0" g="0" b="0"/>"#;
         let _ = write!(
             out,
-            r#"<dgm:styleLbl name="{name}">{scene}<dgm:txPr/><dgm:style><a:lnRef idx="{line}">{none}</a:lnRef><a:fillRef idx="{fill}">{none}</a:fillRef><a:effectRef idx="{effect}">{none}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>"#
+            r#"<dgm:styleLbl name="{name}"><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d><dgm:sp3d/><dgm:txPr/><dgm:style><a:lnRef idx="{line}">{none}</a:lnRef><a:fillRef idx="1">{none}</a:fillRef><a:effectRef idx="0">{none}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>"#
         );
     }
     out
@@ -545,150 +517,30 @@ mod tests {
         at
     }
 
-    /// The content that counts while the diagram has `ch` items, `des` with all below them
-    /// (§21.4.2.7 choose): `choose` elements replaced by the branch a program takes.
-    fn taken(e: &XmlElement, ch: usize, des: usize) -> XmlElement {
-        let mut out = e.clone();
-        out.children.clear();
-        for (k, v) in &mut out.attrs {
-            // The names of the places for another number of items begin with it: `a4s1`.
-            if ["name", "forName", "refForName"].contains(&k.as_str()) {
-                let own = v.trim_start_matches(['a', 'b']);
-                let own = own.trim_start_matches(|c: char| c.is_ascii_digit());
-                if own.starts_with('s') && own.len() < v.len() {
-                    *v = own.to_owned();
-                }
-            }
-        }
-        for c in &e.children {
-            match c {
-                XmlNode::Element(c) if c.name == "dgm:choose" => {
-                    let branch = c.children.iter().find_map(|b| match b {
-                        XmlNode::Element(b) if b.name == "dgm:else" => Some(b),
-                        XmlNode::Element(b) => {
-                            let n = match b.attr("axis").unwrap() {
-                                "ch" => ch,
-                                "des" => des,
-                                "ch ch" => des - ch,
-                                a => panic!("{a}"),
-                            };
-                            let v: usize = b.attr("val").unwrap().parse().unwrap();
-                            let met = match b.attr("op").unwrap() {
-                                "equ" => n == v,
-                                "gte" => n >= v,
-                                o => panic!("{o}"),
-                            };
-                            met.then_some(b)
-                        }
-                        XmlNode::Text(_) => None,
-                    });
-                    out.children
-                        .extend(taken(branch.unwrap(), ch, des).children);
-                }
-                XmlNode::Element(c) => out.children.push(XmlNode::Element(taken(c, ch, des))),
-                XmlNode::Text(_) => out.children.push(c.clone()),
-            }
-        }
-        out
-    }
-
-    /// §21.4.2.19: no name of a layout node is there twice.
-    fn names_are_unique(def: &XmlElement) {
-        let nodes = find(def, "dgm:layoutNode");
-        let mut names: Vec<_> = nodes.iter().filter_map(|n| n.attr("name")).collect();
-        let all = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), all);
-    }
-
-    /// With any number of items every name is there once, and what the constraints name is there:
-    /// nodes and style labels.
+    /// Every name is there once, and what the rules name is there: nodes and style labels.
     fn rules_are_sound(def: &XmlElement, colors: &XmlElement, style: &XmlElement, layout: Layout) {
         let names = |tag: &str, a: &str, of: &XmlElement| -> Vec<String> {
             let all = find(of, tag).into_iter();
             all.filter_map(|e| e.attr(a).map(str::to_owned)).collect()
         };
-        for (ch, des) in (1..=12).flat_map(|n| [(n, n), (n, 2 * n), (n, 8)]) {
-            if des < ch {
-                continue;
-            }
-            let def = taken(def, ch, des);
-            let nodes = names("dgm:layoutNode", "name", &def);
-            let once: std::collections::BTreeSet<_> = nodes.iter().collect();
-            assert_eq!(once.len(), nodes.len(), "{layout:?}");
-            for a in ["forName", "refForName"] {
-                for n in names("dgm:constr", a, &def) {
-                    assert!(nodes.contains(&n), "{layout:?} {ch} {n}");
-                }
-            }
-            for l in names("dgm:layoutNode", "styleLbl", &def) {
-                for of in [colors, style] {
-                    assert!(names("dgm:styleLbl", "name", of).contains(&l), "{l}");
-                }
+        let nodes = names("dgm:layoutNode", "name", def);
+        let once: std::collections::BTreeSet<_> = nodes.iter().collect();
+        assert_eq!(once.len(), nodes.len(), "{layout:?}");
+        for a in ["forName", "refForName"] {
+            for n in names("dgm:constr", a, def) {
+                assert!(nodes.contains(&n), "{layout:?} {n}");
             }
         }
-    }
-
-    // §21.4.2.7 choose: an item more or less in another program has its own place, the one this
-    // module gives it; far more items than usual stand in rows.
-    #[test]
-    fn every_number_of_items_has_its_places() {
-        let size = (6_000_000, 3_000_000);
-        for layout in dl::Layout::ALL {
-            let def = |n: usize| {
-                let nodes: Vec<_> = (0..n)
-                    .map(|i| node(["One", "Two", "Three"].get(i).unwrap_or(&"Text"), vec![]))
-                    .collect();
-                let p = build_parts(&nodes, layout, Look::default(), size, "rId5");
-                bo_drawingml::dom::parse(&p.layout, "/p.xml").unwrap()
-            };
-            let three = def(3);
-            names_are_unique(&three);
-            let ruled = |e: &XmlElement| {
-                let nodes = find(e, "dgm:layoutNode");
-                let is_rules =
-                    |n: &&XmlElement| n.attr("name").is_some_and(|n| n.starts_with("rules"));
-                nodes.iter().any(is_rules)
-            };
-            for n in [1, 2, 4, 5, 9] {
-                let more = taken(&three, n, n);
-                assert_eq!(
-                    ruled(&more),
-                    crate::diagram_rules::has(layout),
-                    "{layout:?}"
-                );
-                if !ruled(&more) {
-                    let texts = |e: &XmlElement| -> Vec<(String, String)> {
-                        let all = find(e, "dgm:layoutNode");
-                        let of = |b: &&XmlElement| {
-                            let p = find(b, "dgm:presOf")[0];
-                            let a = |k: &str| p.attr(k).unwrap_or_default().to_owned();
-                            (a("axis"), a("st"))
-                        };
-                        all[1..].iter().map(of).collect()
-                    };
-                    assert_eq!(texts(&more), texts(&taken(&def(n), n, n)), "{layout:?} {n}");
-                    assert_eq!(
-                        find(&more, "dgm:constr"),
-                        find(&taken(&def(n), n, n), "dgm:constr"),
-                        "{layout:?} {n}"
-                    );
-                }
-            }
-            assert!(ruled(&taken(&three, 10, 10)), "{layout:?}");
-            // An item below one of them shows, too.
-            let below = taken(&three, 3, 4);
-            if !ruled(&below) {
-                let shown = find(&below, "dgm:presOf");
-                let last =
-                    |p: &&XmlElement| p.attr("axis")?.split(' ').next_back().map(str::to_owned);
-                assert!(
-                    shown.iter().filter_map(last).any(|a| a.starts_with("des")),
-                    "{layout:?}"
-                );
+        for l in names("dgm:layoutNode", "styleLbl", def) {
+            for of in [colors, style] {
+                assert!(names("dgm:styleLbl", "name", of).contains(&l), "{l}");
             }
         }
+        let has = crate::diagram_rules::has(layout);
+        assert_eq!(!find(def, "dgm:choose").is_empty(), has);
+        let ifs = find(def, "dgm:if");
+        let counts: Vec<_> = ifs.iter().map(|i| i.attr("val").unwrap()).collect();
+        assert!(counts.iter().all(|c| matches!(*c, "3" | "8")), "{counts:?}");
     }
 
     // ECMA-376 Part 1, §21.4.2 layoutDef, §21.4.4 colorsDef, §21.4.5 styleDef: the definitions
@@ -709,14 +561,13 @@ mod tests {
                 let (def, drawing) = (part(&p.layout), part(&p.drawing));
                 let (colors, style) = (part(&p.colors), part(&p.style));
                 let shapes = find(&drawing, "dsp:sp");
-                rules_are_sound(&def, &colors, &style, layout);
-                // The shapes as they are, without those for another number of items.
-                let def = taken(&def, 3, 8);
+                // The shapes as they are, without the rules for another number of items.
                 let mut boxes = find(&def, "dgm:layoutNode");
                 boxes.retain(|b| {
                     let n = b.attr("name").and_then(|n| n.strip_prefix('s'));
                     n.is_some_and(|n| n.parse::<u32>().is_ok())
                 });
+                rules_are_sound(&def, &colors, &style, layout);
                 assert_eq!(shapes.len(), boxes.len(), "{layout:?}");
                 let constr = find(&def, "dgm:constr");
                 for (s, b) in shapes.iter().zip(&boxes) {
@@ -820,7 +671,7 @@ mod tests {
                     .filter(|p| !find(p, "a:blip").is_empty())
                     .filter(|p| find(p, "dgm:prSet")[0].attr("presAssocID") == doc)
                     .collect();
-                let wants = layout.category() == dl::Category::Picture;
+                let wants = matches!(layout, Layout::Picture | Layout::PictureStrip);
                 assert_eq!(framed.len(), usize::from(wants), "{layout:?}");
                 // Read again: the same nodes, layout and look.
                 let (again, lo) = dl::parse_data_model(&p.data, "/d.xml").unwrap();

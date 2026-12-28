@@ -137,7 +137,6 @@ mod editor_multi28_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;
-mod editor_ocr39;
 mod editor_opt10;
 mod editor_org9;
 mod editor_organize;
@@ -161,6 +160,7 @@ mod editor_redraw37_tests;
 mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;
+mod editor_review38;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;
@@ -178,7 +178,6 @@ mod editor_share11;
 mod editor_sign;
 mod editor_split38;
 mod editor_stamps12;
-mod editor_suspect39;
 mod editor_tags20;
 #[cfg(test)]
 mod editor_tags20_tests;
@@ -400,15 +399,6 @@ pub trait Painter {
         let _ = degrees;
         self.page_part(index, src, dest, opacity);
     }
-    /// Show what follows, until [`Painter::pop_mask`], through `mask` stretched over `rect`
-    /// (soft-edged slide transitions). `false` (the default): this backend has no masks, the
-    /// caller draws parts and must not call `pop_mask`.
-    fn push_mask(&mut self, rect: [f32; 4], mask: &bo_raster::soft_edge::AlphaMask) -> bool {
-        let _ = (rect, mask);
-        false
-    }
-    /// End the mask of a [`Painter::push_mask`] that returned `true`.
-    fn pop_mask(&mut self) {}
     /// Start cached layer `id` over `rect` (x, y, width, height) showing content `key`.
     /// `true`: the backend's image of the layer still shows `key` and was drawn, so the
     /// caller skips painting; `false`: paint the layer, then call [`Painter::layer_end`].

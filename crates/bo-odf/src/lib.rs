@@ -48,7 +48,7 @@ pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_anim::{OdpAnim, OdpAnimClass};
 pub use odp_shapes::{
     read_odp_deck, OdpAutofit, OdpBackground, OdpCell, OdpComment, OdpDash, OdpDeck, OdpField,
-    OdpFillPicture, OdpGradient, OdpGroup, OdpHatch, OdpLevel, OdpMarker, OdpMaster, OdpMedia,
+    OdpFillPicture, OdpGradient, OdpHatch, OdpLevel, OdpMarker, OdpMaster, OdpMedia,
     OdpOriginalTransition, OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape,
     OdpSlide, OdpSpacing, OdpTable, OdpTransition, Paint,
 };

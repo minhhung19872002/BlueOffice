@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Backstage,
+  BackstageFiles,
   BackstageFormats,
   BackstageProperties,
   backstagePage,
@@ -125,10 +126,21 @@ describe('Backstage', () => {
     expect(screen.getByTestId('prop-created').textContent).toBe('—');
   });
 
-  it('lists formats with their extension', () => {
+  it('lists files with a pin toggle and formats with their extension', () => {
+    const onOpen = vi.fn();
+    const onPin = vi.fn();
     const onFormat = vi.fn();
     render(
       <>
+        <BackstageFiles
+          title="Gần đây"
+          files={[{ id: 'C:/a.docx', name: 'a.docx', pinned: true }]}
+          empty="—"
+          onOpen={onOpen}
+          onTogglePin={onPin}
+          pinLabel="Ghim"
+          unpinLabel="Bỏ ghim"
+        />
         <BackstageFormats
           groups={[
             {
@@ -140,6 +152,10 @@ describe('Backstage', () => {
         />
       </>,
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ ghim: a.docx' }));
+    expect(onPin).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('a.docx'));
+    expect(onOpen).toHaveBeenCalled();
     fireEvent.click(screen.getByText('Có macro'));
     expect(onFormat).toHaveBeenCalled();
     expect(screen.queryByText('Trống')).toBeNull();

@@ -589,7 +589,10 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
         o.reverse = sc.val_of("orientation").as_deref() == Some("maxMin");
     }
     o.deleted = flag(ax, "delete");
-    o.minor_grid = ax.child("minorGridlines").is_some();
+    let minor = ax.child("minorGridlines");
+    o.minor_grid = minor.is_some();
+    let minor_line = minor.and_then(|g| g.child("spPr"));
+    o.minor_color = minor_line.and_then(crate::chart_format::line_color);
     // numFmt: a format of its own when it is not linked to the source cells.
     o.num_fmt = ax
         .child("numFmt")
@@ -633,7 +636,11 @@ fn normalise_lines(c: &mut Chart) {
     let scatter = |p: &ChartPlot| matches!(p.kind, ChartKind::Scatter | ChartKind::Bubble);
     let implied = c.format.axis_line.is_none() || c.plots.iter().all(scatter);
     let main = c.format.axis_line.clone();
+    let grid = c.format.grid_color.clone();
     let a = &mut c.axes;
+    for o in [&mut a.cat, &mut a.val, &mut a.val2] {
+        o.minor_color = o.minor_color.take().filter(|c| Some(c) != grid.as_ref());
+    }
     a.cat.line = a.cat.line.filter(|l| !*l);
     a.cat.color = None;
     for o in [&mut a.val, &mut a.val2] {

@@ -37,10 +37,6 @@ describe('View', () => {
     const tools: ViewTools = {
       grid: GRID_DEFAULT,
       setGrid: vi.fn(),
-      showGuides: false,
-      setShowGuides: vi.fn(),
-      guides: null,
-      setGuides: vi.fn(),
       dialog,
       setDialog: vi.fn(),
     };
@@ -72,7 +68,7 @@ describe('View', () => {
     fireEvent.change(screen.getByTestId('grid-spacing'), { target: { value: '4' } });
     fireEvent.click(screen.getByTestId('grid-show'));
     fireEvent.click(screen.getByTestId('view-dialog-ok'));
-    expect(tools.setGrid).toHaveBeenCalledWith({ snap: false, spacing: 18, smart: true }, false);
+    expect(tools.setGrid).toHaveBeenCalledWith({ snap: false, spacing: 18, smart: true });
     expect(toggle.mock.calls).toEqual([['grid']]);
   });
 
@@ -124,11 +120,7 @@ describe('Review › Comments', () => {
       markup: true,
       setMarkup: vi.fn(),
     };
-    const reg = new CommandRegistry<{
-      hasDeck: boolean;
-      hasComments?: boolean;
-      deckComments?: boolean;
-    }>();
+    const reg = new CommandRegistry<{ hasDeck: boolean; hasComments?: boolean }>();
     registerCommentTools(reg, tools, {
       last: () => ({ slide: 0, comments: threads }) as unknown as SlideEditResult,
       run,
@@ -136,8 +128,7 @@ describe('Review › Comments', () => {
       goTo,
       openPane,
     });
-    const s = { hasDeck: true, hasComments: true, deckComments: true };
-    expect(reg.isEnabled('review.nextComment', { hasDeck: true })).toBe(false);
+    const s = { hasDeck: true, hasComments: true };
     expect(reg.isEnabled('review.deleteComment', { hasDeck: true })).toBe(false);
     await reg.execute('review.deleteComment', s);
     await reg.execute('review.deleteAllComments', s);

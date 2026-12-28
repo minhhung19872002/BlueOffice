@@ -1080,26 +1080,23 @@ pub(super) fn cmd_effect(tx: &mut Tx<'_>, sel: &SlideSel, e: &PaintEffect) -> R<
 
 /// `clearShapeEffect`.
 pub(super) fn cmd_clear_effect(tx: &mut Tx<'_>, sel: &SlideSel, kind: EffectKind) -> R<()> {
+    let name = match kind {
+        EffectKind::Shadow => "a:outerShdw",
+        EffectKind::Reflection => "a:reflection",
+        EffectKind::Glow => "a:glow",
+        EffectKind::SoftEdge => "a:softEdge",
+    };
     effects_cmd(tx, sel, |l| {
-        clear_effect(l, kind);
+        set_effect(l, name, None);
+        if kind == EffectKind::Shadow {
+            set_effect(l, "a:innerShdw", None);
+            set_effect(l, "a:prstShdw", None);
+        }
         Ok(())
     })
 }
 
-/// `l` without effects of this kind.
-pub(super) fn clear_effect(l: &mut Vec<Effect>, kind: EffectKind) {
-    let names: &[&str] = match kind {
-        EffectKind::Shadow => &["a:outerShdw", "a:innerShdw", "a:prstShdw"],
-        EffectKind::Reflection => &["a:reflection"],
-        EffectKind::Glow => &["a:glow"],
-        EffectKind::SoftEdge => &["a:softEdge"],
-    };
-    for name in names {
-        set_effect(l, name, None);
-    }
-}
-
-pub(super) fn text_of(n: &mut ShapeNode) -> Option<&mut TextBody> {
+fn text_of(n: &mut ShapeNode) -> Option<&mut TextBody> {
     match n {
         ShapeNode::Shape(s) => s.text.as_mut(),
         _ => None,

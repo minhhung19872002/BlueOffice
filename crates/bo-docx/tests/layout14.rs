@@ -110,24 +110,3 @@ fn anchor_effect_extent_is_read_and_written() {
     assert_eq!(e[2].0, 12_700);
     assert_eq!(effect(&regenerated(&d)), Some(e));
 }
-
-/// §17.15.1.21 compat: the options of an opened `.doc`, before the compatSetting elements.
-#[test]
-fn options_of_an_older_file_are_written() {
-    let doc = Document {
-        compat_mode: Some(11),
-        compat_options: ["doNotExpandShiftReturn", "splitPgBreakAndParaMark"]
-            .map(String::from)
-            .into(),
-        ..Document::default()
-    };
-    let bytes = write_docx(&doc).unwrap();
-    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
-    let settings = String::from_utf8(pkg.part("/word/settings.xml").unwrap().data.clone()).unwrap();
-    let options =
-        "<w:compat><w:doNotExpandShiftReturn/><w:splitPgBreakAndParaMark/><w:compatSetting ";
-    assert!(settings.contains(options), "{settings}");
-    let back = read_docx(&bytes).unwrap();
-    assert_eq!(back.compat_mode, Some(11));
-    assert!(back.do_not_expand_shift_return);
-}

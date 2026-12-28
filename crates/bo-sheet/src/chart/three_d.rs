@@ -1090,6 +1090,8 @@ pub(super) fn draw(
     }
     // Objects.
     let mut objs: Vec<Solid> = Vec::new();
+    // §21.2.2.49 data labels: which point, and where in the box.
+    let mut marks: Vec<(usize, usize, P3)> = Vec::new();
     let place = |x: f64, y: f64, z: f64| axes([x, y, z]);
     let shape = plot.style.as_deref().unwrap_or("box");
     let (sides, taper) = match shape {
@@ -1144,6 +1146,8 @@ pub(super) fn draw(
                         (0.0, v)
                     };
                     let (y0, y1) = (vs(v0.clamp(vmin, vmax)), vs(v1.clamp(vmin, vmax)));
+                    let high = if stacked { f64::midpoint(y0, y1) } else { y1 };
+                    marks.push((j, i, [cx, high, cz]));
                     if (y1 - y0).abs() < 1e-9 {
                         continue;
                     }
@@ -1182,6 +1186,7 @@ pub(super) fn draw(
                     let v = s.vals.get(i).copied().flatten()?;
                     Some((cx(i), vs(v)))
                 };
+                marks.extend((0..n).filter_map(|i| point(i).map(|p| (j, i, [p.0, p.1, z]))));
                 for i in 1..n {
                     let (Some(a), Some(c)) = (point(i - 1), point(i)) else {
                         continue;
@@ -1238,6 +1243,10 @@ pub(super) fn draw(
                     lower.push((x, vs(from.clamp(vmin, vmax))));
                     upper.push((x, vs((from + v).clamp(vmin, vmax))));
                 }
+                marks.extend((0..n).map(|i| {
+                    let y = f64::midpoint(lower[i].1, upper[i].1);
+                    (j, i, [cx(i), y, z])
+                }));
                 let c = s.color;
                 let mut faces = Vec::new();
                 let outline: Vec<(f64, f64)> = upper
@@ -1350,6 +1359,19 @@ pub(super) fn draw(
     // Rows part the solids first, then the categories, then what stands on each other.
     let order = if horizontal { [2, 1, 0] } else { [2, 0, 1] };
     draw_solids(&cam, objs, order, None, out);
+    for (j, i, p) in marks {
+        let s = &ss[j];
+        let labels = elements::labels_at(look.labels.as_ref(), s, i).filter(|_| s.shown(i));
+        let v = s.vals.get(i).copied().flatten();
+        let Some((d, v)) = labels.zip(v) else {
+            continue;
+        };
+        let cat = s.cats.get(i).map_or("", String::as_str);
+        if let Some(text) = elements::label_text(d, &s.name, cat, v, None, locale) {
+            let (x, y) = at(p);
+            super::look::put_label(&text, x, y, font, elements::ink(d), label, out);
+        }
+    }
     // The names of the categories along the front edge, those of the series along the open side.
     if cat_labels {
         for (i, text) in cats.iter().enumerate() {
@@ -1595,6 +1617,8 @@ mod tests {
             vals: vals.iter().map(|v| Some(*v)).collect(),
             color: Rgba(0x44, 0x72, 0xC4, 255),
             pts: vec![Rgba(0x44, 0x72, 0xC4, 255); vals.len()],
+            raw: vec![],
+            tops: vec![],
             sizes: vec![],
             explosion: 0,
             levels: vec![],

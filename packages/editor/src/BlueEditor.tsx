@@ -562,7 +562,7 @@ import {
   docGalleryLoader,
   registerDocChartCommands,
 } from './chart/docCharts';
-import { FileBackstage, notePrinted, type BackstagePropertiesAccess } from './FileBackstage';
+import { FileBackstage, type BackstagePropertiesAccess } from './FileBackstage';
 import { useCustomShortcuts } from './ShortcutsDialog';
 import { useRibbonCustomization } from './RibbonCustomizeDialog';
 import { commandLabel, shortcutCommands, useContextMenu, type OpenContextMenu } from './commandUi';
@@ -1267,7 +1267,7 @@ function EditorInner({
     if (!s.doc) return;
     await controller.current?.idle();
     if (!store.getState().edit?.modified) return;
-    await slots.write(s.doc.name, await slots.take(() => platform.engine.saveDocx()));
+    await slots.write(s.doc.name, await platform.engine.saveDocx());
   }, [platform, store, slots]);
 
   // Asks about unsaved changes before another document takes the place of this one.
@@ -2007,13 +2007,12 @@ function EditorInner({
       if (!slots.steady) return;
       const slot = slots.current;
       const { name } = s.doc;
-      void slots
-        .take(() => platform.engine.saveDocx())
-        .then(async (copy) => {
+      void platform.engine
+        .saveDocx()
+        .then(async (bytes) => {
           // Another document was opened, or this one saved, in the meantime.
-          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified)
-            return slots.forget(copy);
-          await slots.write(name, copy);
+          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified) return;
+          await slots.write(name, bytes);
           store.setState({
             status: {
               kind: 'info',
@@ -2583,11 +2582,6 @@ function EditorInner({
     const printNow = async (s: EditorState) => {
       try {
         await platform.print.printPdf(await printLayoutPdf(), s.doc?.name ?? '');
-        notePrinted({
-          save: async (props) =>
-            (await controller.current?.run({ cmd: 'setDocProperties', props }))?.docProperties ??
-            null,
-        });
       } catch (e) {
         fail('errors.export', e);
       }
@@ -5440,9 +5434,8 @@ function EditorInner({
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     // A query: its answer is not an edit result to apply to the view.
-    async (colors, style, one) =>
-      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style, ...one }))
-        ?.previews ?? [],
+    async (colors, style) =>
+      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style }))?.previews ?? [],
     [],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -5587,7 +5580,6 @@ function EditorInner({
           c
             .query({
               cmd: 'smartArtPreviews',
-              layout,
               items: docSmart.items,
               colors: patch.colors ?? docSmart.colors,
               style: patch.style ?? docSmart.style,
@@ -5655,19 +5647,6 @@ function EditorInner({
   const openPageSetup = () => {
     closeBackstage();
     void registry.execute('layout.pageSetup', store.getState());
-  };
-  const startFromTemplate = async (id: string, name: string) => {
-    try {
-      await platform.engine.init();
-      if (!store.getState().doc) await platform.engine.newDocument(name);
-      const r = await controller.current?.run({ cmd: 'newFromTemplate', id, name });
-      if (r && !r.error) {
-        stored.current = null;
-        await loaded(r.info);
-      }
-    } catch (e) {
-      fail('errors.open', e);
-    }
   };
   const placeTools = useMemo(() => filePlace(platform, () => null), [platform]);
   const place = {
@@ -5798,6 +5777,8 @@ function EditorInner({
                 label,
                 tooltip: label,
               }),
+              enabled: (id) => registry.isEnabled(id, state),
+              icon: ICON,
             }),
             {
               id: 'smartartEdit',
@@ -9022,7 +9003,19 @@ function EditorInner({
                 onClose={closeDialog}
                 onCreate={(id, name) => {
                   closeDialog();
-                  void startFromTemplate(id, name);
+                  void (async () => {
+                    try {
+                      await platform.engine.init();
+                      if (!store.getState().doc) await platform.engine.newDocument(name);
+                      const r = await controller.current?.run({ cmd: 'newFromTemplate', id, name });
+                      if (r && !r.error) {
+                        stored.current = null;
+                        await loaded(r.info);
+                      }
+                    } catch (e) {
+                      fail('errors.open', e);
+                    }
+                  })();
                 }}
               />
             )}
@@ -9654,7 +9647,6 @@ function EditorInner({
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
         place={place}
-        onTemplate={(id) => void startFromTemplate(id, t(`templates.${id}.file`))}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           platform.engine.printPdf &&
@@ -9682,7 +9674,6 @@ function EditorInner({
               }
               setup={{ label: t('commands.layout.pageSetup'), onOpen: openPageSetup }}
               service={platform.print}
-              onPrinted={() => notePrinted(docProperties)}
               title={state.doc?.name ?? ''}
               onClose={closeBackstage}
               fail={(e) => fail('errors.export', e)}

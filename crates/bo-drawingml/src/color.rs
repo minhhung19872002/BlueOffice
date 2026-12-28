@@ -195,7 +195,6 @@ pub fn apply_mods(mut c: Rgba, mods: &[ColorMod]) -> Rgba {
             "lum" | "lumMod" | "lumOff" | "sat" | "satMod" | "satOff" | "hue" | "hueMod"
             | "hueOff" => {
                 let (mut h, mut s, mut l) = rgb_to_hsl(c.r, c.g, c.b);
-                let grey = s == 0.0;
                 let deg = f64::from(m.val.unwrap_or(0)) / 60_000.0;
                 match m.name.as_str() {
                     "lum" => l = v,
@@ -208,14 +207,8 @@ pub fn apply_mods(mut c: Rgba, mods: &[ColorMod]) -> Rgba {
                     "hueMod" => h *= v,
                     _ => h += deg,
                 }
-                // The saturation is not held to 0 to 1, only the channels are, after every
-                // transform (measured on the reference app, 238 colours).
-                let l = l.clamp(0.0, 1.0);
-                let (r, g, b) = if grey {
-                    saturated_grey(s, l)
-                } else {
-                    hsl_to_rgb(h.rem_euclid(360.0), s, l)
-                };
+                let (r, g, b) =
+                    hsl_to_rgb(h.rem_euclid(360.0), s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
                 c = Rgba { r, g, b, a: c.a };
             }
             // §20.1.2.3.34 tint / §20.1.2.3.31 shade, computed in linear RGB.
@@ -348,16 +341,9 @@ pub fn rgb_to_hsl(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     (h * 60.0, s, l)
 }
 
-/// A grey given saturation. It has no hue; the reference app makes it orange to red, with less
-/// blue than any hue would have (measured: satOff, sat and lumOff on nine greys, -100 to 100 %).
-fn saturated_grey(s: f64, l: f64) -> (f64, f64, f64) {
-    let half = (1.0 - (2.0 * l - 1.0).abs()) * s / 2.0;
-    (l + half, l - half, l - 5.0 * half)
-}
-
 /// HSL → RGB.
 pub fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
-    if s == 0.0 {
+    if s <= 0.0 {
         return (l, l, l);
     }
     let q = if l < 0.5 {
@@ -472,61 +458,6 @@ mod tests {
                 extra: vec![],
             },
             ..Theme::default()
-        }
-    }
-
-    // §20.1.2.3 colour transforms: what the reference app shows for them (its own colour values).
-    #[test]
-    fn saturation_of_greys_and_beyond_its_range() {
-        for (base, mods, want) in [
-            (0xA5_A5A5, &[("satOff", 5_000)][..], 0xA9_A08E),
-            (0xA5_A5A5, &[("satOff", 50_000)], 0xD2_7800),
-            (0xA5_A5A5, &[("sat", 100_000)], 0xFF_4B00),
-            (0x40_4040, &[("satOff", 20_000)], 0x4D_3300),
-            (
-                0x80_8080,
-                &[("satOff", 20_000), ("hueOff", 1_800_000)],
-                0x80_9901,
-            ),
-            (
-                0xA5_A5A5,
-                &[("hueOff", 542_117), ("satOff", 20_000), ("lumOff", -2_942)],
-                0xAE_8B45,
-            ),
-            (
-                0xA5_A5A5,
-                &[
-                    ("hueOff", 2_710_588),
-                    ("satOff", 100_000),
-                    ("lumOff", -14_706),
-                ],
-                0xB4_3500,
-            ),
-            (0x81_8080, &[("satOff", 20_000)], 0x9A_6767),
-            (
-                0x44_72C4,
-                &[("satOff", -100_000), ("satOff", 50_000)],
-                0xFD_A60C,
-            ),
-            (
-                0x44_72C4,
-                &[("satOff", 100_000), ("satOff", -50_000)],
-                0x40_67BF,
-            ),
-            (0x44_72C4, &[("satOff", 20_000)], 0x2B_6BDD),
-        ] {
-            let mods: Vec<ColorMod> = mods
-                .iter()
-                .map(|(name, val)| ColorMod {
-                    name: (*name).to_owned(),
-                    val: Some(*val),
-                })
-                .collect();
-            let c = apply_mods(Rgba::from_hex(want), &[]);
-            let got = apply_mods(Rgba::from_hex(base), &mods);
-            for (a, b) in [(got.r, c.r), (got.g, c.g), (got.b, c.b)] {
-                assert!((a - b).abs() * 255.0 < 1.01, "{base:06X} {mods:?}: {got:?}");
-            }
         }
     }
 

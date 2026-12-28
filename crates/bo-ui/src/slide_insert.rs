@@ -1800,8 +1800,6 @@ impl SlideWindow {
                     } else {
                         SizeMode::Fit
                     },
-                    first_number: None,
-                    notes_landscape: None,
                 });
                 self.view.set_zoom(None);
                 self.dialog = None;

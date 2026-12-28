@@ -1,6 +1,6 @@
 import type { SlideFormatState, SlideHfSpec, SlideTextFormat } from '@blueoffice/platform';
 import { useTranslation } from '@blueoffice/i18n';
-import { Dialog, Icon } from '@blueoffice/ui';
+import { Dialog } from '@blueoffice/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import styles from './officeFeel.module.css';
 
@@ -19,28 +19,24 @@ const GRID_ROWS = 8;
 
 /**
  * Insert › Table: a grid of cells under the button; pointing at a cell shows "columns × rows",
- * a click inserts that table. Arrow keys move, Enter inserts, Esc closes. Below: a dialog for the
- * number of columns and rows, the table pen and a worksheet.
+ * a click inserts that table. Arrow keys move, Enter inserts, Esc closes. Below: the number of
+ * columns and rows typed in (the "Insert table…" dialog of the reference).
  */
 export function TableSizePicker({
   anchor,
   onPick,
   onDraw,
-  onSheet,
   onClose,
 }: {
   anchor: { x: number; y: number } | null;
   onPick: (rows: number, cols: number) => void;
   /** Draw Table: the table pen. */
   onDraw?: () => void;
-  /** A worksheet as an object. */
-  onSheet?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [at, setAt] = useState<[number, number]>([1, 1]);
   const [typed, setTyped] = useState({ rows: 2, cols: 5 });
-  const [asking, setAsking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLElement>('[data-cell="1x1"]')?.focus();
@@ -75,53 +71,6 @@ export function TableSizePicker({
       onClose();
     }
   };
-  if (asking) {
-    const most = (n: number) => Math.max(1, Math.min(75, Math.round(n)));
-    const insert = () => onPick(most(typed.rows), most(typed.cols));
-    const field = (key: 'cols' | 'rows') => (
-      <label>
-        <span>{t(`slideFeel.table.${key}`)}</span>
-        <input
-          type="number"
-          min={1}
-          max={75}
-          value={typed[key]}
-          data-testid={`table-${key}`}
-          onChange={(e) => setTyped((x) => ({ ...x, [key]: Number(e.target.value) || 1 }))}
-        />
-      </label>
-    );
-    return (
-      <Dialog
-        open
-        onOpenChange={(o) => !o && onClose()}
-        title={t('slideFeel.table.title')}
-        testId="table-size-dialog"
-        footer={
-          <>
-            <button type="button" data-testid="table-insert-typed" onClick={insert}>
-              {t('common.ok')}
-            </button>
-            <button type="button" onClick={onClose}>
-              {t('common.cancel')}
-            </button>
-          </>
-        }
-      >
-        <form
-          className={styles.tableTyped}
-          onSubmit={(e) => {
-            e.preventDefault();
-            insert();
-          }}
-        >
-          {field('cols')}
-          {field('rows')}
-          <button type="submit" hidden />
-        </form>
-      </Dialog>
-    );
-  }
   return (
     <div
       ref={ref}
@@ -159,21 +108,41 @@ export function TableSizePicker({
           </div>
         ))}
       </div>
-      <div className={styles.tableMore}>
-        <button type="button" data-testid="table-insert-dialog" onClick={() => setAsking(true)}>
-          <Icon name="insert.table" size={16} />
-          {t('slideMenus.insertTable')}
+      <div className={styles.tableTyped}>
+        <label>
+          {t('slideFeel.table.cols')}
+          <input
+            type="number"
+            min={1}
+            max={75}
+            value={typed.cols}
+            data-testid="table-cols"
+            onChange={(e) => setTyped((x) => ({ ...x, cols: Number(e.target.value) || 1 }))}
+          />
+        </label>
+        <label>
+          {t('slideFeel.table.rows')}
+          <input
+            type="number"
+            min={1}
+            max={75}
+            value={typed.rows}
+            data-testid="table-rows"
+            onChange={(e) => setTyped((x) => ({ ...x, rows: Number(e.target.value) || 1 }))}
+          />
+        </label>
+        <button
+          type="button"
+          data-testid="table-insert-typed"
+          onClick={() =>
+            onPick(Math.max(1, Math.min(75, typed.rows)), Math.max(1, Math.min(75, typed.cols)))
+          }
+        >
+          {t('slideFeel.table.insert')}
         </button>
         {onDraw && (
           <button type="button" data-testid="table-insert-draw" onClick={onDraw}>
-            <Icon name="doc.drawTable" size={16} />
             {t('docRibbon.table.drawTable')}
-          </button>
-        )}
-        {onSheet && (
-          <button type="button" data-testid="table-insert-sheet" onClick={onSheet}>
-            <Icon name="slide.object" size={16} />
-            {t('slideMenus.spreadsheet')}
           </button>
         )}
       </div>

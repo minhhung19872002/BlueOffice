@@ -27,11 +27,6 @@ const BEVELS: [&str; 12] = [
     "hardEdge",
     "artDeco",
 ];
-
-/// A name of §20.1.10.9 `ST_BevelPresetType`.
-pub(super) fn is_bevel(name: &str) -> bool {
-    BEVELS.contains(&name)
-}
 /// Materials offered of §20.1.10.50 ST_PresetMaterialType.
 const MATERIALS: [&str; 11] = [
     "matte",
@@ -233,14 +228,14 @@ const SP3D: [&str; 5] = [
 ];
 
 /// `to` applied to the properties of one shape.
-pub(super) fn apply(p: &mut ShapeProps, to: &ThreeD) -> R<()> {
+fn apply(p: &mut ShapeProps, to: &ThreeD) -> R<()> {
     let mut sp = find(p, "a:sp3d")
         .cloned()
         .unwrap_or_else(|| XmlElement::new("a:sp3d"));
     for (name, bevel) in [("a:bevelT", &to.top), ("a:bevelB", &to.bottom)] {
         let Some(b) = bevel else { continue };
         let on = b.preset != "none";
-        if on && !is_bevel(&b.preset) {
+        if on && !BEVELS.contains(&b.preset.as_str()) {
             return refuse("badPreset");
         }
         let child = on.then(|| {

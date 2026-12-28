@@ -1101,7 +1101,6 @@ impl PdfDocument {
 
     pub(crate) fn saved(&mut self, bytes: Bytes) {
         self.bytes = bytes;
-        self.signed39.set(None);
         self.changed.clear();
         self.edit.structural = false;
         self.edit.lost = false;

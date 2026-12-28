@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { interceptClose, type CloseApi } from '../src/desktop';
-import type { SheetCommand, SheetHost } from '../src/sheet';
-import { SHEET_COMMAND_KINDS } from '../src/sheetCommandKinds';
+import type { SheetHost } from '../src/sheet';
 import {
   ChangeCount,
   countSheetChanges,
@@ -233,66 +232,6 @@ describe('unsaved changes of a workbook', () => {
     fails = false;
     await s.setInputs(0, [[0, 0, 'x']]);
     expect(changes.changed).toBe(true);
-  });
-
-  // Recovery copies and the question on closing go by this mark: every way to change a workbook.
-  const at = { sheet: 0, row: 0, col: 0 };
-  const range = { r0: 0, c0: 0, r1: 1, c1: 1 };
-  const ways: Record<string, (s: SheetHost) => Promise<unknown>> = {
-    'cells typed': (s) => s.setInputs(0, [[0, 0, 'x']]),
-    'text pasted': (s) =>
-      s.exec({ cmd: 'setInputs', sheet: 0, cells: [[0, 0, 'x']], pasted: true }),
-    'cells pasted': (s) => s.exec({ cmd: 'paste', ...at } as unknown as SheetCommand),
-    'objects pasted': (s) => s.exec({ cmd: 'pasteShapes', sheet: 0, data: '' } as SheetCommand),
-    'cells filled': (s) => s.exec({ cmd: 'autofill' } as unknown as SheetCommand),
-    'cells dragged away': (s) => s.exec({ cmd: 'cutTaken' } as unknown as SheetCommand),
-    'rows inserted': (s) => s.structural(0, true, 0, 1, false),
-    undo: (s) => s.undo(),
-    redo: (s) => s.redo(),
-    'pivot made': (s) => s.exec({ cmd: 'pivotCreate' } as unknown as SheetCommand),
-    'pivot refreshed': (s) => s.exec({ cmd: 'pivotRefresh' } as unknown as SheetCommand),
-    sorted: (s) => s.exec({ cmd: 'sort', sheet: 0, range } as unknown as SheetCommand),
-    'table made': (s) => s.exec({ cmd: 'createTable' } as unknown as SheetCommand),
-    'chart made': (s) => s.exec({ cmd: 'insertChart' } as unknown as SheetCommand),
-    'chart moved': (s) => s.exec({ cmd: 'moveChart' } as unknown as SheetCommand),
-    'several at once': (s) =>
-      s.exec({
-        cmd: 'batch',
-        cmds: [{ cmd: 'places' }, { cmd: 'merge' }],
-      } as unknown as SheetCommand),
-    'a command nobody listed': (s) => s.exec({ cmd: 'brandNew' } as unknown as SheetCommand),
-  };
-  it.each(Object.keys(ways))(
-    '%s: the workbook is unsaved, before and after a save',
-    async (way) => {
-      const changes = new ChangeCount();
-      const done = async () => true;
-      const s = countSheetChanges(
-        host({
-          setInputs: async () => {},
-          structural: async () => {},
-          undo: done,
-          redo: done,
-        }),
-        changes,
-      );
-      await ways[way]!(s);
-      expect(changes.changed).toBe(true);
-      changes.saved();
-      await ways[way]!(s);
-      expect(changes.changed).toBe(true);
-    },
-  );
-
-  it('every command that is not a question marks the workbook', async () => {
-    const wrong: string[] = [];
-    for (const [cmd, kind] of Object.entries(SHEET_COMMAND_KINDS)) {
-      if (cmd === 'batch' || cmd === 'copyShapes') continue;
-      const changes = new ChangeCount();
-      await countSheetChanges(host({}), changes).exec({ cmd } as unknown as SheetCommand);
-      if (changes.changed !== (kind !== 'read')) wrong.push(cmd);
-    }
-    expect(wrong).toEqual([]);
   });
 
   it('a change made while the file is written stays unsaved', async () => {

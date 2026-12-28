@@ -7,10 +7,10 @@
 //! of other kinds, destinations given by name, `/SE`, unknown entries — stays as it was.
 use crate::annot::text_obj;
 use crate::field_props::{action_dict, action_of, FieldActionKind};
-use crate::places39::Places;
 use crate::store::Document;
 use crate::{
-    action_target, dest_target, resolve, text_string, LinkTarget, OutlineItem, PdfDocument,
+    action_target, dest_target, resolve, text_string, LinkTarget, OutlineItem, PageInfo,
+    PdfDocument,
 };
 use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::HashSet;
@@ -43,11 +43,11 @@ impl OutlineItem {
 }
 
 /// An outline entry without its children.
-pub(crate) fn entry<'a>(
-    doc: &'a Document,
+pub(crate) fn entry(
+    doc: &Document,
     id: Option<ObjectId>,
-    d: &'a Dictionary,
-    to: &Places<'a>,
+    d: &Dictionary,
+    pages: &[PageInfo],
 ) -> OutlineItem {
     let title = d
         .get(b"Title")
@@ -58,10 +58,10 @@ pub(crate) fn entry<'a>(
     let target = d
         .get(b"Dest")
         .ok()
-        .and_then(|o| dest_target(doc, o, to, 0))
+        .and_then(|o| dest_target(doc, o, pages, 0))
         .or_else(|| {
             let a = resolve(doc, d.get(b"A").ok()?).as_dict().ok()?;
-            action_target(doc, a, to)
+            action_target(doc, a, pages)
         });
     let int = |k: &[u8]| {
         d.get(k)
@@ -197,7 +197,7 @@ impl PdfDocument {
                 .get_dictionary(ids[k])
                 .map_err(|e| e.to_string())?
                 .clone();
-            let was = entry(&self.doc, None, &d, &Places::new(&self.pages));
+            let was = entry(&self.doc, None, &d, &self.pages);
             if was.title != it.title || !d.has(b"Title") {
                 d.set("Title", text_obj(&it.title));
             }
@@ -266,8 +266,7 @@ impl PdfDocument {
     #[must_use]
     pub fn outline_action(&self, id: ObjectId) -> Option<FieldActionKind> {
         let d = self.doc.get_dictionary(id).ok()?;
-        if let Some(LinkTarget::Page { index, .. }) =
-            entry(&self.doc, None, d, &Places::new(&self.pages)).target
+        if let Some(LinkTarget::Page { index, .. }) = entry(&self.doc, None, d, &self.pages).target
         {
             return Some(FieldActionKind::GoTo(index));
         }

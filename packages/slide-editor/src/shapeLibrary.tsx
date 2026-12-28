@@ -76,9 +76,6 @@ const ALL = new Map<string, { name: string; path: string }>([
   ),
 ]);
 
-/** Name and drawing of the shape a command inserts. */
-export const shapeOf = (id: string) => ALL.get(id);
-
 export function recentShapes(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(RECENT) ?? '[]');

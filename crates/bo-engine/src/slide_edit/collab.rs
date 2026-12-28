@@ -97,8 +97,6 @@ struct Parts {
     extra: Vec<Extra>,
     /// Slide and notes page size (§19.2.1.39 sldSz, §19.2.1.23 notesSz).
     size: (SlideSize, SlideSize),
-    /// Number of the first slide (§19.2.1.26 firstSlideNum).
-    first_number: usize,
 }
 
 impl Parts {
@@ -110,7 +108,6 @@ impl Parts {
             rels: p.info.rels.clone(),
             extra: p.extra.clone(),
             size: (p.slide_size.clone(), p.notes_size.clone()),
-            first_number: p.first_slide_number(),
         }
     }
 
@@ -149,16 +146,12 @@ impl Parts {
             serde_json::to_string(&(&self.rels, &self.extra)),
         );
         put("ps".into(), serde_json::to_string(&self.size));
-        put("pn".into(), serde_json::to_string(&self.first_number));
         m
     }
 }
 
 fn is_part_key(k: &str) -> bool {
-    matches!(k, "pp" | "ps" | "pn")
-        || k.starts_with("sm:")
-        || k.starts_with("sl:")
-        || k.starts_with("th:")
+    k == "pp" || k == "ps" || k.starts_with("sm:") || k.starts_with("sl:") || k.starts_with("th:")
 }
 
 /// Shared keys of the deck's layouts, masters and themes (index-aligned).
@@ -893,13 +886,7 @@ impl Engine {
                     .get("ps")
                     .and_then(|j| serde_json::from_str::<(SlideSize, SlideSize)>(j).ok())
                     .unwrap_or_else(|| (before.slide_size.clone(), before.notes_size.clone()));
-                let first_number = c
-                    .meta
-                    .get("pn")
-                    .and_then(|j| j.parse().ok())
-                    .unwrap_or(before.first_number);
                 let after = PresFields {
-                    first_number,
                     rels,
                     extra,
                     layouts,

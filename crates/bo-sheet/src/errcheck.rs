@@ -14,11 +14,8 @@
 //!   (§18.8.33 `protection/@locked`).
 
 use bo_formula::{format_with, parse_with, ParseOptions, RefStyle};
-use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, RawXml, Workbook, Worksheet};
+use bo_model::sheet::{CellRange, CellRef, CellValue, RawXml, Workbook, Worksheet};
 use serde::{Deserialize, Serialize};
-use std::borrow::Borrow;
-use std::collections::BTreeMap;
-use std::ops::Bound;
 
 use crate::calcopts::{element, escape};
 
@@ -102,9 +99,6 @@ impl ErrorRules {
     }
 }
 
-/// Cells of one [`check_step`], a formula counting ten.
-const STEP_COST: usize = 100_000;
-
 /// One flagged cell.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,87 +135,15 @@ pub fn check(
     let Some(ws) = wb.sheets.get(sheet) else {
         return Vec::new();
     };
-    check_cells(wb, sheet, *rules, engine, number, ws.cells.iter())
-}
-
-/// [`check`] of the cells of `areas` in rows that are shown (the ones on the screen).
-pub fn check_areas(
-    wb: &Workbook,
-    sheet: usize,
-    rules: &ErrorRules,
-    engine: Option<&bo_formula::Workbook>,
-    number: &dyn Fn(&str) -> Option<f64>,
-    areas: &[CellRange],
-) -> Vec<Finding> {
-    let Some(ws) = wb.sheets.get(sheet) else {
-        return Vec::new();
-    };
-    let mut cells = BTreeMap::new();
-    for a in areas {
-        // From cell to cell: an area may span many hidden rows, or rows that are wide.
-        let last = (a.last.row, a.last.col);
-        let mut from = (a.first.row, a.first.col);
-        while from <= last {
-            let Some((&(row, col), cell)) = ws.cells.range(from..=last).next() else {
-                break;
-            };
-            from = if col < a.first.col {
-                (row, a.first.col)
-            } else if col > a.last.col || ws.rows.get(&row).is_some_and(|r| r.hidden) {
-                (row + 1, a.first.col)
-            } else {
-                cells.insert((row, col), cell);
-                (row, col + 1)
-            };
-        }
-    }
-    check_cells(wb, sheet, *rules, engine, number, cells.into_iter())
-}
-
-/// A part of [`check`]: the cells from `from` on, as many as take a moment, and the cell to go
-/// on from (`None`: the last cell was checked).
-pub fn check_step(
-    wb: &Workbook,
-    sheet: usize,
-    rules: &ErrorRules,
-    engine: Option<&bo_formula::Workbook>,
-    number: &dyn Fn(&str) -> Option<f64>,
-    from: (u32, u32),
-) -> (Vec<Finding>, Option<(u32, u32)>) {
-    let Some(ws) = wb.sheets.get(sheet) else {
-        return (Vec::new(), None);
-    };
-    let mut cost = 0;
-    let part = ws.cells.range(from..).take_while(|(_, cell)| {
-        // A formula is parsed, and its neighbours with it.
-        cost += if cell.formula.is_some() { 10 } else { 1 };
-        cost <= STEP_COST
-    });
-    let part: Vec<_> = part.collect();
-    let next = part.last().and_then(|(&(row, col), _)| {
-        let after = (Bound::Excluded((row, col)), Bound::Unbounded);
-        ws.cells.range(after).next().map(|(&at, _)| at)
-    });
-    let found = check_cells(wb, sheet, *rules, engine, number, part.into_iter());
-    (found, next)
-}
-
-fn check_cells<'a>(
-    wb: &Workbook,
-    sheet: usize,
-    rules: ErrorRules,
-    engine: Option<&bo_formula::Workbook>,
-    number: &dyn Fn(&str) -> Option<f64>,
-    cells: impl Iterator<Item = (impl Borrow<(u32, u32)>, &'a Cell)>,
-) -> Vec<Finding> {
-    let Some(ws) = wb.sheets.get(sheet) else {
-        return Vec::new();
-    };
     let ignored = ignored(ws);
+    let mut keys: Vec<(u32, u32)> = ws.cells.keys().copied().collect();
+    keys.sort_unstable();
     let mut out = Vec::new();
     let mut r1c1 = std::collections::HashMap::new();
-    for (at, cell) in cells {
-        let &(row, col) = at.borrow();
+    for (row, col) in keys {
+        let Some(cell) = ws.cells.get(&(row, col)) else {
+            continue;
+        };
         let at = CellRef::new(row, col);
         let skip = |rule: ErrorRule| {
             !rules.on(rule)
@@ -573,17 +495,6 @@ mod tests {
         assert_eq!(all[1].empty.as_deref(), Some("Z9"));
         assert_eq!(all[3].suggestion.as_deref(), Some("A2*2"));
         assert_eq!(all[4].number, Some(42.0));
-        // The cells on the screen, and the sheet in steps.
-        let area = |r0, c0, r1, c1| CellRange::new(CellRef::new(r0, c0), CellRef::new(r1, c1));
-        let near = |areas: &[CellRange]| {
-            check_areas(&wb, 0, &ErrorRules::default(), Some(&fw), &num, areas)
-        };
-        assert_eq!(near(&[area(0, 0, 9, 9)]), all);
-        assert_eq!(near(&[area(1, 0, 1, 9), area(0, 3, 1, 4)]), all[1..]);
-        assert_eq!(near(&[area(0, 1, 2, 1)]), all[3..4]);
-        let step = |at| check_step(&wb, 0, &ErrorRules::default(), Some(&fw), &num, at);
-        assert_eq!(step((0, 0)), (all.clone(), None));
-        assert_eq!(step((1, 0)), (all[3..].to_vec(), None));
         // Turning a rule off, then ignoring one finding (saved as ignoredError).
         let rules = ErrorRules {
             unlocked_formula: false,

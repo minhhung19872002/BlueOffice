@@ -131,12 +131,6 @@ impl Painter for Listener31<'_> {
         self.to
             .page_part_rotated(index, src, dest, opacity, degrees);
     }
-    fn push_mask(&mut self, rect: [f32; 4], mask: &bo_raster::soft_edge::AlphaMask) -> bool {
-        self.to.push_mask(rect, mask)
-    }
-    fn pop_mask(&mut self) {
-        self.to.pop_mask();
-    }
     fn layer_begin(&mut self, id: usize, rect: [f32; 4], key: u64) -> bool {
         self.to.layer_begin(id, rect, key)
     }

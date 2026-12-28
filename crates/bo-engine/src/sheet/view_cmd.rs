@@ -102,15 +102,12 @@ pub enum ViewCommand {
         col: u32,
     },
     /// The sheet shown first and where each sheet was left →
-    /// `{ active, group, sheets: [{ active, range, topLeft }] }` ([`super::places`]).
+    /// `{ active, sheets: [{ active, range, topLeft }] }` ([`super::places`]).
     Places,
     /// Notes both for the next save (no undo step).
     SetPlaces {
         /// The sheet that is shown.
         active: usize,
-        /// Sheets selected together with it.
-        #[serde(default)]
-        group: Vec<usize>,
         #[serde(default)]
         sheets: Vec<super::places::Place>,
     },
@@ -331,13 +328,9 @@ impl SheetEngine {
                 let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
                 Ok(super::places::places(wb))
             }
-            ViewCommand::SetPlaces {
-                active,
-                group,
-                sheets,
-            } => {
+            ViewCommand::SetPlaces { active, sheets } => {
                 let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
-                super::places::set_places(wb, active, &group, &sheets);
+                super::places::set_places(wb, active, &sheets);
                 Ok(Value::Null)
             }
             ViewCommand::PageBreakPreview { sheet } => self.break_preview(sheet),

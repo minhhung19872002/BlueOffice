@@ -136,7 +136,7 @@ fn field(kind: &str, slide: usize, text: &str) -> TextRun {
 }
 
 /// The runs of a placeholder of `kind` on slide `i`.
-fn runs_for(kind: &str, i: usize, first: usize, spec: &HfSpec) -> Vec<TextRun> {
+fn runs_for(kind: &str, i: usize, spec: &HfSpec) -> Vec<TextRun> {
     match kind {
         "dt" => match &spec.date {
             Some(d) if d.auto => vec![field("datetime1", i, &d.text)],
@@ -151,7 +151,7 @@ fn runs_for(kind: &str, i: usize, first: usize, spec: &HfSpec) -> Vec<TextRun> {
             text: spec.footer.clone().unwrap_or_default(),
         }],
         // The cached text is the number itself; it is drawn from the slide's position.
-        _ => vec![field("slidenum", i, &(i + first).to_string())],
+        _ => vec![field("slidenum", i, &(i + 1).to_string())],
     }
 }
 
@@ -204,7 +204,6 @@ pub fn cmd_header_footer(
     if targets.is_empty() || targets.iter().any(|&i| i >= n) {
         return refuse("noSlide");
     }
-    let first = tx.pres.first_slide_number();
     for i in targets {
         let title = is_title_slide(tx.pres, i);
         let layout = tx.pres.slides[i].layout;
@@ -223,7 +222,7 @@ pub fn cmd_header_footer(
             match (want, at) {
                 (true, Some(k)) => {
                     let mut node = tx.pres.slides[i].data.shapes[k].clone();
-                    set_runs(&mut node, runs_for(kind, i, first, spec));
+                    set_runs(&mut node, runs_for(kind, i, spec));
                     tx.replace_node(i, &[k], node)?;
                 }
                 (true, None) => {
@@ -242,7 +241,7 @@ pub fn cmd_header_footer(
                     else {
                         continue;
                     };
-                    set_runs(&mut node, runs_for(kind, i, first, spec));
+                    set_runs(&mut node, runs_for(kind, i, spec));
                     let len = tx.pres.slides[i].data.shapes.len();
                     tx.insert_nodes(i, &[], len, vec![node])?;
                 }

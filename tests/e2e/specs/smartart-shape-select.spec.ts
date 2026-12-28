@@ -61,8 +61,8 @@ async function pickFlow(page: Page, frame: Locator) {
   await expect(mark).toHaveAttribute('data-node', '0');
   // Add Shape › After acts on the shape picked: the new one comes second.
   await page.getByRole('tab', { name: TAB }).click();
-  await page.getByTestId('smartart.addShape-menu').click();
-  await cmd(page, 'smartart.addAfter').click();
+  await page.getByTestId('smartart-add-shape').click();
+  await page.getByTestId('smartart-addAfter').click();
   await page.getByTestId('smartart-pane-toggle').click();
   await expect(page.getByTestId('smartart-pane')).toBeVisible();
   expect(await lines(page)).toEqual(['Tiếp nhận', '', 'Xử lý', 'Trả kết quả']);

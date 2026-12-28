@@ -192,9 +192,7 @@ pub fn split_outlines(page: &PageList) -> Option<(Vec<OutlinePath>, PageList)> {
             | Command::PushClipPath { .. }
             | Command::PopClip
             | Command::PushOpacity { .. }
-            | Command::PopOpacity
-            | Command::PushGroup { .. }
-            | Command::PopGroup => rest.push(c.clone()),
+            | Command::PopOpacity => rest.push(c.clone()),
             Command::Glyphs { .. } => {
                 text = true;
                 rest.push(c.clone());

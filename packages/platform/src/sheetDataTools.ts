@@ -18,17 +18,6 @@ interface At {
   col: number;
 }
 
-/** Settings of a sheet's outline (§18.3.1.61 `outlinePr`). */
-// A type alias, so that the command stays assignable to `{ cmd: string; [k: string]: unknown }`.
-export type OutlineOptions = {
-  /** Summary rows are below their detail. */
-  below: boolean;
-  /** Summary columns are to the right of their detail. */
-  right: boolean;
-  /** New groups style their summaries. */
-  styles: boolean;
-};
-
 /** How Text to Columns cuts a cell (`bo_sheet::datatools::SplitMode`). */
 export type TextSplitMode =
   | {
@@ -178,15 +167,6 @@ export type DataToolsCommand =
     }
   | { cmd: 'autoOutline'; sheet: number; range?: Rng | null }
   | { cmd: 'clearOutline'; sheet: number; range?: Rng | null }
-  /** → {@link OutlineOptions}. */
-  | { cmd: 'outlineOptions'; sheet: number }
-  /** `apply`: the summaries there are (in `range`) get their styles now. */
-  | ({
-      cmd: 'setOutlineOptions';
-      sheet: number;
-      apply?: boolean;
-      range?: Rng | null;
-    } & Partial<OutlineOptions>)
   | { cmd: 'outlineShowLevel'; sheet: number; rows: boolean; level: number }
   | { cmd: 'outlineDetail'; sheet: number; rows: boolean; at: number; show: boolean }
   | { cmd: 'invalidCells'; sheet: number };

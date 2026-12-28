@@ -5,8 +5,8 @@
 use super::ex_style::{ink, readable, size, spelled, unite, ExFill, Words};
 use super::{
     auto_layout, automatic_scale, bins, circle, fmt_num, hline, look, polyline, quartiles, rect,
-    squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look, Ser, AXIS,
-    GRID, TEXT,
+    short_num, squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look,
+    Ser, AXIS, GRID, TEXT,
 };
 use crate::numfmt::Locale;
 use bo_model::sheet::{AxisOptions, Chart, ChartKind, ChartPlot};
@@ -794,7 +794,7 @@ fn columns(
             .map(|(i, (a, z, n))| {
                 // The first bin holds its lower bound.
                 let open = if i == 0 { '[' } else { '(' };
-                let name = format!("{open}{}, {}]", fmt_num(a, locale), fmt_num(z, locale));
+                let name = format!("{open}{}, {}]", short_num(a, locale), short_num(z, locale));
                 (name, n as f64)
             })
             .unzip()
@@ -1149,15 +1149,17 @@ fn sunburst(
                     stroke: line.map(|(c, w)| border(c, w as f32)),
                 }),
             }
-            let Some(labels) = look.labels.as_ref().filter(|d| d.category) else {
+            let Some(labels) = look.labels.as_ref().filter(|d| d.category || level == 0) else {
                 continue;
             };
-            // The value stands with the leaves.
-            let text = if level == 0 && labels.value {
+            // The value stands with the leaves, also without the names.
+            let text = if level == 0 && (labels.value || labels.series) {
                 look.label_text(&s.name, text, vals[part[0]], None, cx.locale)
                     .unwrap_or_default()
-            } else {
+            } else if labels.category {
                 text.to_owned()
+            } else {
+                String::new()
             };
             let middle = inner + ring / 2.0;
             let lines = broken(&text, ring + 0.2 - 2.0 * side, (font, ink), label);

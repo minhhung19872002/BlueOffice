@@ -204,11 +204,6 @@ macro_rules! merge_opts {
 pub fn merge_body(base: &mut BodyProps, over: &BodyProps) {
     merge_opts!(base, over; l_ins, t_ins, r_ins, b_ins, anchor, anchor_ctr, wrap, num_col,
         spc_col, rot, vert, autofit);
-    // §21.1.2.1.1 bodyPr@upright (not modelled).
-    if let Some(u) = over.attrs.iter().find(|(n, _)| n == "upright") {
-        base.attrs.retain(|(n, _)| n != "upright");
-        base.attrs.push(u.clone());
-    }
 }
 
 /// Effective bodyPr: master → layout → slide.

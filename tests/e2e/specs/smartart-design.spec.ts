@@ -113,8 +113,8 @@ async function designFlow(page: Page, openPane: () => Promise<void>, undo: () =>
   // Add Shape › After, with the first shape current (its line in the pane has the caret).
   await openPane();
   await page.getByTestId('smartart-pane-line-0').click();
-  await page.getByTestId('smartart.addShape-menu').click();
-  await cmd(page, 'smartart.addAfter').click();
+  await page.getByTestId('smartart-add-shape').click();
+  await page.getByTestId('smartart-addAfter').click();
   await expect(pane.locator('li')).toHaveCount(5);
   expect((await lines(page))[1]).toEqual(['', 0]);
   await page.getByTestId('smartart-pane-close').click();
@@ -134,7 +134,7 @@ async function designFlow(page: Page, openPane: () => Promise<void>, undo: () =>
   await page.getByTestId('smartart-gallery-cycle').click();
   await expect(page.getByTestId('smartart-live-preview')).toHaveCount(0);
   // Change Colours, then Reset Graphic back to the default colours.
-  await page.getByTestId('smartart.colors-menu').click();
+  await page.getByTestId('smartart-colors-menu').click();
   await page.getByTestId('smartart-colors-list-green').click();
   await expectDiagram(page, {
     text: 'Tiếp nhận\nXử lý\nTrả kết quả\nLưu trữ',
@@ -188,7 +188,6 @@ test('BlueSlide: text pane, Design tab and Convert to text', async ({ page }) =>
   mkdirSync(outDir, { recursive: true });
   copyFileSync(saved, join(outDir, 'web-smartart-design.pptx'));
   await page.getByRole('tab', { name: TAB }).click();
-  await page.getByTestId('smartart.convert-menu').click();
   await cmd(page, 'smartart.toText').click();
   await expect(page.getByRole('tab', { name: TAB })).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -111,18 +111,18 @@ describe('desktop recent files', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('keeps the 50 most recent files, newest first, without duplicates', async () => {
+  it('keeps the 20 most recent files, newest first, without duplicates', async () => {
     const p = createDesktopPlatform({ invoke: (async () => null) as unknown as Invoke });
     expect(await p.shell.recentFiles()).toEqual([]);
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; i < 25; i++) {
       await p.shell.addRecentFile({ name: `f${i}.docx`, path: `C:\\d\\f${i}.docx`, openedAt: i });
     }
     await p.shell.addRecentFile({ name: 'f10.docx', path: 'C:\\d\\f10.docx', openedAt: 99 });
     const list = await p.shell.recentFiles();
-    expect(list).toHaveLength(50);
+    expect(list).toHaveLength(20);
     expect(list[0]).toEqual({ name: 'f10.docx', path: 'C:\\d\\f10.docx', openedAt: 99 });
     expect(list.filter((f) => f.path.endsWith('f10.docx'))).toHaveLength(1);
-    expect(list[1]!.name).toBe('f54.docx');
+    expect(list[1]!.name).toBe('f24.docx');
     // Stored under the desktop key (the web app keeps its own list).
     expect([...store.map.keys()]).toEqual(['blueoffice.desktop.recent']);
   });

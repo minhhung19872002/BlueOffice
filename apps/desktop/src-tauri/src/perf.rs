@@ -56,22 +56,13 @@ pub fn mark(event: &str, data: Option<serde_json::Value>) {
 
 /// Runs `f`, logging how long it took as an `engine` event of command `cmd`.
 pub fn timed<T>(cmd: &str, f: impl FnOnce() -> T) -> T {
-    timed_of(cmd, "", f)
-}
-
-/// [`timed`] of a bridge call that carries a command as JSON: its name is logged as `of`.
-pub fn timed_of<T>(cmd: &str, json: &str, f: impl FnOnce() -> T) -> T {
     if !enabled() {
         return f();
     }
-    let of = (json.split_once("\"cmd\":\"")).and_then(|(_, r)| r.split('"').next());
     let start = Instant::now();
     let out = f();
     let ms = start.elapsed().as_secs_f64() * 1000.0;
-    mark(
-        "engine",
-        Some(serde_json::json!({ "cmd": cmd, "of": of, "ms": ms })),
-    );
+    mark("engine", Some(serde_json::json!({ "cmd": cmd, "ms": ms })));
     out
 }
 

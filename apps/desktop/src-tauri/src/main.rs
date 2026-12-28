@@ -23,7 +23,6 @@ mod printer_cmds;
 mod query_cmds;
 mod sheet_cmds;
 mod shell;
-mod side_save;
 mod sign_cmds;
 mod slide_cmds;
 mod update;
@@ -150,7 +149,7 @@ fn engine_command(state: EngineState, json: String) -> Result<String, String> {
     if measuring {
         e.set_layout_timing(true);
     }
-    let result = perf::timed_of("engine_command", &json, || e.command_json(&json));
+    let result = perf::timed("engine_command", || e.command_json(&json));
     if measuring {
         if let Some(elapsed) = e.take_layout_time() {
             perf::mark(
@@ -182,9 +181,21 @@ fn engine_media(state: EngineState, name: String) -> Result<Response, String> {
 }
 
 #[tauri::command]
+fn engine_save_docx(state: EngineState) -> Result<Response, String> {
+    let e = state.0.lock().map_err(|e| e.to_string())?;
+    e.save_docx().map(Response::new).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn engine_slide_notes(state: EngineState, index: usize) -> Result<String, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     e.slide_notes(index).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn engine_save_pptx(state: EngineState) -> Result<Response, String> {
+    let e = state.0.lock().map_err(|e| e.to_string())?;
+    e.save_pptx().map(Response::new).map_err(|e| e.to_string())
 }
 
 /// The current state goes into a file now; the number is for `engine_mark_saved`.
@@ -659,15 +670,12 @@ async fn cache_put(app: tauri::AppHandle, request: Request<'_>) -> Result<(), St
         .and_then(|v| v.to_str().ok())
         .map(percent_decode)
         .ok_or("missing x-cache-key")?;
-    store(&cache_path(&app, &key)?, &raw_body(&request)?)
-}
-
-/// Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
-fn store(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let path = cache_path(&app, &key)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    bo_savefile::write(path, bytes)
+    // Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
+    bo_savefile::write(&path, &raw_body(&request)?)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -979,7 +987,7 @@ fn main() {
             perf::mark("setup-done", None);
             Ok(())
         })
-        .invoke_handler(side_save::around::<tauri::Wry>(tauri::generate_handler![
+        .invoke_handler(tauri::generate_handler![
             chrome_cmds::chrome_info,
             chrome_cmds::input_language,
             oidc_cmds::oidc_loopback_start,
@@ -1003,7 +1011,9 @@ fn main() {
             engine_command,
             engine_insert_image,
             engine_media,
+            engine_save_docx,
             engine_slide_notes,
+            engine_save_pptx,
             engine_begin_save,
             engine_mark_saved,
             slide_cmds::engine_slide_command,
@@ -1037,8 +1047,6 @@ fn main() {
             printer_cmds::engine_print_to,
             printer_cmds::sheet_print_to,
             printer_cmds::reveal_file,
-            printer_cmds::file_times,
-            printer_cmds::list_folder,
             startup_file,
             startup_link,
             server_url,
@@ -1046,8 +1054,6 @@ fn main() {
             open_url,
             cache_get,
             cache_put,
-            side_save::copy_store,
-            side_save::copy_forget,
             cache_delete,
             open_window,
             list_displays,
@@ -1068,7 +1074,7 @@ fn main() {
             sign_cmds::sign_token_certificates,
             set_title,
             perf::perf_mark
-        ]))
+        ])
         .run({
             let context = tauri::generate_context!();
             perf::mark("context-ready", None);

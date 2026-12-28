@@ -191,7 +191,6 @@ fn show_setup_round_trips_and_keeps_other_parts() {
         show_type: ShowType::Kiosk,
         restart_ms: 60_000,
         looped: true,
-        narration: false,
         animation: false,
         range: SlideRange::Custom { id: 0 },
         pen_color: Some("FF0000".into()),
@@ -261,7 +260,7 @@ fn show_setup_creates_the_properties_part() {
     let bytes = save(&e, "present-new-props.pptx");
     let props = part_text(&bytes, "/ppt/presProps.xml");
     assert!(
-        props.contains(r#"<p:showPr showNarration="1"><p:browse/><p:sldAll/></p:showPr>"#),
+        props.contains("<p:showPr><p:browse/><p:sldAll/></p:showPr>"),
         "{props}"
     );
     let rels = part_text(&bytes, "/ppt/_rels/presentation.xml.rels");

@@ -170,9 +170,7 @@ describe('ErrorCheckDialog', () => {
 
   it('walks the findings, fixes and ignores them', async () => {
     let list = findings;
-    const { host, calls } = fakeHost((cmd) =>
-      cmd.cmd === 'errorCheck' ? { found: list, next: null } : { ok: true },
-    );
+    const { host, calls } = fakeHost((cmd) => (cmd.cmd === 'errorCheck' ? list : { ok: true }));
     const onGoto = vi.fn();
     const onDone = vi.fn();
     wrap(
@@ -212,33 +210,6 @@ describe('ErrorCheckDialog', () => {
     expect(onDone).toHaveBeenCalledTimes(2);
   });
 
-  it('asks for the findings of a large sheet part by part', async () => {
-    const { host, calls } = fakeHost((cmd) => {
-      const first = cmd.cmd === 'errorCheck' && cmd.from?.[0] === 0;
-      return first
-        ? { found: [findings[0]], next: [900, 2] }
-        : { found: [findings[1]], next: null };
-    });
-    wrap(
-      <ErrorCheckDialog
-        host={host}
-        sheet={0}
-        rules={DEFAULT_RULES}
-        onRules={() => {}}
-        onGoto={() => {}}
-        onEvaluate={() => {}}
-        onDone={() => {}}
-        onClose={() => {}}
-        fail={fail}
-      />,
-    );
-    expect((await screen.findByTestId('err-cell')).textContent).toBe('B2');
-    expect(calls.map((c) => (c.cmd === 'errorCheck' ? c.from : null))).toEqual([
-      [0, 0],
-      [900, 2],
-    ]);
-  });
-
   it('passes the rules and toggles one', async () => {
     const { host, calls } = fakeHost(() => []);
     const onRules = vi.fn();
@@ -260,7 +231,6 @@ describe('ErrorCheckDialog', () => {
       cmd: 'errorCheck',
       sheet: 3,
       rules: { ...DEFAULT_RULES, emptyRef: false },
-      from: [0, 0],
     });
     fireEvent.click(screen.getByTestId('err-rules-toggle'));
     fireEvent.click(screen.getByTestId('err-rule-evalError'));
@@ -400,9 +370,7 @@ describe('ErrorMarks', () => {
       />,
     );
     await waitFor(() => expect(screen.getAllByTestId('error-mark')).toHaveLength(2));
-    // Only the cells on the screen are checked.
-    const view = { sheet: 0, scrollX: 0, scrollY: 0, width: 800, height: 600, zoom: 1 };
-    expect(calls[0]).toEqual({ cmd: 'errorCheck', sheet: 0, rules: DEFAULT_RULES, view });
+    expect(calls[0]).toEqual({ cmd: 'errorCheck', sheet: 0, rules: DEFAULT_RULES });
     // The active cell (B1, a number stored as text): convert it.
     fireEvent.click(screen.getByTestId('error-tag'));
     expect(screen.getByTestId('error-tag-menu').textContent).toContain(

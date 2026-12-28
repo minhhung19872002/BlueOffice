@@ -17,11 +17,6 @@ import type { SlideController } from './controller';
 
 type Equations = NonNullable<SlideEditResult['equation']>;
 type Ctrl = Pick<SlideController, 'run' | 'query'>;
-/** What the Equation tab needs of an editor; the sheet has its own. */
-export interface EquationRunner {
-  run: (cmd: SlideCommand) => Promise<unknown>;
-  query: (cmd: SlideCommand) => Promise<Pick<SlideEditResult, 'structures'> | null>;
-}
 
 /** The equations of the selected box, `null` when it has none that can be edited. */
 export async function selectedEquations(ctrl: Ctrl): Promise<Equations | null> {
@@ -61,7 +56,7 @@ export function slideEquationTab({
   after,
 }: {
   t: (key: string) => string;
-  ctrl: EquationRunner;
+  ctrl: Ctrl;
   /** Equation ▾. */
   menu: RibbonItem;
   item: (id: string, label: string) => RibbonItem;
@@ -123,28 +118,17 @@ export function slideEquationTab({
 }
 
 /** The commands of the Equation tab; `latex` hears which linear form is in use. */
-export function registerEquationCommands<
-  S extends { isEquation?: boolean; shapeEquation?: boolean },
->(
+export function registerEquationCommands<S extends { isEquation?: boolean }>(
   registry: CommandRegistry<S>,
-  run: (cmd: SlideCommand) => Promise<unknown>,
-  {
-    latex,
-    inText,
-    after,
-  }: {
-    latex: (on: boolean) => void;
-    /** Whether what is typed in the equation is ordinary text. */
-    inText: () => boolean;
-    after: () => void;
-  },
+  ctrl: SlideController,
+  { latex, after }: { latex: (on: boolean) => void; after: () => void },
 ): void {
   const add = (id: string, cmd: () => SlideCommand) =>
     registry.register({
       id: `equation.${id}`,
-      isEnabled: (s) => !!(s.isEquation ?? s.shapeEquation),
+      isEnabled: (s) => !!s.isEquation,
       run: async () => {
-        await run(cmd());
+        await ctrl.run(cmd());
         after();
       },
     });
@@ -154,7 +138,7 @@ export function registerEquationCommands<
   };
   add('unicode', form(false));
   add('latex', form(true));
-  add('text', () => ({ cmd: 'mathText', on: !inText() }));
+  add('text', () => ({ cmd: 'mathText', on: !ctrl.last?.math?.text }));
   add('professional', () => ({ cmd: 'mathFormat', linear: false }));
   add('linear', () => ({ cmd: 'mathFormat', linear: true }));
   add('professionalAll', () => ({ cmd: 'mathFormat', linear: false, all: true }));

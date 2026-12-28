@@ -16,29 +16,22 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  overflow-y: auto;
-  max-height: 40vh;
 }
 
-/* The name, then three layouts a row. */
 .category {
-  display: grid;
-  grid-template-columns: 82px repeat(3, minmax(0, 1fr));
-  align-items: center;
-  gap: 4px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
 }
 
 .categoryName {
-  grid-row: 1 / span 2;
-  align-self: start;
-  padding-top: 12px;
+  flex: 0 0 110px;
   font-weight: 600;
 }
 
 .form label.layout {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: center;
+  display: inline;
 }
 
 .nodeBar {

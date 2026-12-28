@@ -351,9 +351,6 @@ impl SheetEngine {
         let mut left = objects.len() > MAX_OBJECTS;
         objects.truncate(MAX_OBJECTS);
         let wb = self.wb()?;
-        for o in &mut objects {
-            o.take_values(wb, clip.sheet, &self.locale);
-        }
         let ws = &wb.sheets[clip.sheet];
         let mut book = Workbook {
             sheets: vec![slim(ws, &clip)],

@@ -10,24 +10,21 @@
 import { useTranslation } from '@blueoffice/i18n';
 import {
   dropsMacros,
-  openExtensions,
   saveVariants,
   variantOf,
   type DocProperties,
-  type DocPropertiesChange,
-  type FolderContents,
+  type EditableDocProperty,
   type InspectReport,
   type RecentFile,
   type VariantApp,
 } from '@blueoffice/platform';
 import {
   Backstage,
+  BackstageBlank,
   BackstageColumns,
   BackstageCommands,
+  BackstageFiles,
   BackstageFormats,
-  BackstageRecent,
-  BackstageMore,
-  BackstageTemplates,
   hasIcon,
   Icon,
   setDensity,
@@ -47,10 +44,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { CheckTab } from './CheckDocument';
 import type { RecoveryCopy } from './autosaveSlots';
 import type { FilePlaceAccess } from './FilePlace';
-import { templatesOf } from './fileTemplates';
 import { INFO_COMMANDS, InfoPage, type InfoFact } from './InfoPage';
 import styles from './Editor.module.css';
-import { folderList, foldersOf, recentRows } from './recentRows';
 import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref';
 
 /** Access to the app's command registry. */
@@ -76,13 +71,7 @@ const TOGGLE_GROUPS = [
 /** Reads / changes the document properties (`docProperties` / `setDocProperties`). */
 export interface BackstagePropertiesAccess {
   load(): Promise<DocProperties | null>;
-  save(change: DocPropertiesChange): Promise<DocProperties | null>;
-}
-
-/** Notes in the properties that the document was printed now (§11.1 `cp:lastPrinted`). */
-export function notePrinted(properties: Pick<BackstagePropertiesAccess, 'save'> | undefined): void {
-  const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
-  void properties?.save({ lastPrinted: now }).catch(() => {});
+  save(change: Partial<Pick<DocProperties, EditableDocProperty>>): Promise<DocProperties | null>;
 }
 
 export type BackstagePageId =
@@ -102,12 +91,7 @@ export interface FileBackstageProps {
   macros?: boolean;
   properties?: BackstagePropertiesAccess;
   /** Recent files and the user's settings (pinned files). */
-  shell: SettingStore & {
-    recentFiles(): Promise<RecentFile[]>;
-    listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
-  };
-  /** Starts a file from the template `id`, called `name` (absent: only a blank one). */
-  onTemplate?: (id: string, name: string) => void;
+  shell: SettingStore & { recentFiles(): Promise<RecentFile[]> };
   /** Opens a recent / pinned file by path (absent: the platform cannot, e.g. the web). */
   openPath?: (path: string) => void;
   /** Save As one of the app's document types (`saveVariants`, or `odf`). */
@@ -251,16 +235,6 @@ export const OTHER_FORMATS: Record<VariantApp, readonly (readonly [string, strin
   ],
 };
 
-/** Templates shown on the Home page beside the blank file. */
-const HOME_TEMPLATES = 4;
-
-/** Files offered while looking into a folder. */
-const FOLDER_EXTENSIONS: Readonly<Record<VariantApp, readonly string[]>> = {
-  doc: [...openExtensions('doc'), '.doc', '.dot', '.odt'],
-  sheet: [...openExtensions('sheet'), '.xlsb', '.xls', '.ods', '.csv'],
-  slide: [...openExtensions('slide'), '.ppt', '.odp'],
-};
-
 const DENSITIES = ['normal', 'compact', 'touch'] as const;
 
 /** The File screen of an app. */
@@ -273,10 +247,6 @@ export function FileBackstage(p: FileBackstageProps) {
   const [report, setReport] = useState<InspectReport | null>(null);
   const [copies, setCopies] = useState<RecoveryCopy[]>([]);
   const [recent, setRecent] = useState<RecentFile[]>([]);
-  /** When the screen opened: today's files are those since that day began. */
-  const [openedAt, setOpenedAt] = useState(0);
-  /** The folder looked into on the Open page. */
-  const [folder, setFolder] = useState<FolderContents | null>(null);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
   const density = useDensity();
   /** Options › Save: AutoRecover on / off and its interval. */
@@ -300,7 +270,6 @@ export function FileBackstage(p: FileBackstageProps) {
       setPage(p.initialPage ?? (hasDocument ? 'info' : 'home'));
       setProps(null);
       setReport(null);
-      setFolder(null);
     }
   }
   useEffect(() => {
@@ -310,11 +279,7 @@ export function FileBackstage(p: FileBackstageProps) {
       (v) => live && setPath(v),
     );
     void shell.recentFiles().then(
-      (r) => {
-        if (!live) return;
-        setOpenedAt(Date.now());
-        setRecent(r);
-      },
+      (r) => live && setRecent(r),
       () => {},
     );
     if (properties && hasDocument) {
@@ -371,20 +336,19 @@ export function FileBackstage(p: FileBackstageProps) {
         onSelect: () => runAndClose(id),
       }));
 
-  // Open and Home: the pinned files and the recent ones of the app.
-  const time = (at: number) =>
-    new Date(at).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
-  const files = recentRows(app, recent, pinned, openedAt, {
-    time,
-    group: (g) => t(`backstage.open.groups.${g}`),
-  });
-  const lookInto = (to: string | null) => {
-    if (to === null || !shell.listFolder) {
-      setFolder(null);
-      return;
-    }
-    void shell.listFolder(to, FOLDER_EXTENSIONS[app]).then(setFolder, () => setFolder(null));
-  };
+  // Open: pinned first, then the other recent files.
+  const pinnedPaths = new Set(pinned.map((f) => f.path));
+  const files: BackstageFile[] = [
+    ...pinned.map((f) => ({ id: f.path, name: f.name, detail: f.path, pinned: true })),
+    ...recent
+      .filter((r) => !pinnedPaths.has(r.path))
+      .map((r) => ({
+        id: r.path,
+        name: r.name,
+        detail: new Date(r.openedAt).toLocaleString(i18n.language),
+        pinned: false,
+      })),
+  ];
   const openFile = (f: BackstageFile) => {
     if (!p.openPath) return;
     onClose();
@@ -453,29 +417,10 @@ export function FileBackstage(p: FileBackstageProps) {
   const ways = list(BACKSTAGE_COMMANDS.new);
   const blank = ways.find((c) => c.id === 'file.new');
   const moreWays = ways.filter((c) => c !== blank);
-  const cards = p.onTemplate
-    ? templatesOf(app, i18n.language).map((x) => ({
-        id: x.id,
-        name: t(x.name),
-        detail: x.detail && t(x.detail),
-        picture: x.picture,
-        onSelect: () => {
-          onClose();
-          p.onTemplate?.(x.id, t(x.name));
-        },
-      }))
-    : [];
-  const blankCard = blank && { label: t(`backstage.blank.${app}`), command: blank };
   const newFile = (
     <>
-      <BackstageTemplates
-        app={app}
-        blank={blankCard}
-        templates={cards}
-        search={t('backstage.new.search')}
-        noMatch={t('backstage.new.noMatch')}
-      />
-      {cards.length === 0 && moreWays.length > 0 && <BackstageCommands commands={moreWays} />}
+      {blank && <BackstageBlank app={app} label={t(`backstage.blank.${app}`)} command={blank} />}
+      {moreWays.length > 0 && <BackstageCommands commands={moreWays} />}
     </>
   );
 
@@ -596,31 +541,16 @@ export function FileBackstage(p: FileBackstageProps) {
     </>
   );
 
-  const recentFiles = (grouped: boolean) => (
-    <BackstageRecent
-      app={app}
+  const recentFiles = (
+    <BackstageFiles
+      title={t('backstage.open.recent')}
       files={files}
-      folders={shell.listFolder && p.openPath ? foldersOf(files) : undefined}
-      folder={folder && folderList(folder, pinned, time)}
-      onFolder={lookInto}
+      empty={t('backstage.open.noRecent')}
       canOpen={!!p.openPath}
       onOpen={openFile}
       onTogglePin={(f) => toggle({ name: f.name, path: f.id })}
-      grouped={grouped}
-      labels={{
-        recent: t('backstage.open.recentTab'),
-        pinned: t('backstage.open.pinnedTab'),
-        folders: t('backstage.open.foldersTab'),
-        search: t('backstage.open.search'),
-        name: t('backstage.open.name'),
-        time: t(folder ? 'backstage.open.modified' : 'backstage.open.opened'),
-        empty: t('backstage.open.noRecent'),
-        noPinned: t('backstage.open.noPinned'),
-        noMatch: t('backstage.open.noMatch'),
-        pin: t('backstage.open.pin'),
-        unpin: t('backstage.open.unpin'),
-        up: t('backstage.open.up'),
-      }}
+      pinLabel={t('backstage.open.pin')}
+      unpinLabel={t('backstage.open.unpin')}
     />
   );
 
@@ -632,15 +562,9 @@ export function FileBackstage(p: FileBackstageProps) {
       icon: <House size={18} />,
       content: (
         <>
-          <BackstageTemplates
-            app={app}
-            title={t('backstage.nav.new')}
-            blank={blankCard}
-            templates={cards.slice(0, HOME_TEMPLATES)}
-            more={{ label: t('backstage.new.more'), onSelect: () => setPage('new') }}
-          />
-          {recentFiles(false)}
-          <BackstageMore label={t('backstage.open.more')} onSelect={() => setPage('open')} />
+          {newFile}
+          <BackstageCommands commands={list(['file.open'])} />
+          {recentFiles}
         </>
       ),
     },
@@ -660,22 +584,10 @@ export function FileBackstage(p: FileBackstageProps) {
           side={
             <BackstageCommands
               title={t('backstage.open.browse')}
-              commands={[
-                ...(shell.listFolder && p.openPath
-                  ? [
-                      {
-                        id: 'open.documents',
-                        label: t('backstage.open.documents'),
-                        icon: iconOf('file.open'),
-                        onSelect: () => lookInto(''),
-                      },
-                    ]
-                  : []),
-                ...list(BACKSTAGE_COMMANDS.browse),
-              ]}
+              commands={list(BACKSTAGE_COMMANDS.browse)}
             />
           }
-          main={recentFiles(true)}
+          main={recentFiles}
         />
       ),
     },

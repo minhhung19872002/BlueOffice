@@ -17,7 +17,6 @@ export interface PictureFxValue {
   contrast?: number;
   sharpen?: number;
   saturation?: number | null;
-  temperature?: number | null;
   grayscale?: boolean;
   bilevel?: number | null;
   duotone?: [number, number] | null;
@@ -28,8 +27,6 @@ export interface PictureFxValue {
 /** A gallery entry. */
 export interface PicturePreset {
   id: string;
-  /** Its name, where the labels have none for the id. */
-  name?: string;
   /** Adjustments it sets (merged into the current ones, see `mergeFx`). */
   fx: PictureFxValue;
 }
@@ -49,7 +46,6 @@ export interface PictureToolsLabels {
   brightnessContrast: string;
   color: string;
   saturation: string;
-  tone: string;
   recolor: string;
   transparency: string;
   crop: string;
@@ -113,11 +109,6 @@ export const SATURATION_PRESETS: PicturePreset[] = [0, 33, 66, 100, 150, 200, 30
   fx: { saturation: pct(s) },
 }));
 
-/** Colour tone gallery: the light the picture was taken in, in kelvins. */
-export const TONE_PRESETS: PicturePreset[] = [4700, 5300, 5900, 6500, 7200, 8800, 11200].map(
-  (k) => ({ id: `tone.${k}`, fx: { temperature: k === 6500 ? null : k } }),
-);
-
 /** Two-tone colours of the recolour gallery (BlueOffice's own palette): dark, light. */
 export const DUOTONES: Record<string, [number, number]> = {
   sepia: [0x2b1d0e, 0xf2e3c6],
@@ -129,7 +120,7 @@ export const DUOTONES: Record<string, [number, number]> = {
   teal: [0x0f4c4c, 0xd6f0ef],
 };
 
-export const RECOLOR_RESET: PictureFxValue = { grayscale: false, bilevel: null, duotone: null };
+const RECOLOR_RESET: PictureFxValue = { grayscale: false, bilevel: null, duotone: null };
 
 /** Recolour gallery: none, greyscale, black and white, washed out, two-tone. */
 export const RECOLOR_PRESETS: PicturePreset[] = [
@@ -254,26 +245,6 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
 }
 
-/** Values that change nothing, as absent ones do. */
-const NEUTRAL: Partial<Record<keyof PictureFxValue, number>> = {
-  saturation: 100_000,
-  temperature: 6500,
-  alpha: 100_000,
-};
-
-/** Does the picture have what the preset sets? */
-export function hasPreset(current: PictureFxValue, preset: PictureFxValue): boolean {
-  const plain = (fx: PictureFxValue, k: keyof PictureFxValue) => {
-    const v = fx[k];
-    return JSON.stringify(
-      !v && k !== 'saturation' && k !== 'alpha' ? null : v === NEUTRAL[k] ? null : (v ?? null),
-    );
-  };
-  return (Object.keys(preset) as (keyof PictureFxValue)[]).every(
-    (k) => plain(current, k) === plain(preset, k),
-  );
-}
-
 const pngUrl = (b64: string) => `data:image/png;base64,${b64}`;
 
 interface GallerySection {
@@ -327,17 +298,17 @@ function Gallery({
             className={styles.grid}
             role="listbox"
             aria-label={s.title}
-            style={{ gridTemplateColumns: `repeat(${s.columns ?? 5}, 88px)` }}
+            style={{ gridTemplateColumns: `repeat(${s.columns ?? 5}, 64px)` }}
           >
             {s.presets.map((p) => {
               const src = previews?.[k++];
-              const name = p.name ?? labels.preset(p.id);
+              const name = labels.preset(p.id);
               return (
                 <button
                   key={p.id}
                   type="button"
                   role="option"
-                  aria-selected={hasPreset(current, p.fx)}
+                  aria-selected={false}
                   className={styles.thumb}
                   title={name}
                   aria-label={name}
@@ -376,11 +347,7 @@ interface GalleryButtonProps {
 /** The three galleries of Adjust. */
 export type PictureGalleryKind = 'corrections' | 'color' | 'transparency';
 
-function gallerySections(
-  kind: PictureGalleryKind,
-  l: PictureToolsLabels,
-  recolors: PicturePreset[] = RECOLOR_PRESETS,
-): GallerySection[] {
+function gallerySections(kind: PictureGalleryKind, l: PictureToolsLabels): GallerySection[] {
   switch (kind) {
     case 'corrections':
       return [
@@ -390,8 +357,7 @@ function gallerySections(
     case 'color':
       return [
         { title: l.saturation, presets: SATURATION_PRESETS, columns: 7 },
-        { title: l.tone, presets: TONE_PRESETS, columns: 7 },
-        { title: l.recolor, presets: recolors, columns: 7 },
+        { title: l.recolor, presets: RECOLOR_PRESETS, columns: 7 },
       ];
     case 'transparency':
       return [{ title: l.transparency, presets: TRANSPARENCY_PRESETS, columns: 6 }];
@@ -403,12 +369,9 @@ export function PictureGalleryPanel({
   kind,
   close,
   onOptions,
-  recolors,
   ...rest
 }: Omit<GalleryButtonProps, 'disabled' | 'icon'> & {
   kind: PictureGalleryKind;
-  /** The recolour rows, instead of those without a theme. */
-  recolors?: PicturePreset[];
   close: () => void;
 }) {
   const testId = `picture-${kind}`;
@@ -416,7 +379,7 @@ export function PictureGalleryPanel({
     <>
       <Gallery
         {...rest}
-        sections={gallerySections(kind, rest.labels, recolors)}
+        sections={gallerySections(kind, rest.labels)}
         testId={`${testId}-grid`}
         close={close}
       />

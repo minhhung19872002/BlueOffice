@@ -122,23 +122,18 @@ impl SheetEngine {
         Ok(json!({ "items": items, "templates": eq::templates(&mut self.fonts) }))
     }
 
-    /// A text box with the equation `text`, or an empty one, at the corner of `cell`: `{ index }`.
+    /// A text box with the equation `text` at the corner of `cell`: `{ index }`.
     pub(super) fn insert_equation(
         &mut self,
         sheet: usize,
         [row, col]: [u32; 2],
         text: &str,
         latex: bool,
-        blank: bool,
         name: &str,
     ) -> Result<Value> {
-        let zone = if blank {
-            slide::blank_zone(true)
-        } else {
-            slide::text_zone(text, latex, true, slide::new_props(SIZE).as_ref())
-        };
-        let zone = zone.map_err(|_| bad("not an equation"))?;
-        let (w, h) = self.equation_box(if blank { "x" } else { text }, latex, SIZE);
+        let zone = slide::text_zone(text, latex, true, slide::new_props(SIZE).as_ref())
+            .map_err(|_| bad("not an equation"))?;
+        let (w, h) = self.equation_box(text, latex, SIZE);
         let geom = self.geometry(sheet)?.clone();
         let at = Rect {
             x: geom.col_x(col),

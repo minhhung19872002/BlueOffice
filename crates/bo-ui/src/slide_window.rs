@@ -356,12 +356,7 @@ pub struct SlideWindow {
     speak: Option<String>,
     /// File screen (round 10 of the slide series).
     f10: file10_win::F10,
-    /// Bar about what an opened `.ppt` has and is not read.
-    lost: lost::LostBar,
 }
-
-#[path = "slide_lost.rs"]
-mod lost;
 
 #[path = "slide_controls.rs"]
 mod controls;
@@ -752,7 +747,6 @@ impl SlideWindow {
             spelling: spelling::SpellRun::default(),
             speak: None,
             f10: file10_win::F10::default(),
-            lost: lost::LostBar::default(),
         }
     }
 
@@ -848,7 +842,6 @@ impl SlideWindow {
         } else {
             self.ribbon.bottom()
         };
-        let top = top + self.layout_lost(text, top);
         let sh = self.status_h();
         let pane = if (self.comments.shown
             || self.anim_pane.shown
@@ -2371,9 +2364,6 @@ impl SlideWindow {
         if let Some(r) = self.file10_input(&input) {
             return r;
         }
-        if let Some(r) = self.lost_input(&input, text) {
-            return r;
-        }
         if let Input::Key(k, m) = input {
             if let Some(r) = self.outline_key(k, m) {
                 return r;
@@ -2712,7 +2702,6 @@ impl SlideWindow {
             self.paint_show_checks(p);
             self.paint_view_checks(p);
         }
-        self.paint_lost(p);
         self.paint_markers(p);
         self.paint_anim_tags(p);
         self.comments.paint(p);

@@ -18,12 +18,6 @@ impl SheetEngine {
             .map_err(|e| crate::EngineError::Sheet(e.to_string()))
     }
 
-    /// `inspect` with nothing but the accessibility issues.
-    pub(super) fn accessibility_json(&self) -> Result<Value> {
-        serde_json::to_value(inspect::sheet::accessibility_report(self.wb()?))
-            .map_err(|e| crate::EngineError::Sheet(e.to_string()))
-    }
-
     pub(super) fn inspect_remove(&mut self, categories: &[Category]) -> Result<Value> {
         for c in categories {
             self.scrub.set(*c, true);

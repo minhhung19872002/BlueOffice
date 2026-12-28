@@ -284,14 +284,8 @@ enum Cmd {
     },
     /// Write the BlueSlide corpus decks into a directory.
     SampleSlides { dir: PathBuf },
-    /// Write the built-in templates of File > New: those of BlueDoc (.docx) with their
-    /// pictures (.png), or the pictures of BlueSheet's and BlueSlide's.
-    Templates {
-        dir: PathBuf,
-        /// `doc`, `sheet` or `slide`.
-        #[arg(long, default_value = "doc")]
-        app: String,
-    },
+    /// Write the built-in BlueDoc templates (.docx) and their thumbnails (.png).
+    Templates { dir: PathBuf },
     /// Write the BlueDoc building block library (.dotx) and its index.
     Blocks { dir: PathBuf },
     /// Write the §5 benchmark document: about N A4 pages of text with inline pictures.
@@ -1184,8 +1178,8 @@ fn run(cli: Cli) -> R {
                 println!("{}", path.display());
             }
         }
-        Cmd::Templates { dir, app } => {
-            for (name, bytes) in templates::files_of(&app)? {
+        Cmd::Templates { dir } => {
+            for (name, bytes) in templates::files()? {
                 let path = dir.join(name);
                 write_file(&path, &bytes)?;
                 println!("{}", path.display());

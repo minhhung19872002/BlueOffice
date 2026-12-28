@@ -294,15 +294,22 @@ test('BlueSlide keyboard walkthrough', async ({ page }) => {
   const count = Number((await status.innerText()).split('/')[1]);
   await keyTip(page, 'home', 'slide.new');
   await expect(status).toHaveText(new RegExp(`/ ${count + 1}$`));
-  // WCAG 2.5.7: slides reorder without dragging — Ctrl+Up / Ctrl+Down in the slide pane.
+  // WCAG 2.5.7: slides reorder without dragging — Move slide up / down.
   const at = Number((await status.innerText()).match(/Slide (\d+)/)![1]);
-  await page
-    .locator('[data-slide-thumbs] button')
-    .nth(at - 1)
-    .focus();
-  await page.keyboard.press('Control+ArrowUp');
+  // They are in the menu of New slide: its KeyTip opens it with the focus on the first command.
+  const pickFromNewSlide = async (id: string) => {
+    await keyTip(page, 'home', 'menu:slide.new');
+    const target = page.locator(`[data-testid="slide.new-menu-panel"] [data-command="${id}"]`);
+    for (let i = 0; i < 40; i++) {
+      if (await target.evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(target).toBeFocused();
+    await page.keyboard.press('Enter');
+  };
+  await pickFromNewSlide('slide.moveUp');
   await expect(status).toHaveText(new RegExp(`^Slide ${at - 1} /`));
-  await page.keyboard.press('Control+ArrowDown');
+  await pickFromNewSlide('slide.moveDown');
   await expect(status).toHaveText(new RegExp(`^Slide ${at} /`));
 
   await overlay.focus();
@@ -318,9 +325,9 @@ test('BlueSlide keyboard walkthrough', async ({ page }) => {
     ),
   );
 
-  // Insert › Header & Footer opens its dialog; Escape closes it and focus returns.
+  // Design › Slide size opens its dialog; Escape closes it and focus returns.
   const before = await focused(page);
-  await keyTip(page, 'insert', 'insert.headerFooter');
+  await keyTip(page, 'design', 'design.slideSize');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true);

@@ -18,11 +18,6 @@ fn key(path: &Path) -> PathBuf {
     path.to_string_lossy().to_lowercase().into()
 }
 
-/// Whether both name the same file, however they are written.
-pub fn same(a: &Path, b: &Path) -> bool {
-    key(a) == key(b)
-}
-
 /// `path` is about to be read, or was just written.
 pub fn seen(path: &Path) {
     if let (Some(s), Ok(mut all)) = (stamp(path), SEEN.lock()) {

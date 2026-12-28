@@ -550,7 +550,35 @@ impl Shell {
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        write39::result(self.window.as_mut(), &path, write).then_some(path)
+        match write(&path) {
+            Ok(_) => {
+                self.window.set_status(&format!("{}", path.display()));
+                Some(path)
+            }
+            Err(e) => {
+                self.window.set_status(&format!("{}: {e}", path.display()));
+                None
+            }
+        }
+    }
+
+    /// Write `files`, `before` others having been written, and say how many there are.
+    fn write_many(&mut self, files: &[(std::path::PathBuf, Vec<u8>)], before: usize) {
+        let mut done = before;
+        for (path, bytes) in files {
+            match bo_savefile::write(path, bytes) {
+                Ok(_) => done += 1,
+                Err(e) => {
+                    self.window.set_status(&format!("{}: {e}", path.display()));
+                    self.window.files_written(false);
+                    return;
+                }
+            }
+        }
+        self.window.files_written(true);
+        if let Some(d) = files.first().and_then(|f| f.0.parent()) {
+            self.window.set_status(&format!("{done} × {}", d.display()));
+        }
     }
 
     /// Render every page of the active document as PNG at `scale` pixels per point.
@@ -600,6 +628,40 @@ impl Shell {
             out.push(png_bytes);
         }
         Ok(out)
+    }
+
+    fn save_to(&mut self, path: &std::path::Path) -> bool {
+        let Some(view) = self.window.view_mut() else {
+            return false;
+        };
+        let kept = view.doc().keeps_deleted();
+        // Unchanged parts of a large file go from the old file to the new one.
+        let written = view.doc_mut().save_parts().and_then(|p| {
+            bo_savefile::write_from(path, p.len() as u64, &mut |f| p.write_to(f))
+                .map_err(|e| e.to_string())
+        });
+        match written {
+            Ok(how) => {
+                temp36::saved();
+                stamp38::seen(path);
+                if how == bo_savefile::Written::InPlace {
+                    self.window
+                        .set_status(&format!("{}: written in place", path.display()));
+                }
+                if kept {
+                    self.window.kept_deleted(path);
+                }
+                true
+            }
+            Err(e) => {
+                // Closing asks again instead of dropping what was not written.
+                if let Some(view) = self.window.view_mut() {
+                    view.doc_mut().save_failed();
+                }
+                self.window.not_saved(&format!("{}: {e}", path.display()));
+                false
+            }
+        }
     }
 
     /// From Scanner: the pictures of one go of the system's scan window, in the order of their
@@ -700,7 +762,14 @@ impl Shell {
                     }
                 }
                 ReaderRequest::Save if self.window.path().is_some() => {
-                    write39::save(self.window.as_mut());
+                    if let Some(path) = self.window.path().map(std::path::Path::to_path_buf) {
+                        if stamp38::changed(&path) {
+                            let text = self.window.text("pdfRecover38.changed", &[]);
+                            self.window.not_saved(&text);
+                        } else {
+                            self.save_to(&path);
+                        }
+                    }
                 }
                 // A new document has no file yet: Save asks for one.
                 r @ (ReaderRequest::Save | ReaderRequest::SaveAs | ReaderRequest::SaveAsIn(_)) => {
@@ -714,7 +783,9 @@ impl Shell {
                     );
                     let kinds = [("PDF (*.pdf)", "*.pdf")];
                     if let Some(path) = win32::file_dialog_in(folder, true, &kinds, &name) {
-                        write39::save_as(self.window.as_mut(), path);
+                        if self.save_to(&path) {
+                            self.window.set_path(path);
+                        }
                     }
                 }
                 ReaderRequest::Print => {
@@ -939,12 +1010,12 @@ impl Shell {
                     }
                 }
                 ReaderRequest::SaveOpenParts { name, parts } => {
-                    let name = bo_ui::safe_file_name(&name);
-                    let kinds = [("PDF (*.pdf)", "*.pdf")];
-                    if let Some(path) = win32::file_dialog(true, &kinds, &name) {
-                        if write39::signed(self.window.as_mut(), &path, &parts) {
-                            save_recent(self.window.app(), self.window.recent());
-                        }
+                    let written = self.save_from(&name, &|path| {
+                        let len = parts.len() as u64;
+                        bo_savefile::write_from(path, len, &mut |f| parts.write_to(f))
+                    });
+                    if let Some(path) = written {
+                        self.open_path(&path);
                     }
                 }
                 ReaderRequest::SaveThen {
@@ -974,14 +1045,14 @@ impl Shell {
                         let (there, new): (Vec<_>, Vec<_>) = files
                             .map(|(name, bytes)| (dir.join(name), bytes))
                             .partition(|f| f.0.exists());
-                        write39::many(self.window.as_mut(), &new, 1);
+                        self.write_many(&new, 1);
                         if !there.is_empty() {
                             self.window.ask_replace(there);
                             redraw = true;
                         }
                     }
                 }
-                ReaderRequest::WriteMany(files) => write39::many(self.window.as_mut(), &files, 0),
+                ReaderRequest::WriteMany(files) => self.write_many(&files, 0),
                 ReaderRequest::RenderPages { purpose, scale } => match self.render_pngs(scale) {
                     Ok(pngs) => self.window.pages_rendered(&purpose, pngs),
                     Err(e) => self.window.set_status(&e),
@@ -1371,8 +1442,6 @@ mod recover38;
 mod stamp38;
 #[path = "reader_temp36.rs"]
 mod temp36;
-#[path = "reader_write39.rs"]
-mod write39;
 use paper32::{page_image, paper_image, printed_page};
 
 /// Print `s` from `doc` (the GUI's Print dialog and `--print`); `output` writes the job to a

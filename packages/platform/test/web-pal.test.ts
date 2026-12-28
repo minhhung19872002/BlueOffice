@@ -221,18 +221,6 @@ describe('desktop clipboard', () => {
     });
   });
 
-  it('reads text through the shell, not through the web view', async () => {
-    const web = vi.fn(async () => 'from the web view');
-    vi.stubGlobal('navigator', { clipboard: { readText: web } });
-    const answers = [{ text: 'a' }, {}];
-    const c = new DesktopClipboard((async () => answers.shift()) as never);
-    expect(await c.readText()).toBe('a');
-    expect(await c.readText()).toBe('');
-    expect(web).not.toHaveBeenCalled();
-    const none = new DesktopClipboard((async () => Promise.reject(new Error('none'))) as never);
-    expect(await none.readText()).toBe('from the web view');
-  });
-
   it('a copy that reaches no clipboard is an error', async () => {
     vi.stubGlobal('ClipboardItem', undefined);
     vi.stubGlobal('navigator', {

@@ -4,41 +4,40 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 96.0 108.0]
-  path n=6 [92.2 35.1 675.8 315.9] stroke=#a6a6a6ff w2.00
-  path n=9 [291.8 -0.0 476.2 70.2] fill=#7b4ba0ff
-  path n=9 [291.8 -0.0 476.2 70.2] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 291.8 0.0]
-    text 10.0pt 74.8,28.9 #ffffffff "Khảo "
-    text 10.0pt 97.5,28.9 #ffffffff "sát"
-    text 8.0pt 72.2,39.0 #ffffffff "• "
-    text 8.0pt 78.0,39.0 #ffffffff "Phỏng "
-    text 8.0pt 100.3,39.0 #ffffffff "vấn"
-    text 8.0pt 78.5,48.6 #ffffffff "• "
-    text 8.0pt 84.2,48.6 #ffffffff "Số "
-    text 8.0pt 93.8,48.6 #ffffffff "liệu"
+  path n=9 [9.6 4.4 374.4 171.1] fill=#7b4ba0ff
+  path n=9 [9.6 4.4 374.4 171.1] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 9.6 4.4]
+    text 20.0pt 150.2,90.1 #ffffffff "Thiết "
+    text 20.0pt 196.2,90.1 #ffffffff "kế"
   pop transform
-  path n=9 [569.4 97.0 753.7 167.2] fill=#7b4ba0ff
-  path n=9 [569.4 97.0 753.7 167.2] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 569.4 97.0]
-    text 17.0pt 64.8,40.8 #ffffffff "Thiết "
-    text 17.0pt 103.8,40.8 #ffffffff "kế"
+  path n=9 [393.6 4.4 758.4 171.1] fill=#7b4ba0ff
+  path n=9 [393.6 4.4 758.4 171.1] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 393.6 4.4]
+    text 20.0pt 144.6,90.1 #ffffffff "Xây "
+    text 20.0pt 177.8,90.1 #ffffffff "dựng"
   pop transform
-  path n=9 [463.4 254.0 647.7 324.2] fill=#7b4ba0ff
-  path n=9 [463.4 254.0 647.7 324.2] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 463.4 254.0]
-    text 17.0pt 60.0,40.8 #ffffffff "Xây "
-    text 17.0pt 88.3,40.8 #ffffffff "dựng"
+  path n=9 [9.6 179.9 374.4 346.6] fill=#7b4ba0ff
+  path n=9 [9.6 179.9 374.4 346.6] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 9.6 179.9]
+    text 20.0pt 145.0,90.1 #ffffffff "Kiểm "
+    text 20.0pt 190.5,90.1 #ffffffff "thử"
   pop transform
-  path n=9 [120.3 254.0 304.6 324.2] fill=#7b4ba0ff
-  path n=9 [120.3 254.0 304.6 324.2] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 120.3 254.0]
-    text 17.0pt 60.3,40.8 #ffffffff "Kiểm "
-    text 17.0pt 99.1,40.8 #ffffffff "thử"
+  path n=9 [393.6 179.9 758.4 346.6] fill=#7b4ba0ff
+  path n=9 [393.6 179.9 758.4 346.6] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 393.6 179.9]
+    text 20.0pt 144.4,90.1 #ffffffff "Vận "
+    text 20.0pt 179.3,90.1 #ffffffff "hành"
   pop transform
-  path n=9 [14.3 97.0 198.6 167.2] fill=#7b4ba0ff
-  path n=9 [14.3 97.0 198.6 167.2] stroke=#ffffffff w1.00
-  transform [1.000 0.000 0.000 1.000 14.3 97.0]
-    text 17.0pt 60.0,40.8 #ffffffff "Vận "
-    text 17.0pt 89.6,40.8 #ffffffff "hành"
+  path n=6 [256.0 117.0 512.0 234.0] fill=#3f4752ff
+  path n=6 [256.0 117.0 512.0 234.0] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 256.0 117.0]
+    text 11.0pt 108.9,51.6 #ffffffff "Khảo "
+    text 11.0pt 133.9,51.6 #ffffffff "sát"
+    text 8.8pt 106.1,62.8 #ffffffff "• "
+    text 8.8pt 112.5,62.8 #ffffffff "Phỏng "
+    text 8.8pt 137.0,62.8 #ffffffff "vấn"
+    text 8.8pt 113.0,73.3 #ffffffff "• "
+    text 8.8pt 119.4,73.3 #ffffffff "Số "
+    text 8.8pt 130.0,73.3 #ffffffff "liệu"
   pop transform
 pop transform

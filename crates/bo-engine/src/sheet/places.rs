@@ -147,32 +147,16 @@ pub(super) fn places(wb: &Workbook) -> Value {
             json!({ "active": p.active, "range": p.range, "topLeft": p.top_left })
         })
         .collect();
-    // §18.3.1.87 sheetView@tabSelected: several sheets were left selected together.
-    let active = active_tab(wb);
-    let chosen = |ws: &Worksheet| {
-        ws.state == bo_model::sheet::SheetState::Visible
-            && ws.views.first().is_some_and(|v| v.tab_selected)
-    };
-    let mut group: Vec<usize> = (wb.sheets.iter().enumerate())
-        .filter(|(_, ws)| chosen(ws))
-        .map(|(i, _)| i)
-        .collect();
-    if group.len() < 2 || !group.contains(&active) {
-        group.clear();
-    }
-    json!({ "active": active, "sheets": sheets, "group": group })
+    json!({ "active": active_tab(wb), "sheets": sheets })
 }
 
 /// See [`super::view_cmd::ViewCommand::SetPlaces`]. A place that is the one in the file changes
 /// nothing, so that a selection of several ranges stays as it is.
-pub(super) fn set_places(wb: &mut Workbook, active: usize, group: &[usize], list: &[Place]) {
-    let was: Vec<usize> = (places(wb)["group"].as_array().into_iter().flatten())
-        .filter_map(|v| v.as_u64()?.try_into().ok())
-        .collect();
-    if active < wb.sheets.len() && (active != active_tab(wb) || was != group) {
+pub(super) fn set_places(wb: &mut Workbook, active: usize, list: &[Place]) {
+    if active < wb.sheets.len() && active != active_tab(wb) {
         set_active_tab(wb, active);
         for (i, ws) in wb.sheets.iter_mut().enumerate() {
-            if i == active || group.contains(&i) {
+            if i == active {
                 view_mut(ws).tab_selected = true;
             } else if let Some(v) = ws.views.first_mut() {
                 v.tab_selected = false;
@@ -234,12 +218,12 @@ mod tests {
             range: [3, 1, 6, 2],
             top_left: Some([2, 0]),
         };
-        set_places(&mut wb, 1, &[], &[p]);
+        set_places(&mut wb, 1, &[p]);
         assert_eq!(place(1, &wb.sheets[1]), p);
         assert_eq!(active_tab(&wb), 1);
         assert!(wb.sheets[1].views[0].tab_selected);
         // Back to the first one, in the window that is there now.
-        set_places(&mut wb, 0, &[], &[]);
+        set_places(&mut wb, 0, &[]);
         assert_eq!(active_tab(&wb), 0);
         assert!(!wb.sheets[1].views[0].tab_selected);
         // Under frozen rows the place is that of the lower pane.
@@ -258,7 +242,7 @@ mod tests {
             top_left: Some([9, 0]),
             ..p
         };
-        set_places(&mut wb, 0, &[], &[p]);
+        set_places(&mut wb, 0, &[p]);
         assert_eq!(place(2, &wb.sheets[2]), p);
         let v = &wb.sheets[2].views[0];
         assert_eq!(attr(&v.selections[0], "pane"), Some("bottomLeft"));
@@ -274,13 +258,13 @@ mod tests {
             xml: xml.into(),
         });
         assert_eq!(active_tab(&wb), 2);
-        set_places(&mut wb, 1, &[], &[]);
+        set_places(&mut wb, 1, &[]);
         assert_eq!(wb.unknown[0].xml, xml.replacen("\"2\"", "\"1\"", 1));
         // A hidden sheet, or one that is not there, is not shown first.
         wb.sheets[1].state = SheetState::Hidden;
         assert_eq!(active_tab(&wb), 0);
         wb.unknown[0].xml = "<bookViews><workbookView xWindow=\"1\"/></bookViews>".into();
-        set_places(&mut wb, 2, &[], &[]);
+        set_places(&mut wb, 2, &[]);
         assert_eq!(active_tab(&wb), 2);
         assert!(wb.unknown[0].xml.contains("xWindow=\"1\""));
     }
@@ -298,18 +282,7 @@ mod tests {
         }];
         let p = place(0, &wb.sheets[0]);
         assert_eq!((p.active, p.range), ([2, 2], [2, 2, 3, 3]));
-        set_places(&mut wb, 0, &[], &[p]);
+        set_places(&mut wb, 0, &[p]);
         assert_eq!(wb.sheets[0].views[0].selections, vec![old]);
-    }
-
-    #[test]
-    fn sheets_selected_together_come_back() {
-        let mut wb = book();
-        set_places(&mut wb, 2, &[1, 2], &[]);
-        assert_eq!(places(&wb)["group"], serde_json::json!([1, 2]));
-        assert!(!wb.sheets[0].views.first().is_some_and(|v| v.tab_selected));
-        set_places(&mut wb, 2, &[], &[]);
-        assert_eq!(places(&wb)["group"], serde_json::json!([]));
-        assert!(wb.sheets[2].views[0].tab_selected);
     }
 }

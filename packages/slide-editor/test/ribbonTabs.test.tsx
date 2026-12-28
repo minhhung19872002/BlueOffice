@@ -44,15 +44,23 @@ const commands = (tab: RibbonTab) =>
 
 describe('BlueSlide ribbon tabs', () => {
   it('Home: files and undo are in the File screen and the title bar', () => {
-    expect(groups(home())).toEqual(['clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find']);
+    expect(groups(home())).toEqual([
+      'clipboard',
+      'slides',
+      'font',
+      'paragraph',
+      'drawing',
+      'find',
+      'voice',
+    ]);
   });
 
-  it('Home: the small buttons of Clipboard, Font and Paragraph have no names', () => {
+  it('Home: only the large buttons and Editing have names', () => {
     const small = (tab: RibbonTab) =>
       tab.groups
-        .filter((g) => ['clipboard', 'font', 'paragraph'].includes(g.id))
+        .filter((g) => ['clipboard', 'slides', 'font', 'paragraph', 'drawing'].includes(g.id))
         .flatMap((g) => g.items.filter((i) => i.size === 'small'));
-    expect(small(home()).length).toBeGreaterThan(15);
+    expect(small(home()).length).toBeGreaterThan(20);
     for (const i of small(home())) {
       expect(i.labelled, i.id).toBe(false);
       expect(i.icon, i.id).toBeTruthy();

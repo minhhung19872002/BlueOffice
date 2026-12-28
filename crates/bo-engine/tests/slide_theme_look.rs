@@ -9,9 +9,7 @@ use bo_model::slide::{Background, Color, Fill, Presentation, ShapeNode};
 use bo_pptx::build::{build_pptx, DeckSpec, LayoutKind, ShapeSpec, SlideSpec};
 use serde_json::{json, Value};
 
-const THEMES: [&str; 9] = [
-    "harbor", "lotus", "bamboo", "ember", "slate", "tide", "lantern", "granite", "meadow",
-];
+const THEMES: [&str; 5] = ["harbor", "lotus", "bamboo", "ember", "slate"];
 
 fn open() -> Engine {
     let slide = |layout| SlideSpec {

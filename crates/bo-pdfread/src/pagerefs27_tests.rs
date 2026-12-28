@@ -54,12 +54,10 @@ fn links(d: &PdfDocument, i: usize) -> Vec<Option<usize>> {
         .iter()
         .filter_map(|a| p.dict(*a))
         .filter(|a| is_name(a, b"Subtype", b"Link"))
-        .map(
-            |a| match crate::link_target(&d.doc, a, &crate::places39::Places::new(&d.pages)) {
-                Some(LinkTarget::Page { index, .. }) => Some(index),
-                _ => None,
-            },
-        )
+        .map(|a| match crate::link_target(&d.doc, a, &d.pages) {
+            Some(LinkTarget::Page { index, .. }) => Some(index),
+            _ => None,
+        })
         .collect()
 }
 

@@ -22,12 +22,9 @@ import {
   PictureCropPanel,
   PictureGalleryPanel,
   PictureTransparencyGallery,
-  RECOLOR_RESET,
-  mergeFx,
   type CropAction,
   type PictureGalleryKind,
   type PictureFxValue,
-  type PicturePreset,
   type PictureToolsLabels,
 } from './PictureTools';
 import type { RibbonTab } from './Ribbon';
@@ -173,10 +170,7 @@ type Dialogs = 'adjust' | 'crop' | 'compress' | 'background' | null;
 
 /** Contents of the menus, for a host that builds the Adjust and Size groups itself. */
 export interface PicturePanels {
-  /** `recolors`: the recolour rows, for a document with a theme. */
-  gallery: (kind: PictureGalleryKind, close: () => void, recolors?: PicturePreset[]) => ReactNode;
-  /** The picture between these two colours. */
-  recolor: (duotone: [number, number]) => void;
+  gallery: (kind: PictureGalleryKind, close: () => void) => ReactNode;
   crop: (close: () => void) => ReactNode;
 }
 
@@ -214,7 +208,7 @@ export function usePictureTools(host: PictureToolsHost): {
   const fxKey = JSON.stringify(info?.fx ?? null);
   const load = useCallback(
     async (presets: PictureFxValue[]) => {
-      const r = await hostRef.current.run({ cmd: 'picturePreviews', presets, size: 128 });
+      const r = await hostRef.current.run({ cmd: 'picturePreviews', presets, size: 96 });
       return r?.picture?.previews ?? null;
     },
     // A new picture or new adjustments give new previews.
@@ -428,11 +422,9 @@ export function usePictureTools(host: PictureToolsHost): {
     </>
   );
   const panels: PicturePanels = {
-    recolor: (duotone) => setFx(mergeFx(fx, { ...RECOLOR_RESET, duotone })),
-    gallery: (kind, done, recolors) => (
+    gallery: (kind, done) => (
       <PictureGalleryPanel
         kind={kind}
-        recolors={recolors}
         current={fx}
         load={load}
         onPick={setFx}

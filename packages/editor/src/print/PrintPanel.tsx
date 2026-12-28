@@ -26,7 +26,6 @@ import { ChevronLeft, ChevronRight, Maximize } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styles from '../Editor.module.css';
 import own from './PrintPanel.module.css';
-import { PrintMargins, type PageMargins } from './PrintMargins';
 import { PrintPicture, PrintTile, type PrintChoice } from './PrintTile';
 import { SYSTEM_DIALOG, usePrinters } from './usePrinters';
 
@@ -69,10 +68,6 @@ export interface PrintPanelProps {
   /** Name of the job: the document's. */
   title: string;
   onClose: () => void;
-  /** The job was handed over. */
-  onPrinted?: () => void;
-  /** The margins of the page shown, for the lines over it (absent: no such button). */
-  margins?: PageMargins;
   fail: (e: unknown) => void;
   /** Changes with every edit of the document: the preview is made anew. */
   revision?: number | string;
@@ -94,8 +89,6 @@ export function PrintPanel({
   service,
   title,
   onClose,
-  onPrinted,
-  margins,
   fail,
   revision,
   layout,
@@ -127,7 +120,6 @@ export function PrintPanel({
   const [room, setRoom] = useState(FIRST_ROOM);
   /** Whole page, or its real size to scroll in. */
   const [whole, setWhole] = useState(true);
-  const [lines, setLines] = useState(false);
   useEffect(() => {
     const el = paper.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
@@ -225,7 +217,6 @@ export function PrintPanel({
           sides: printer.bothSides ? sides : undefined,
         });
       else await service.printPdf(await hostRef.current.printPdf(opts), title);
-      onPrinted?.();
       onClose();
     } catch (e) {
       fail(e);
@@ -684,17 +675,12 @@ export function PrintPanel({
 
       <div className={own.preview}>
         <div className={own.paper} ref={paper} data-whole={whole} tabIndex={whole ? -1 : 0}>
-          <div className={own.sheet}>
-            <canvas
-              ref={canvas}
-              data-testid="print-preview-canvas"
-              data-sheet={sheets ? shown : undefined}
-              aria-label={t('print.previewLabel')}
-            />
-            {lines && margins && info?.page && (o.perSheet ?? 1) === 1 && (
-              <PrintMargins page={info.page} margins={margins} />
-            )}
-          </div>
+          <canvas
+            ref={canvas}
+            data-testid="print-preview-canvas"
+            data-sheet={sheets ? shown : undefined}
+            aria-label={t('print.previewLabel')}
+          />
         </div>
         <div className={own.nav}>
           <button
@@ -723,22 +709,9 @@ export function PrintPanel({
           >
             <ChevronRight size={16} aria-hidden />
           </button>
-          {margins && (
-            <button
-              type="button"
-              className={own.zoom}
-              data-testid="print-show-margins"
-              aria-label={t('print.margins.show')}
-              title={t('print.margins.show')}
-              aria-pressed={lines}
-              onClick={() => setLines(!lines)}
-            >
-              <PrintPicture of="margins" size={18} />
-            </button>
-          )}
           <button
             type="button"
-            className={margins ? undefined : own.zoom}
+            className={own.zoom}
             data-testid="print-whole"
             aria-label={t('print.whole')}
             title={t('print.whole')}

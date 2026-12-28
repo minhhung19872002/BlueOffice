@@ -33,7 +33,7 @@ impl crate::Engine {
             ClipKind::Shapes { .. } => None,
         };
         let mut other = crate::Engine::new();
-        let blank = super::album::clip_deck().ok()?;
+        let blank = super::album::new_deck("").ok()?;
         other.open(&blank, "clipboard.pptx").ok()?;
         other.set_foreign_slide_clip(clip);
         let r = other

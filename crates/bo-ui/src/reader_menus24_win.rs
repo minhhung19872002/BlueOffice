@@ -253,7 +253,6 @@ impl ReaderWindow {
 
     fn show24(&mut self, rows: &[Row24], seps: Vec<usize>, r: [f32; 4], id: &'static str) {
         self.menu = Some((self.build24(rows, seps, r), id));
-        self.dim_rows39();
     }
 
     /// The menu of ribbon button `id`; `true` when round 24 has one.
@@ -264,7 +263,6 @@ impl ReaderWindow {
         }
         // The label part of a split button opens its menu.
         if id == "form.toSheet"
-            && !self.tabs.is_empty()
             && self.twelve.at.1 < r[1] + self.px(self.look.label_y) - self.px(4.0)
         {
             return false;

@@ -95,10 +95,7 @@ describe('the tabs of a master view', () => {
     ]);
     const groups = tabs[0]!.groups;
     expect(ids(groups)).toEqual(['masterLayout', 'masterTheme', 'masterBackground']);
-    expect(ids(groups[1]!.items)).toEqual(['design.themes']);
-    // Its colours, fonts and effects are small buttons beside the background's.
-    expect(ids(groups[2]!.items)).toEqual(['design.colorsMenu']);
-    expect(groups[2]!.items[0]!.size).toBe('small');
+    expect(ids(groups[1]!.items)).toEqual(['design.themes', 'design.colorsMenu']);
   });
 
   it('handout and notes master: no transitions and animations either', () => {

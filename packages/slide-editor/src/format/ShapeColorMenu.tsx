@@ -12,7 +12,6 @@ export function ShapeColorMenu({
   standard,
   onPick,
   onMore,
-  more,
   children,
 }: {
   load: PaletteLoader;
@@ -21,7 +20,6 @@ export function ShapeColorMenu({
   standard?: readonly string[];
   onPick: (c: SlidePaintColor | null) => void;
   onMore?: () => void;
-  more?: boolean;
   /** More of the menu. */
   children?: ReactNode;
 }) {
@@ -44,7 +42,6 @@ export function ShapeColorMenu({
         standard={standard}
         onPick={onPick}
         onMore={onMore}
-        more={more}
       />
       {none && (
         <button

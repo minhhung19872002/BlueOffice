@@ -1,7 +1,7 @@
 //! Paginated document view: page layout, scrolling, caret and selection, keyboard and mouse
 //! editing, and incremental page repaints (only the band that changed is redrawn).
 use crate::{Input, Key, Mods, PageStore, Painter};
-use bo_edit::FormatState;
+use bo_edit::{FormatState, Pos, Selection};
 use bo_engine::edit::Command;
 use bo_engine::nav::{CaretRect, Motion, SelRect};
 use bo_engine::{EditResult, Engine, PageSize};
@@ -595,6 +595,16 @@ impl DocView {
                 self.apply(&r);
                 self.caret_on = true;
                 self.reveal_caret();
+                // It stays selected, with its tools at hand.
+                let end = r.selection.focus;
+                if let Some(at) = end.offset.checked_sub('\u{FFFC}'.len_utf8()).filter(|_| ok) {
+                    self.run_command(Command::SelectDrawing {
+                        selection: Selection {
+                            anchor: Pos::new(end.para, at),
+                            focus: end,
+                        },
+                    });
+                }
                 ok
             }
             Err(_) => false,

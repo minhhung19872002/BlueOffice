@@ -571,6 +571,7 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
             f.title_bold = text_bold(t).unwrap_or(true);
             f.title_size = f.title_size.or(Some(automatic_title_size(dom)));
         }
+        f.title_size = own_size(t, f.title_size);
     }
     let Some(pa) = chart.child("plotArea") else {
         return f;
@@ -704,6 +705,11 @@ pub(crate) fn text_size(title: &Node) -> Option<u32> {
         .filter(|s| (100..=400_000).contains(s))
 }
 
+/// The 18 pt of a title that says it is plain ([`says_plain`]) are those of one that says nothing.
+fn own_size(title: &Node, size: Option<u32>) -> Option<u32> {
+    size.filter(|s| *s != 1_800 || !says_plain(title))
+}
+
 /// Bold text in a title, where it says so.
 fn text_bold(title: &Node) -> Option<bool> {
     let mut runs = Vec::new();
@@ -804,10 +810,8 @@ pub(crate) fn automatic_title(f: &mut ChartFormat, dom: &Node) {
 pub(crate) fn axis_title_text(title: &Node, dom: &Node) -> (Option<u32>, bool) {
     let auto = automatic_text(title);
     let size = text_size(title);
-    (
-        size.or_else(|| auto.then(|| chart_size(dom).unwrap_or(1_000))),
-        text_bold(title).unwrap_or(auto),
-    )
+    let size = size.or_else(|| auto.then(|| chart_size(dom).unwrap_or(1_000)));
+    (own_size(title, size), text_bold(title).unwrap_or(auto))
 }
 
 /// The solid colour of the line in shape properties.
@@ -966,7 +970,7 @@ mod tests {
             "<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"1000\"><a:latin typeface=\"Times New Roman\"/></a:defRPr></a:pPr><a:endParaRPr lang=\"vi-VN\"/></a:p></c:txPr></c:chartSpace>",
         );
         let xml = xml.replacen(
-            "<a:r><a:t>T</a:t>",
+            "<a:r><a:rPr lang=\"en-US\" sz=\"1800\" b=\"0\"/><a:t>T</a:t>",
             "<a:r><a:rPr lang=\"vi-VN\" sz=\"1200\" b=\"1\"/><a:t>T</a:t>",
             1,
         );

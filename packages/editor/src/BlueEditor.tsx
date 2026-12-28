@@ -25,6 +25,8 @@ import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
+  Alignment,
+  Pos,
   DocObject,
   CharFormat,
   DocSmartArtInfo,
@@ -122,6 +124,7 @@ import {
   type TaskPaneDef,
   type RibbonTab,
   type ThemeSetting,
+  DOC_COMMENT_LINES,
   DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
@@ -302,9 +305,15 @@ import {
   withTheme,
 } from './DocColorPalette';
 import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
-import { goToPlace } from './goTo';
+import { goToPlace, goToTarget } from './goTo';
 import { focusBack } from './focusBack';
-import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
+import {
+  BorderSample,
+  DEFAULT_TABLE_PEN,
+  PRESET_LINES,
+  pointsText,
+  type TablePen,
+} from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { DrawGridDialog } from './DrawGridDialog';
 import {
@@ -499,7 +508,8 @@ import {
   TextDirectionDialog,
 } from './LayoutDialogs';
 import { PdfExportDialog } from './PdfExportDialog';
-import { FindReplaceDialog } from './FindReplaceDialog';
+import { FindReplaceDialog, nextMatch } from './FindReplaceDialog';
+import { DESKTOP_KEYS, WORD_KEYS } from './wordKeys';
 import { FontDialog } from './FontDialog';
 import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
@@ -651,7 +661,12 @@ const RECOVER_PARAM = 'recover';
 type Registry = CommandRegistry<EditorState>;
 
 /** An open BlueDoc context menu (CORE-UI-003). */
-type DocMenu = OpenContextMenu & { context: DocMenuContext; spell?: SpellInfo };
+type DocMenu = OpenContextMenu & {
+  context: DocMenuContext;
+  spell?: SpellInfo;
+  /** The closed header or footer under the pointer. */
+  area?: { page: number; header: boolean };
+};
 
 /** Right click on a page, from the document view. */
 interface DocContextEvent {
@@ -666,6 +681,10 @@ interface DocContextEvent {
 /** What the selection is in, for its context menu. */
 /** Menus with the synonyms of the word at the caret. */
 const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+/** Menus of text with a comment: it can be answered from them. */
+const COMMENTED_MENUS = new Set<DocMenuContext>([...TEXT_MENUS, 'spelling', 'revision', 'cells']);
+/** Orders and groups: for objects beside the text only. */
+const FLOATING_ONLY = new Set(['menu.group', 'menu.front', 'menu.back']);
 
 /** Asks what to update in the table of contents, or says that there is none. */
 async function askUpdateToc(c: DocController | null, store: EditorStore) {
@@ -674,12 +693,32 @@ async function askUpdateToc(c: DocController | null, store: EditorStore) {
   else store.setState({ status: { kind: 'info', key: 'status.noToc' } });
 }
 
-/** A text menu with the lines of the field at the caret, after the clipboard. */
-function withField(menu: readonly string[], onField: boolean): readonly string[] {
-  if (!onField) return menu;
+/** A text menu with more lines after the clipboard: of the field or the comment at the caret. */
+function withLines(menu: readonly string[], lines: readonly string[] | null): readonly string[] {
+  if (!lines) return menu;
   const at = menu.indexOf('-') + 1;
-  return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
+  return [...menu.slice(0, at), ...lines, ...menu.slice(at)];
 }
+
+const notAfter = (a: Pos, b: Pos) => a.p < b.p || (a.p === b.p && a.o <= b.o);
+
+/** The comment that starts a thread and whose text holds the caret. */
+const commentAtCaret = (s: EditorState) => {
+  const at = s.edit?.story ? null : s.edit?.selection.focus;
+  return s.review?.comments.find(
+    (c) =>
+      c.parent === null && at && c.start && c.end && notAfter(c.start, at) && notAfter(at, c.end),
+  );
+};
+
+/** The caret is in text that was changed while changes are tracked. */
+const atRevision = (s: EditorState) => {
+  const at = s.edit?.selection.focus;
+  const story = s.edit?.story?.kind;
+  return !!s.review?.revisions.some(
+    (r) => at && r.story?.kind === story && notAfter(r.start, at) && notAfter(at, r.end),
+  );
+};
 
 /** What a line of Insert › Drop Cap puts in: a letter three lines high, or none. */
 const dropCapOf = (
@@ -708,8 +747,14 @@ function docMenuContext(s: EditorState): DocMenuContext {
     return 'shape';
   // `picture` is the place of any floating object, so the shapes come first.
   if (f?.picture && isRange(s.edit?.selection)) return 'picture';
-  if (f?.table) return f.table.multiCell ? 'cells' : 'table';
-  if (story === 'header' || story === 'footer') return 'header';
+  if (f?.table?.part)
+    return ({ table: 'wholeTable', rows: 'tableRows', columns: 'tableColumns' } as const)[
+      f.table.part
+    ];
+  if (f?.table?.multiCell) return 'cells';
+  if (atRevision(s)) return 'revision';
+  if (f?.table) return 'table';
+  if (f?.dropCap) return 'dropCap';
   if (story === 'footnote' || story === 'endnote') return 'note';
   if (f?.reference) return 'field';
   return f?.numbering ? 'list' : 'text';
@@ -1035,6 +1080,8 @@ function EditorInner({
   const commentFocused = useCallback(() => store.setState({ writeComment: false }), [store]);
   /** The comment thread opened from its balloon. */
   const [balloon, setBalloon] = useState<BalloonAt | null>(null);
+  /** Where the last menu opened: the thread of a comment comes up there. */
+  const menuPoint = useRef<{ left: number; top: number } | null>(null);
   const closeBalloon = useCallback((focus: boolean) => {
     setBalloon(null);
     if (focus) view.current?.focus();
@@ -1700,6 +1747,7 @@ function EditorInner({
     controller.current.onObjectDrawn = () =>
       store.setState({ drawnShapes: store.getState().drawnShapes + 1 });
     // Ctrl+click on a hyperlink opens it (links inside the document are left to the caret).
+    controller.current.onExtending = (extending) => store.setState({ extending });
     controller.current.onFollowLink = (target) => {
       if (!target.startsWith('#')) void platform.shell.openExternal?.(target).catch(() => {});
     };
@@ -2242,6 +2290,23 @@ function EditorInner({
     },
     [armPainter],
   );
+  /** The last search, and whether Ctrl+PageDown goes on with it (until a Go To). */
+  const lastFind = useRef<{ find: Extract<EditCommand, { cmd: 'find' }>; browse: boolean } | null>(
+    null,
+  );
+  const findAgain = useRef(async (step: 1 | -1) => {
+    const last = lastFind.current;
+    if (!last) return store.setState({ panel: 'find' });
+    await controller.current?.atomic(async (s) => {
+      const found = (await s.query(last.find))?.matches ?? [];
+      const sel = store.getState().edit?.selection;
+      const ends = sel && [sel.anchor, sel.focus].sort((a, b) => a.p - b.p || a.o - b.o);
+      const at = ends?.[step > 0 ? 1 : 0] ?? null;
+      const i = nextMatch(found, -1, at, step > 0 ? 'down' : 'up');
+      if (i !== null) await s.run({ cmd: 'selectMatch', match: found[i]! });
+    });
+    view.current?.focus();
+  });
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
   const registry: Registry = useMemo(() => {
@@ -2249,6 +2314,8 @@ function EditorInner({
     // The organization's policy (BlueAdmin) turns BlueScript / signing commands off.
     r.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     const hasDoc = (s: EditorState) => !!s.doc;
+    const desktop = platform.kind === 'desktop';
+    r.setMoreKeys(WORD_KEYS, desktop ? [] : DESKTOP_KEYS);
     const run = async (c: EditCommand) => {
       await focusBack(controller.current?.run(c) ?? Promise.resolve(null), () =>
         view.current?.focus(),
@@ -2815,9 +2882,20 @@ function EditorInner({
       r.register({ id, shortcut, isEnabled: hasDoc, run: () => run({ cmd: 'goToLastEdit' }) });
     }
     for (const [id, shortcut, text] of [
-      ['insert.copyrightSign', 'Ctrl+Alt+C', '©'],
+      ['insert.copyrightSign', undefined, '©'],
       ['insert.registeredSign', 'Ctrl+Alt+R', '®'],
       ['insert.trademarkSign', 'Ctrl+Alt+T', '™'],
+      ['insert.euroSign', 'Ctrl+Alt+E', '€'],
+      ['insert.ellipsis', 'Ctrl+Alt+.', '…'],
+      ['insert.enDash', 'Ctrl+NumMinus', '–'],
+      ['insert.emDash', 'Ctrl+Alt+NumMinus', '—'],
+      ['insert.invertedExclamation', 'Ctrl+Alt+Shift+1', '¡'],
+      ['insert.invertedQuestion', 'Ctrl+Alt+Shift+/', '¿'],
+      // §17.3.3.18 noBreakHyphen, §17.3.3.29 softHyphen.
+      ['insert.nonBreakingHyphen', 'Alt+Shift+-', '\u2011'],
+      ['insert.optionalHyphen', 'Ctrl+Alt+-', '\u00AD'],
+      // In a table, where Tab goes to the next cell.
+      ['insert.tab', desktop ? 'Ctrl+Tab' : undefined, '\t'],
     ] as const) {
       r.register({
         id,
@@ -2826,6 +2904,65 @@ function EditorInner({
         run: () => run({ cmd: 'insertText', text }),
       });
     }
+    // F8: the caret keys extend the selection; pressed again it grows.
+    for (const [id, shortcut, grow] of [
+      ['edit.extendSelection', 'F8', true],
+      ['edit.shrinkSelection', 'Shift+F8', false],
+    ] as const)
+      r.register({
+        id,
+        shortcut,
+        isEnabled: hasDoc,
+        run: () => controller.current?.extendSelection(grow),
+      });
+    r.register({
+      id: 'edit.toggleCharCode',
+      shortcut: 'Alt+X',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'toggleCharCode' }),
+    });
+    // The last search again, without its window.
+    r.register({
+      id: 'edit.repeatFind',
+      shortcut: 'Shift+F4',
+      isEnabled: hasDoc,
+      run: () => findAgain.current(1),
+    });
+    // The next / previous page; after a search, its next / previous result.
+    for (const [id, key, step] of [
+      ['edit.browseNext', 'Ctrl+PageDown', 1],
+      ['edit.browsePrevious', 'Ctrl+PageUp', -1],
+    ] as const)
+      r.register({
+        id,
+        shortcut: desktop ? key : undefined,
+        isEnabled: hasDoc,
+        run: async () => {
+          if (lastFind.current?.browse) return findAgain.current(step);
+          await controller.current?.atomic((s) =>
+            goToPlace(
+              s,
+              (src) => goToTarget('page', '', step, src),
+              () => store.getState(),
+              'page',
+            ),
+          );
+        },
+      });
+    // The first and the last text the window shows.
+    for (const extend of [false, true])
+      for (const end of [false, true]) {
+        const place = end ? 'windowEnd' : 'windowStart';
+        r.register({
+          id: `edit.${extend ? 'extendTo' : 'goTo'}${end ? 'WindowEnd' : 'WindowStart'}`,
+          shortcut: `Ctrl+Alt+${extend ? 'Shift+' : ''}${place === 'windowEnd' ? 'PageDown' : 'PageUp'}`,
+          isEnabled: hasDoc,
+          run: async () => {
+            const at = activeView()?.windowEdge(end);
+            if (at) await run({ cmd: 'click', ...at, extend, count: 1 });
+          },
+        });
+      }
     r.register({
       id: 'edit.goTo',
       shortcut: 'Ctrl+G',
@@ -2839,7 +2976,12 @@ function EditorInner({
       ['format.italic', 'italic', 'Ctrl+I', (s) => !!f(s)?.italic],
       ['format.underline', 'underline', 'Ctrl+U', (s) => !!f(s)?.underline],
       ['format.strike', 'strike', '', (s) => !!f(s)?.strike],
-      ['format.subscript', 'subscript', 'Ctrl+=', (s) => !!f(s)?.subscript],
+      [
+        'format.subscript',
+        'subscript',
+        desktop ? 'Ctrl+Shift+-' : 'Ctrl+=',
+        (s) => !!f(s)?.subscript,
+      ],
       ['format.superscript', 'superscript', 'Ctrl+Shift+=', (s) => !!f(s)?.superscript],
       // §17.3.2.5 caps, §17.3.2.33 smallCaps, §17.3.2.40 u "double".
       ['format.allCaps', 'allCaps', 'Ctrl+Shift+A'],
@@ -2855,6 +2997,32 @@ function EditorInner({
         run: () => fmt({ kind } as CharFormat),
       });
     }
+    // §17.3.2.40 u "words", §17.3.2.41 vanish.
+    const effects = [
+      ['format.wordUnderline', desktop ? 'Ctrl+Shift+W' : undefined, 'underline'],
+      ['format.hidden', 'Ctrl+Shift+H', 'hidden'],
+    ] as const;
+    for (const [id, shortcut, what] of effects) {
+      const on = (s: EditorState) =>
+        what === 'hidden' ? !!f(s)?.advanced?.hidden : f(s)?.advanced?.underline === 'words';
+      r.register({
+        id,
+        shortcut,
+        isEnabled: hasDoc,
+        isChecked: on,
+        run: (s) =>
+          fmt({
+            kind: 'advanced',
+            patch: what === 'hidden' ? { hidden: !on(s) } : { underline: on(s) ? 'none' : 'words' },
+          }),
+      });
+    }
+    r.register({
+      id: 'format.symbolFont',
+      shortcut: 'Ctrl+Shift+Q',
+      isEnabled: hasDoc,
+      run: () => fmt({ kind: 'font', name: 'Symbol' }),
+    });
     const size = (s: EditorState) => f(s)?.sizeHalfPoints ?? 26;
     r.register({
       id: 'format.grow',
@@ -2918,13 +3086,14 @@ function EditorInner({
     });
     r.register({
       id: 'format.copyFormat',
-      shortcut: 'Ctrl+Shift+C',
+      shortcut: 'Ctrl+Alt+C',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'pickFormat' }),
     });
     r.register({
       id: 'format.pasteFormat',
-      shortcut: 'Ctrl+Shift+V',
+      // (Ctrl+Shift+V is left to the browser: it pastes the text only.)
+      shortcut: 'Ctrl+Alt+V',
       isEnabled: (s) => !!s.edit?.painter,
       run: () => run({ cmd: 'applyFormat' }),
     });
@@ -2946,7 +3115,6 @@ function EditorInner({
     });
     r.register({
       id: 'edit.pasteSpecial',
-      shortcut: 'Ctrl+Alt+V',
       isEnabled: hasDoc,
       run: async () => {
         const clip = platform.clipboard;
@@ -2965,11 +3133,12 @@ function EditorInner({
     });
 
     // Paragraph formatting.
-    const aligns: [string, 'Left' | 'Center' | 'Right' | 'Justify', string][] = [
+    const aligns: [string, Alignment, string][] = [
       ['format.alignLeft', 'Left', 'Ctrl+L'],
       ['format.alignCenter', 'Center', 'Ctrl+E'],
       ['format.alignRight', 'Right', 'Ctrl+R'],
       ['format.justify', 'Justify', 'Ctrl+J'],
+      ['format.distribute', 'Distribute', 'Ctrl+Shift+J'],
     ];
     for (const [id, align, shortcut] of aligns) {
       r.register({
@@ -3086,10 +3255,10 @@ function EditorInner({
         run: () => para({ kind: 'lineSpacing', value }),
       });
     }
-    // Ctrl+0: 12 pt before the paragraph, or none when it already has it.
+    // 12 pt before the paragraph, or none when it already has it.
     r.register({
       id: 'format.spaceBefore12',
-      shortcut: 'Ctrl+0',
+      shortcut: desktop ? undefined : 'Ctrl+0',
       isEnabled: hasDoc,
       run: (s) => para({ kind: 'spaceBefore', twips: (f(s)?.spaceBefore ?? 0) === 240 ? 0 : 240 }),
     });
@@ -3153,6 +3322,12 @@ function EditorInner({
         run: () => run({ cmd: 'changeCase', mode }),
       });
     }
+    r.register({
+      id: 'insert.listNumField',
+      shortcut: 'Ctrl+Alt+L',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'insertField', instr: 'LISTNUM' }),
+    });
     r.register({
       id: 'insert.nbsp',
       shortcut: 'Ctrl+Shift+Space',
@@ -3333,8 +3508,8 @@ function EditorInner({
       run: async () => {
         try {
           const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.svg']);
-          if (file) await controller.current?.insertPicture(file.bytes, file.name);
           view.current?.focus();
+          if (file) await controller.current?.insertPicture(file.bytes, file.name);
         } catch (e) {
           fail('errors.image', e);
         }
@@ -3347,8 +3522,9 @@ function EditorInner({
       run: async () => {
         try {
           const file = await platform.files.openFile(MODEL3D_FILES);
-          if (file) await controller.current?.insertPicture(file.bytes, file.name);
+          // First: later it would take the focus from what the user goes to meanwhile.
           view.current?.focus();
+          if (file) await controller.current?.insertPicture(file.bytes, file.name);
         } catch (e) {
           fail('errors.image', e);
         }
@@ -3436,8 +3612,8 @@ function EditorInner({
         run: async () => {
           try {
             const png = await capture();
-            if (png) await controller.current?.insertPicture(png, 'Screenshot.png');
             view.current?.focus();
+            if (png) await controller.current?.insertPicture(png, 'Screenshot.png');
           } catch (e) {
             fail('errors.image', e);
           }
@@ -3768,20 +3944,20 @@ function EditorInner({
     // View.
     r.register({
       id: 'view.zoomIn',
-      // Ctrl+Shift+= is superscript, Ctrl+0 space before, as in word processors.
-      shortcut: 'Ctrl+Alt+=',
+      // A browser has these keys for its own zoom.
+      shortcut: desktop ? 'Ctrl+=' : 'Ctrl+Alt+=',
       isEnabled: hasDoc,
       run: (s) => activeView()?.setZoom(s.zoom * 1.1),
     });
     r.register({
       id: 'view.zoomOut',
-      shortcut: 'Ctrl+Alt+-',
+      shortcut: desktop ? 'Ctrl+-' : undefined,
       isEnabled: hasDoc,
       run: (s) => activeView()?.setZoom(s.zoom / 1.1),
     });
     r.register({
       id: 'view.zoomReset',
-      shortcut: 'Ctrl+Alt+0',
+      shortcut: desktop ? 'Ctrl+0' : 'Ctrl+Alt+0',
       isEnabled: hasDoc,
       isChecked: (s) => s.zoom === 1,
       run: () => activeView()?.setZoom(1),
@@ -4692,6 +4868,15 @@ function EditorInner({
         if (c) await run({ cmd: 'deleteComment', id: c.id });
       },
     });
+    for (const edit of [false, true])
+      r.register({
+        id: edit ? 'review.editComment' : 'review.replyComment',
+        isEnabled: (s) => hasComments(s) && (!edit || current(s)?.author === rv(s)?.author),
+        run: (s) => {
+          const c = current(s);
+          if (c) setBalloon({ id: c.id, edit, ...(menuPoint.current ?? { left: 0, top: 0 }) });
+        },
+      });
     r.register({
       id: 'review.deleteAllComments',
       isEnabled: hasComments,
@@ -4961,6 +5146,15 @@ function EditorInner({
         run: () => runOutline({ cmd: 'moveOutline', up }),
       });
     }
+    // The outline view: headings down to a level, or everything.
+    for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 9, null])
+      r.register({
+        id: level ? `outline.level${level}` : 'outline.levelAll',
+        shortcut: `Alt+Shift+${level ?? 'A'}`,
+        isEnabled: (s) => s.viewMode === 'outline',
+        isChecked: (s) => s.outlineLevel === level,
+        run: () => store.setState({ outlineLevel: level }),
+      });
     r.register({
       id: 'file.newFromTemplate',
       run: () => store.setState({ dialog: 'templates' }),
@@ -5094,6 +5288,20 @@ function EditorInner({
       isChecked: (s) => s.panel === 'notes',
       run: (s) => store.setState({ panel: s.panel === 'notes' ? null : 'notes' }),
     });
+    // From the text of a note back to its mark in the document.
+    r.register({
+      id: 'references.goToNote',
+      isEnabled: (s) => ['footnote', 'endnote'].includes(s.edit?.story?.kind ?? ''),
+      run: async (s) => {
+        const at = s.edit?.story;
+        const notes = (await controller.current?.query({ cmd: 'notes' }))?.notes;
+        const n = notes?.find((x) => x.id === at?.note && x.endnote === (at?.kind === 'endnote'));
+        await run({ cmd: 'closeHeaderFooter' });
+        if (typeof n?.para !== 'number') return;
+        const pos = { p: n.para, o: n.offset ?? 0 };
+        await run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+      },
+    });
     // Tables (§17.4).
     const inTable = (s: EditorState) => hasDoc(s) && !!f(s)?.table;
     const tbl = (edit: TableEdit) => run({ cmd: 'tableEdit', edit });
@@ -5131,6 +5339,12 @@ function EditorInner({
       isEnabled: inTable,
       isChecked: (s) => !!f(s)?.table?.headerRow,
       run: (s) => tbl({ kind: 'headerRow', on: !f(s)?.table?.headerRow }),
+    });
+    r.register({
+      id: 'table.selectTable',
+      shortcut: 'Alt+Num5',
+      isEnabled: inTable,
+      run: () => tbl({ kind: 'select', part: 'table' }),
     });
     r.register({
       id: 'table.properties',
@@ -5450,6 +5664,18 @@ function EditorInner({
   const runCommand = useCallback(
     (c: EditCommand) => controller.current?.run(c) ?? Promise.resolve(null),
     [],
+  );
+  /** The search windows: their last search can be repeated without them. */
+  const runFind = useCallback(
+    (c: EditCommand) => {
+      if (c.cmd === 'find' && c.query) {
+        const find = { ...c };
+        delete find.highlight;
+        lastFind.current = { find, browse: true };
+      }
+      return runCommand(c);
+    },
+    [runCommand],
   );
   /** Envelopes and labels take the place of the open document, whose changes are asked about. */
   const runMain = useCallback(
@@ -7471,7 +7697,7 @@ function EditorInner({
           layoutVersion={state.layoutVersion}
           renderThumbnail={renderThumb}
           goToPage={(i) => view.current?.scrollToPage(i)}
-          run={runCommand}
+          run={runFind}
           onClearHighlights={() => view.current?.setFindHighlights([])}
           onClose={() => {
             store.setState({ navPane: null });
@@ -7754,18 +7980,38 @@ function EditorInner({
         }),
       );
     }
+    if (m.context === 'header') {
+      const { page = 0, header = true } = m.area ?? {};
+      return [
+        {
+          id: 'hf.edit',
+          label: t(header ? 'contextMenu.editHeader' : 'contextMenu.editFooter'),
+          onSelect: () => void runFocus({ cmd: 'editHeaderFooter', page, header }),
+        },
+      ];
+    }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
     // The object commands are for embedded objects; text for shapes only.
     const format = store.getState().edit?.format;
     const left = (id: string) =>
+      (FLOATING_ONLY.has(id) && !format?.drawing?.floating && !format?.groupTools) ||
       (!format?.ole && id.startsWith('object.')) ||
       (!format?.shapeTools &&
         ['shape.editText', 'shape.setDefault', 'shape.formatPane'].includes(id));
+    const endnote = store.getState().edit?.story?.kind === 'endnote';
+    const done = !!commentAtCaret(store.getState())?.done;
+    const noteName = (id: string) =>
+      endnote && id === 'references.goToNote'
+        ? 'references.goToEndnote'
+        : done && id === 'review.resolveComment'
+          ? 'review.reopenComment'
+          : null;
     /** A command under its name in a menu, where that says more than the one on the ribbon. */
     const named = (id: string) => {
       const e = menuLookup(id);
-      const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
+      const other = (id === 'insert.link' && onLink && 'editLink') || (noteName(id) ?? id);
+      const key = `contextMenu.${other.replace(/\./g, '_')}`;
       if (!e) return e;
       const picture = e.iconName ?? id;
       return {
@@ -7775,11 +8021,35 @@ function EditorInner({
       };
     };
     const onField = !!store.getState().edit?.field && TEXT_MENUS.has(m.context);
+    const onComment = COMMENTED_MENUS.has(m.context) && !!commentAtCaret(store.getState());
+    const own = withLines(
+      withLines(DOC_MENUS[m.context], onField && m.context !== 'field' ? DOC_FIELD_LINES : null),
+      onComment ? DOC_COMMENT_LINES : null,
+    );
     const all = resolveMenu(
-      withField(DOC_MENUS[m.context], onField && m.context !== 'field').filter(
+      own.filter(
         (id) => !left(id) && (onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink')),
       ),
       (id) => {
+        if (id === 'menu.borderStyles')
+          return {
+            id,
+            label: t('docRibbon.table.borderStyles'),
+            submenu: [
+              ...PRESET_LINES.map(([style, size]) => ({
+                id: `table.pen.${style}.${size}`,
+                label: [
+                  t(`paragraphBordersDialog.styles.${style}`),
+                  t('docRibbon.table.points', { n: pointsText(size / 8) }),
+                ].join(', '),
+                icon: <BorderSample style={style} size={size} width={16} />,
+                onSelect: () => pickPen({ style, size, color: null }),
+              })),
+              { separator: true } as const,
+              ...resolveMenu(['table.borderSampler'], named),
+            ],
+            onSelect: () => undefined,
+          };
         const sub = DOC_SUBMENUS[id];
         if (sub) {
           const submenu = resolveMenu(sub, named);
@@ -7856,6 +8126,7 @@ function EditorInner({
   const openMenuNow = docMenu.open;
   /** What the menu offers to paste is read first; a slow clipboard does not hold it up. */
   const openDocMenu = async (m: DocMenu) => {
+    menuPoint.current = { left: m.x, top: m.y };
     const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 150));
     const record = m.context === 'comment' ? null : controller.current?.clipboardRecord();
     setPasteOffer((await Promise.race([record, late]).catch(() => null)) ?? null);
@@ -7880,6 +8151,11 @@ function EditorInner({
         return;
       }
       const r = await c.query({ cmd: 'spellAt', page: e.page, x: e.x, y: e.y });
+      if (r?.zone) {
+        const area = { page: e.page, header: r.zone === 'header' };
+        await openDocMenu({ ...at, context: 'header', area });
+        return;
+      }
       if (r?.spell) {
         await openDocMenu({ ...at, context: 'spelling', spell: r.spell, testId: 'spell-menu' });
         return;
@@ -8238,6 +8514,8 @@ function EditorInner({
                 style={{ left: insets.left, right: insets.right }}
               >
                 <OutlineView
+                  level={state.outlineLevel}
+                  onLevel={(outlineLevel) => store.setState({ outlineLevel })}
                   items={state.outline}
                   caretPara={state.edit?.selection.focus.p}
                   run={runCommand}
@@ -9345,7 +9623,7 @@ function EditorInner({
             )}
             {(state.panel === 'find' || state.panel === 'replace' || state.panel === 'goTo') && (
               <FindReplaceDialog
-                run={runCommand}
+                run={runFind}
                 tab={state.panel}
                 onTab={(panel) => store.setState({ panel })}
                 onClose={closePanel}
@@ -9354,10 +9632,14 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 loadStyles={loadStyles}
                 goTo={{
-                  go: async (kind, target) =>
-                    (await controller.current?.atomic((s) =>
-                      goToPlace(s, target, () => store.getState(), kind),
-                    )) ?? false,
+                  go: async (kind, target) => {
+                    if (lastFind.current) lastFind.current.browse = false;
+                    return (
+                      (await controller.current?.atomic((s) =>
+                        goToPlace(s, target, () => store.getState(), kind),
+                      )) ?? false
+                    );
+                  },
                 }}
               />
             )}
@@ -9754,6 +10036,9 @@ function EditorInner({
                   store.setState({ dialog: 'checkDocument' });
                 }}
               />
+              {state.doc && state.extending && (
+                <span data-testid="status-extending">{t('statusBar.extending')}</span>
+              )}
               {state.doc && statusBar.shown('capsLock') && capsLock && (
                 <span data-testid="status-caps-lock">{t('statusBar.capsLock')}</span>
               )}

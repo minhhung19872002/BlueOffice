@@ -159,6 +159,14 @@ pub enum Command {
         /// Vertical position in points from the page's top edge.
         y: f32,
     },
+    /// F8 again: the selection grows to the word (`step` 2), the sentence, the paragraph and
+    /// the document (5).
+    GrowSelection {
+        /// 2 to 5.
+        step: u8,
+    },
+    /// Alt+X: the character before the caret as its code, or the code as its character.
+    ToggleCharCode,
     /// Enter: split the paragraph at the caret.
     SplitParagraph,
     /// Ctrl+Alt+Enter: a style separator at the caret (round 27; the first part's paragraph
@@ -575,6 +583,16 @@ pub enum Command {
         /// Task assigned to a mentioned person.
         #[serde(default)]
         task: Option<bo_model::mention::CommentTask>,
+    },
+    /// New text of a comment or reply.
+    EditComment {
+        /// Comment id.
+        id: i32,
+        /// Its text.
+        text: String,
+        /// @mentions in `text`.
+        #[serde(default)]
+        mentions: Vec<bo_model::mention::Mention>,
     },
     /// Mark a thread resolved or open again.
     ResolveComment {
@@ -1817,6 +1835,9 @@ pub struct EditResult {
     /// Misspelt word at a point (`spellAt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spell: Option<crate::spell::SpellInfo>,
+    /// The point is in the `header` or `footer` area of its page (`spellAt`, body open).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<&'static str>,
     /// Open header/footer editor (selection and caret are in it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub story: Option<crate::story::StoryState>,
@@ -2878,6 +2899,13 @@ impl crate::Engine {
                             self.drag_origin = None;
                         }
                     }
+                    Command::GrowSelection { step } => {
+                        let new = s.grown_selection(step);
+                        s.set_selection(new);
+                    }
+                    Command::ToggleCharCode => {
+                        s.toggle_char_code()?;
+                    }
                     Command::DragTo { page, x, y } => {
                         if let Some(p) = nav::hit_test(layout, page, x, y) {
                             let new = match self.drag_origin {
@@ -2906,6 +2934,10 @@ impl crate::Engine {
                                 let last = s.paragraph_count().saturating_sub(1);
                                 Pos::new(last, s.para_text(last).map_or(0, |t| t.len()))
                             }
+                            _ if motion.table_end().is_some() => motion
+                                .table_end()
+                                .and_then(|e| s.table_end(from, e))
+                                .unwrap_or(from),
                             _ => match nav::vertical(layout, from, motion, self.goal_x) {
                                 Some((p, x)) => {
                                     if keep_goal {
@@ -3314,6 +3346,9 @@ impl crate::Engine {
                     } => {
                         extra.1 =
                             Some(s.reply_comment_with(id, &text, &mentions, task)?.max(0) as usize);
+                    }
+                    Command::EditComment { id, text, mentions } => {
+                        s.edit_comment(id, &text, &mentions)?;
                     }
                     Command::ResolveComment { id, done } => s.resolve_comment(id, done)?,
                     Command::DeleteComment { id } => s.delete_comment(id)?,
@@ -3787,6 +3822,7 @@ impl crate::Engine {
             spelling: None,
             spelling_held: false,
             spell: None,
+            zone: None,
             equation: s
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),

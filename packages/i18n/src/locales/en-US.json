@@ -742,7 +742,17 @@
       "selectObjects": "Select Objects",
       "selectSimilar": "Select text with similar formatting",
       "lastEdit": "Go to the previous edit",
-      "lastEditBack": "Go back to an earlier edit"
+      "lastEditBack": "Go back to an earlier edit",
+      "extendSelection": "Extend selection",
+      "shrinkSelection": "Shrink selection",
+      "toggleCharCode": "Character ↔ code",
+      "repeatFind": "Find again",
+      "browseNext": "Next page or result",
+      "browsePrevious": "Previous page or result",
+      "goToWindowStart": "To the top of the window",
+      "goToWindowEnd": "To the bottom of the window",
+      "extendToWindowStart": "Select to the top of the window",
+      "extendToWindowEnd": "Select to the bottom of the window"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -831,7 +841,11 @@
       "paragraphSettings": "Paragraph settings",
       "objectPane": "Format Object…",
       "sizePane": "Size and Position…",
-      "textPane": "Format Text Effects…"
+      "textPane": "Format Text Effects…",
+      "wordUnderline": "Underline words only",
+      "hidden": "Hidden text",
+      "symbolFont": "Symbol font",
+      "distribute": "Distributed"
     },
     "insert": {
       "alignTab": "Insert Alignment Tab",
@@ -907,7 +921,17 @@
       "tableDialog": "Insert Table…",
       "copyrightSign": "Insert ©",
       "registeredSign": "Insert ®",
-      "trademarkSign": "Insert ™"
+      "trademarkSign": "Insert ™",
+      "euroSign": "Euro sign",
+      "ellipsis": "Ellipsis",
+      "enDash": "En dash",
+      "emDash": "Em dash",
+      "invertedExclamation": "Inverted exclamation mark",
+      "invertedQuestion": "Inverted question mark",
+      "nonBreakingHyphen": "Non-breaking hyphen",
+      "optionalHyphen": "Optional hyphen",
+      "tab": "Tab character",
+      "listNumField": "List number field"
     },
     "layout": {
       "margins": "Margins",
@@ -1036,7 +1060,9 @@
         "original": "Show Original",
         "revised": "Show Revised",
         "both": "Show Both"
-      }
+      },
+      "editComment": "Edit comment",
+      "replyComment": "Reply to comment"
     },
     "references": {
       "removeToc": "Remove table of contents",
@@ -1064,7 +1090,8 @@
       "toc": "Table of Contents",
       "customToc": "Custom Table of Contents…",
       "markTocEntry": "Mark table of contents entry",
-      "noteDialog": "Footnote and Endnote…"
+      "noteDialog": "Footnote and Endnote…",
+      "goToNote": "Go to the mark of the note"
     },
     "mailings": {
       "kind": {
@@ -1147,7 +1174,8 @@
       "textDirection": "Turn text",
       "wrap": "Wrap text around table",
       "modifyStyle": "Modify Table Style",
-      "newStyle": "New Table Style"
+      "newStyle": "New Table Style",
+      "selectTable": "Select table"
     },
     "chart": {
       "edit": "Edit chart data",
@@ -1205,7 +1233,17 @@
       "demote": "Lower level",
       "bodyText": "Make body text",
       "moveUp": "Move up",
-      "moveDown": "Move down"
+      "moveDown": "Move down",
+      "level1": "Show level 1",
+      "level2": "Show level 2",
+      "level3": "Show level 3",
+      "level4": "Show level 4",
+      "level5": "Show level 5",
+      "level6": "Show level 6",
+      "level7": "Show level 7",
+      "level8": "Show level 8",
+      "level9": "Show level 9",
+      "levelAll": "Show all levels"
     },
     "object": {
       "insert": "Workbook Object",
@@ -5155,7 +5193,9 @@
     "noMatches": "No matching people",
     "people": "People to mention",
     "assignedTo": "Assigned to {{name}}",
-    "taskDone": "Assigned to {{name}} · done"
+    "taskDone": "Assigned to {{name}} · done",
+    "edit": "Edit",
+    "save": "Save"
   },
   "references": {
     "captionTitle": "Insert caption",
@@ -10759,7 +10799,6 @@
     "tabColor": "Tab color…",
     "spelling": "Spelling suggestions",
     "menu_tableInsert": "Insert",
-    "menu_tableDelete": "Delete",
     "menu_autoFit": "AutoFit",
     "menu_front": "Bring to Front",
     "menu_back": "Send to Back",
@@ -10785,7 +10824,26 @@
     "picture_adjust": "Format Picture…",
     "references_updateFields": "Update Field",
     "fields_toggleOne": "Toggle Field Codes",
-    "references_noteDialog": "Note Options…"
+    "references_noteDialog": "Note Options…",
+    "editHeader": "Edit Header",
+    "editFooter": "Edit Footer",
+    "format_defineList": "Adjust List Indents…",
+    "format_continueNumbering": "Continue Numbering",
+    "format_setNumberingValue": "Set Numbering Value…",
+    "review_accept": "Accept Change",
+    "review_reject": "Reject Change",
+    "review_trackChanges": "Track Changes",
+    "review_readAloud": "Read Aloud",
+    "review_editComment": "Edit Comment",
+    "review_replyComment": "Reply to Comment",
+    "review_deleteComment": "Delete Comment",
+    "review_resolveComment": "Mark Comment Done",
+    "references_goToNote": "Go to Footnote",
+    "references_goToEndnote": "Go to Endnote",
+    "insert_dropCap": "Drop Cap…",
+    "table_textDirection": "Text Direction",
+    "format_bordersDialog": "Borders and Shading…",
+    "review_reopenComment": "Reopen Comment"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -11679,7 +11737,8 @@
     "notes": "Notes",
     "comments": "Comments",
     "fit": "Fit slide to window",
-    "edit": "Edit"
+    "edit": "Edit",
+    "extending": "Extend selection"
   },
   "wordCount": {
     "title": "Word Count",

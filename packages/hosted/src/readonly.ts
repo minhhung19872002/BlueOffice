@@ -56,6 +56,7 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   'selectRanges',
   'selectSimilar',
   'selectSentence',
+  'growSelection',
   'styleSelectAll',
   'bookmarkGoTo',
   'nextField',
@@ -110,6 +111,7 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
 export const DOC_COMMENT_COMMANDS: ReadonlySet<string> = new Set([
   'addComment',
   'replyComment',
+  'editComment',
   'resolveComment',
   'deleteComment',
   'setAuthor',

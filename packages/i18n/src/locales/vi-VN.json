@@ -742,7 +742,17 @@
       "selectObjects": "Chọn đối tượng",
       "selectSimilar": "Chọn văn bản cùng định dạng",
       "lastEdit": "Về chỗ sửa trước",
-      "lastEditBack": "Trở lại chỗ sửa trước"
+      "lastEditBack": "Trở lại chỗ sửa trước",
+      "extendSelection": "Mở rộng vùng chọn",
+      "shrinkSelection": "Thu hẹp vùng chọn",
+      "toggleCharCode": "Ký tự ↔ mã",
+      "repeatFind": "Tìm lại",
+      "browseNext": "Trang hoặc kết quả sau",
+      "browsePrevious": "Trang hoặc kết quả trước",
+      "goToWindowStart": "Về đầu cửa sổ",
+      "goToWindowEnd": "Về cuối cửa sổ",
+      "extendToWindowStart": "Chọn tới đầu cửa sổ",
+      "extendToWindowEnd": "Chọn tới cuối cửa sổ"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -831,7 +841,11 @@
       "paragraphSettings": "Thiết lập đoạn văn",
       "objectPane": "Định dạng đối tượng…",
       "sizePane": "Kích thước và vị trí…",
-      "textPane": "Định dạng hiệu ứng chữ…"
+      "textPane": "Định dạng hiệu ứng chữ…",
+      "wordUnderline": "Chỉ gạch chân từ",
+      "hidden": "Văn bản ẩn",
+      "symbolFont": "Phông Symbol",
+      "distribute": "Phân bố"
     },
     "insert": {
       "alignTab": "Chèn tab căn chỉnh",
@@ -907,7 +921,17 @@
       "tableDialog": "Chèn bảng…",
       "copyrightSign": "Chèn ©",
       "registeredSign": "Chèn ®",
-      "trademarkSign": "Chèn ™"
+      "trademarkSign": "Chèn ™",
+      "euroSign": "Ký hiệu euro",
+      "ellipsis": "Dấu ba chấm",
+      "enDash": "Gạch ngang ngắn",
+      "emDash": "Gạch ngang dài",
+      "invertedExclamation": "Dấu chấm than ngược",
+      "invertedQuestion": "Dấu hỏi ngược",
+      "nonBreakingHyphen": "Gạch nối không ngắt",
+      "optionalHyphen": "Gạch nối tuỳ chọn",
+      "tab": "Ký tự tab",
+      "listNumField": "Trường số danh sách"
     },
     "layout": {
       "margins": "Lề",
@@ -1036,7 +1060,9 @@
         "original": "Hiện tài liệu gốc",
         "revised": "Hiện tài liệu đã sửa",
         "both": "Hiện cả hai"
-      }
+      },
+      "editComment": "Sửa chú thích",
+      "replyComment": "Trả lời chú thích"
     },
     "references": {
       "removeToc": "Xoá mục lục",
@@ -1064,7 +1090,8 @@
       "toc": "Mục lục",
       "customToc": "Mục lục tùy chỉnh…",
       "markTocEntry": "Đánh dấu mục cho mục lục",
-      "noteDialog": "Chú thích và chú thích cuối…"
+      "noteDialog": "Chú thích và chú thích cuối…",
+      "goToNote": "Đi tới dấu của chú thích"
     },
     "mailings": {
       "kind": {
@@ -1147,7 +1174,8 @@
       "textDirection": "Xoay chữ",
       "wrap": "Cho chữ bao quanh bảng",
       "modifyStyle": "Sửa kiểu bảng",
-      "newStyle": "Kiểu bảng mới"
+      "newStyle": "Kiểu bảng mới",
+      "selectTable": "Chọn bảng"
     },
     "chart": {
       "edit": "Sửa dữ liệu biểu đồ",
@@ -1205,7 +1233,17 @@
       "demote": "Hạ cấp đề mục",
       "bodyText": "Chuyển thành văn bản thường",
       "moveUp": "Đưa lên",
-      "moveDown": "Đưa xuống"
+      "moveDown": "Đưa xuống",
+      "level1": "Hiện đến cấp 1",
+      "level2": "Hiện đến cấp 2",
+      "level3": "Hiện đến cấp 3",
+      "level4": "Hiện đến cấp 4",
+      "level5": "Hiện đến cấp 5",
+      "level6": "Hiện đến cấp 6",
+      "level7": "Hiện đến cấp 7",
+      "level8": "Hiện đến cấp 8",
+      "level9": "Hiện đến cấp 9",
+      "levelAll": "Hiện mọi cấp"
     },
     "object": {
       "insert": "Đối tượng sổ làm việc",
@@ -5155,7 +5193,9 @@
     "noMatches": "Không tìm thấy người phù hợp",
     "people": "Người để nhắc tên",
     "assignedTo": "Đã giao cho {{name}}",
-    "taskDone": "Đã giao cho {{name}} · hoàn thành"
+    "taskDone": "Đã giao cho {{name}} · hoàn thành",
+    "edit": "Sửa",
+    "save": "Lưu"
   },
   "references": {
     "captionTitle": "Chèn tiêu đề hình/bảng",
@@ -10759,7 +10799,6 @@
     "tabColor": "Màu tab…",
     "spelling": "Gợi ý chính tả",
     "menu_tableInsert": "Chèn",
-    "menu_tableDelete": "Xoá",
     "menu_autoFit": "Tự động khít",
     "menu_front": "Đưa lên trước",
     "menu_back": "Đưa ra sau",
@@ -10785,7 +10824,26 @@
     "picture_adjust": "Định dạng ảnh…",
     "references_updateFields": "Cập nhật trường",
     "fields_toggleOne": "Bật/tắt mã trường",
-    "references_noteDialog": "Tuỳ chọn chú thích…"
+    "references_noteDialog": "Tuỳ chọn chú thích…",
+    "editHeader": "Sửa đầu trang",
+    "editFooter": "Sửa chân trang",
+    "format_defineList": "Chỉnh thụt lề danh sách…",
+    "format_continueNumbering": "Đánh số tiếp",
+    "format_setNumberingValue": "Đặt giá trị đánh số…",
+    "review_accept": "Chấp nhận thay đổi",
+    "review_reject": "Từ chối thay đổi",
+    "review_trackChanges": "Theo dõi thay đổi",
+    "review_readAloud": "Đọc to",
+    "review_editComment": "Sửa chú thích",
+    "review_replyComment": "Trả lời chú thích",
+    "review_deleteComment": "Xoá chú thích",
+    "review_resolveComment": "Đánh dấu chú thích đã xong",
+    "references_goToNote": "Đi tới cước chú",
+    "references_goToEndnote": "Đi tới chú thích cuối",
+    "insert_dropCap": "Chữ hoa đầu đoạn…",
+    "table_textDirection": "Hướng chữ",
+    "format_bordersDialog": "Viền và tô nền…",
+    "review_reopenComment": "Mở lại chú thích"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",
@@ -11679,7 +11737,8 @@
     "notes": "Ghi chú",
     "comments": "Bình luận",
     "fit": "Vừa trang chiếu với cửa sổ",
-    "edit": "Sửa"
+    "edit": "Sửa",
+    "extending": "Mở rộng vùng chọn"
   },
   "wordCount": {
     "title": "Đếm từ",

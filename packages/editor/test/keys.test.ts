@@ -53,6 +53,72 @@ describe('keyToCommand', () => {
   });
 });
 
+describe('keys with Alt, and keys that are commands', () => {
+  it('Alt+Home … PageDown go to the ends of a row and a column, other Alt keys do nothing', () => {
+    const to = (key: string, shift = false) => keyToCommand(k(key, { alt: true, shift }));
+    expect(to('Home')).toEqual({ cmd: 'move', motion: 'rowStart', extend: false });
+    expect(to('End', true)).toEqual({ cmd: 'move', motion: 'rowEnd', extend: false });
+    expect(to('PageUp')).toEqual({ cmd: 'move', motion: 'columnStart', extend: false });
+    expect(to('PageDown')).toEqual({ cmd: 'move', motion: 'columnEnd', extend: false });
+    for (const key of ['ArrowDown', 'ArrowLeft', 'Backspace', 'Enter']) expect(to(key)).toBeNull();
+  });
+
+  it('Shift+Delete and Ctrl+PageUp are commands of the registry', () => {
+    expect(keyToCommand(k('Delete', { shift: true }))).toBeNull();
+    expect(keyToCommand(k('PageUp', { ctrl: true }))).toBeNull();
+    expect(keyToCommand(k('PageDown', { ctrl: true, alt: true }))).toBeNull();
+  });
+});
+
+describe('F8', () => {
+  it('extends with the caret keys, grows step by step, reaches a typed character; Esc ends', async () => {
+    const sent: EditCommand[] = [];
+    const at = (o: number) => ({ p: 0, o });
+    const engine = {
+      command: async (c: EditCommand) => {
+        sent.push(c);
+        return {
+          dirty: [],
+          rects: [],
+          format: {},
+          selection: { anchor: at(1), focus: at(4) },
+          matches: [
+            { p: 0, start: 2, end: 3 },
+            { p: 0, start: 7, end: 8 },
+          ],
+        };
+      },
+    };
+    const c = new DocController(
+      engine as never,
+      { refresh: () => {}, setSelection: () => {} },
+      {} as never,
+      () => {},
+      () => {},
+    );
+    const shown: boolean[] = [];
+    c.onExtending = (on) => shown.push(on);
+    const names = () => sent.map((x) => x.cmd).filter((x) => x !== 'state');
+    await c.extendSelection(true);
+    c.input({ type: 'key', ...k('ArrowRight') });
+    await c.idle();
+    expect(sent.at(-1)).toMatchObject({ cmd: 'move', motion: 'right', extend: true });
+    await c.extendSelection(true);
+    expect(sent.at(-1)).toMatchObject({ cmd: 'growSelection', step: 2 });
+    await c.extendSelection(false);
+    expect(sent.at(-1)).toMatchObject({ cmd: 'setSelection' });
+    c.input({ type: 'insert', text: 'x' });
+    await c.idle();
+    expect(sent.at(-1)).toMatchObject({ selection: { anchor: at(1), focus: at(8) } });
+    c.input({ type: 'key', ...k('Escape') });
+    c.input({ type: 'key', ...k('ArrowRight') });
+    await c.idle();
+    expect(sent.at(-1)).toMatchObject({ cmd: 'move', extend: false });
+    expect(shown).toEqual([true, false]);
+    expect(names()).not.toContain('insertText');
+  });
+});
+
 describe('DocController Ctrl+click', () => {
   const result = (link?: string): EditResult =>
     ({

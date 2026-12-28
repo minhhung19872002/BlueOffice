@@ -13,6 +13,8 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { DocInfo, EditCommand, EditResult, Platform } from '@blueoffice/platform';
 import { BlueEditor } from '../src/BlueEditor';
+import { CommandRegistry } from '../src/commands';
+import { WORD_KEYS } from '../src/wordKeys';
 
 // The whole editor is drawn here: on a machine busy with builds the default waits (1 s for a
 // condition, 5 s for a test) end before a slow render does.
@@ -916,5 +918,21 @@ describe('BlueDoc status bar, word count and split view (CORE-UI-007)', { timeou
     await waitFor(() =>
       expect(screen.getByTestId('status-info').textContent).toContain('no other window'),
     );
+  });
+});
+
+describe('the table of keys', () => {
+  it.each(['web', 'desktop'] as const)('no two commands share a key (%s)', async (kind) => {
+    const made = vi.spyOn(CommandRegistry.prototype, 'setMoreKeys');
+    onTestFinished(() => made.mockRestore());
+    const fake = fakePlatform();
+    const window = { ...fake.window, closeDocument: async () => {} };
+    render(<BlueEditor platform={{ ...fake, kind, window }} language="en-US" />);
+    await waitFor(() => expect(made).toHaveBeenCalled());
+    const registry = made.mock.contexts.at(-1) as CommandRegistry<unknown>;
+    await waitFor(() => expect(registry.has('review.readAloud')).toBe(true));
+    expect(registry.clashes()).toEqual([]);
+    // Every further key belongs to a command that exists.
+    expect(Object.keys(WORD_KEYS).filter((id) => !registry.has(id))).toEqual([]);
   });
 });

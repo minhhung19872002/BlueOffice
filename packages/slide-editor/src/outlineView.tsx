@@ -22,7 +22,9 @@ import {
   demote,
   editsOf,
   enter,
+  foldedLines,
   linesOf,
+  moveLine,
   newSlide,
   outlineKey,
   promote,
@@ -145,9 +147,41 @@ export function OutlineView({
     },
   });
 
+  // Slides shown with their title only (Alt+Shift+- / +, Alt+Shift+1 / 9: all of them).
+  const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
+  const hiddenLines = foldedLines(lines, folded);
+  const fold = (slides: number[], on: boolean) =>
+    setFolded((f) => new Set([...f, ...slides].filter((s) => on || !slides.includes(s))));
+  const foldKey = (e: KeyboardEvent<HTMLInputElement>, i: number): boolean => {
+    const every = lines.flatMap((l, k) => (l.kind === 'title' ? [slideOfLine(lines, k)] : []));
+    const here = slideOfLine(lines, i);
+    const code = e.nativeEvent.code;
+    if (code === 'Digit1') fold(every, true);
+    else if (code === 'Digit9' || code === 'KeyA') fold(every, false);
+    else if (code === 'Minus' || code === 'NumpadSubtract') fold([here], true);
+    else if (code === 'Equal' || code === 'NumpadAdd') fold([here], false);
+    else return false;
+    if (hiddenLines[i] || (lines[i]?.kind === 'bullet' && /Digit1|Minus|Subtract/.test(code))) {
+      // The line goes away: its title has the keyboard.
+      let at = i;
+      while (at > 0 && lines[at]!.kind !== 'title') at--;
+      refs.current[at]?.focus();
+    }
+    return true;
+  };
+  /** The next line shown from `i`. */
+  const beside = (i: number, by: 1 | -1) => {
+    let at = i + by;
+    while (at >= 0 && at < lines.length && hiddenLines[at]) at += by;
+    refs.current[at]?.focus();
+  };
+
   const change = (c: OutlineChange | null) => {
     if (!c) return;
     focusAt.current = { line: c.focus, caret: c.caret };
+    // What the keyboard goes to is never folded away.
+    const at = slideOfLine(c.lines, c.focus);
+    if (folded.has(at)) fold([at], false);
     setLines(commit(c.lines, c.focus));
   };
 
@@ -173,6 +207,13 @@ export function OutlineView({
       const redo = k === 'y' || e.shiftKey;
       if (dirty.current) setLines(commit(lines, i));
       void history(redo ? 'redo' : 'undo', i);
+    } else if (e.altKey && e.shiftKey && !mod) {
+      const by = { ArrowUp: -1, ArrowDown: 1 } as const;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') change(moveLine(lines, i, by[e.key]));
+      else if (e.key === 'ArrowLeft') change(promote(lines, i));
+      else if (e.key === 'ArrowRight') change(demote(lines, i));
+      else if (!foldKey(e, i)) return;
+      e.preventDefault();
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       change(newSlide(lines, i));
@@ -190,10 +231,10 @@ export function OutlineView({
       }
     } else if (e.key === 'ArrowUp' && i > 0) {
       e.preventDefault();
-      refs.current[i - 1]?.focus();
+      beside(i, -1);
     } else if (e.key === 'ArrowDown' && i + 1 < lines.length) {
       e.preventDefault();
-      refs.current[i + 1]?.focus();
+      beside(i, 1);
     }
   };
 
@@ -204,12 +245,14 @@ export function OutlineView({
         {lines.map((l, i) => {
           if (l.kind === 'title') slideNo++;
           const n = slideNo;
+          if (hiddenLines[i]) return null;
           return (
             <div
               key={i}
               role="listitem"
               className={l.kind === 'title' ? styles.outlineTitle : styles.outlineBullet}
               style={{ paddingLeft: l.kind === 'title' ? 0 : 28 + l.level * 20 }}
+              data-folded={l.kind === 'title' && folded.has(n - 1) ? 'true' : undefined}
               data-current={l.kind === 'title' && n - 1 === current ? 'true' : undefined}
             >
               {l.kind === 'title' && (

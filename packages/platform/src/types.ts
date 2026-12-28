@@ -3230,6 +3230,8 @@ export type SlideCommand =
   /** AutoCorrect as you type: set (`options`), restore defaults (`reset`) or query. */
   | { cmd: 'autoCorrect'; options?: AutoCorrectOptions; reset?: boolean }
   | { cmd: 'formatText'; format: SlideTextFormat; range?: [number, number] }
+  /** The paragraphs of the text selection one place up or down. */
+  | { cmd: 'moveParagraphs'; up: boolean }
   | { cmd: 'textSelect'; id?: number; start: number; end: number; cell?: [number, number] }
   | { cmd: 'textHit'; x: number; y: number; extend?: boolean }
   | { cmd: 'cellTextHit'; x: number; y: number }
@@ -3279,8 +3281,8 @@ export type SlideCommand =
   | ({ cmd: 'setAnimation'; index: number } & SlideAnimSpec)
   | { cmd: 'removeAnimation'; index: number }
   | { cmd: 'moveAnimation'; from: number; to: number }
-  /** Animation painter: the selected shapes get the effects of shape `from`. */
-  | { cmd: 'copyAnimations'; from: number }
+  /** Animation painter: the selected shapes get the effects of shape `from` (of `slide`). */
+  | { cmd: 'copyAnimations'; from: number; slide?: number }
   | { cmd: 'show'; slide: number }
   | {
       cmd: 'insertChart';
@@ -4107,7 +4109,7 @@ export interface SlideEditResult {
   info: DocInfo;
   slide: number;
   /** Top-level shapes of the current slide (what can trigger an effect). */
-  objects?: { id: number; name: string }[];
+  objects?: { id: number; name: string; hidden?: boolean }[];
   selection: SlideShapeInfo[];
   bounds: SlideBox | null;
   handles: SlideHandle[];

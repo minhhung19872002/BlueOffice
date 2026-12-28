@@ -3506,7 +3506,10 @@ impl Flow {
                     continue;
                 }
                 let avail = self.bottom - self.foot_h - add + slack - self.y;
-                if !row.cant_split && avail > 6.0 {
+                // A heading row (§17.4.78 tblHeader) goes on to the next page whole; one taller
+                // than a page is split there (measured, layout round 19).
+                let whole = row.cant_split || (row.header && !moved && self.col_has_content);
+                if !whole && avail > 6.0 {
                     if let Some((mut a, mut b)) = split_row(&row, avail) {
                         a.h =
                             a.h.max(merged_need(&tb.rows, start, idx).min(avail - row.closing));

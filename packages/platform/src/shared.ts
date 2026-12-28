@@ -107,8 +107,12 @@ export class IndexedDbCache implements OfflineCache {
     const db = await this.open();
     if (!db) return null;
     return new Promise<T>((resolve, reject) => {
-      const req = f(db.transaction('kv', mode).objectStore('kv'));
-      req.onsuccess = () => resolve(req.result);
+      const tx = db.transaction('kv', mode);
+      const req = f(tx.objectStore('kv'));
+      // Written only once the transaction is through: a full disk can end it after the request.
+      if (mode === 'readwrite') tx.oncomplete = () => resolve(req.result);
+      else req.onsuccess = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error ?? req.error);
       req.onerror = () => reject(req.error);
     });
   }

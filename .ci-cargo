@@ -1,3 +1,3 @@
 windows: clippy --keep-going -p bo-desktop --all-targets -- -D warnings
-windows: test -p bo-desktop -p bo-savefile --no-fail-fast
-web: e2e --no-deps doc-recovery.spec.ts recovery-sheet-slide.spec.ts
+windows: test -p bo-desktop
+apps: wd

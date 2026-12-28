@@ -103,6 +103,6 @@ mod tests {
         let (lost, next) = (w.keep('a'), w.keep('b'));
         assert_eq!(w.claim(next), Some('b'));
         assert_eq!(w.claim(lost), None);
-        assert!(w.copies.is_empty());
+        assert_eq!(w.copies, []);
     }
 }

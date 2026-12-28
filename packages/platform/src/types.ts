@@ -282,7 +282,7 @@ export interface SelRect {
   h: number;
 }
 
-export type Alignment = 'Left' | 'Center' | 'Right' | 'Justify';
+export type Alignment = 'Left' | 'Center' | 'Right' | 'Justify' | 'Distribute';
 
 /** Formatting at the selection (ribbon toggle states). */
 export interface FormatState {
@@ -910,7 +910,11 @@ export type Motion =
   | 'docStart'
   | 'docEnd'
   | 'paraUp'
-  | 'paraDown';
+  | 'paraDown'
+  | 'rowStart'
+  | 'rowEnd'
+  | 'columnStart'
+  | 'columnEnd';
 
 /** How tracked changes are displayed (mirrors `bo_layout::RevisionView`). */
 export type RevisionView = 'markup' | 'final' | 'original';
@@ -1190,6 +1194,8 @@ export type EditCommand =
   /** PageUp / PageDown by one screen: to the line at height `y` of `page`, the column kept. */
   | { cmd: 'moveScreen'; page: number; y: number; down: boolean; extend?: boolean }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
+  | { cmd: 'growSelection'; step: number }
+  | { cmd: 'toggleCharCode' }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
   /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
   | { cmd: 'addRange'; page: number; x: number; y: number }

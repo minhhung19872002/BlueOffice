@@ -742,7 +742,17 @@
       "selectObjects": "Chọn đối tượng",
       "selectSimilar": "Chọn văn bản cùng định dạng",
       "lastEdit": "Về chỗ sửa trước",
-      "lastEditBack": "Trở lại chỗ sửa trước"
+      "lastEditBack": "Trở lại chỗ sửa trước",
+      "extendSelection": "Mở rộng vùng chọn",
+      "shrinkSelection": "Thu hẹp vùng chọn",
+      "toggleCharCode": "Ký tự ↔ mã",
+      "repeatFind": "Tìm lại",
+      "browseNext": "Trang hoặc kết quả sau",
+      "browsePrevious": "Trang hoặc kết quả trước",
+      "goToWindowStart": "Về đầu cửa sổ",
+      "goToWindowEnd": "Về cuối cửa sổ",
+      "extendToWindowStart": "Chọn tới đầu cửa sổ",
+      "extendToWindowEnd": "Chọn tới cuối cửa sổ"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -831,7 +841,11 @@
       "paragraphSettings": "Thiết lập đoạn văn",
       "objectPane": "Định dạng đối tượng…",
       "sizePane": "Kích thước và vị trí…",
-      "textPane": "Định dạng hiệu ứng chữ…"
+      "textPane": "Định dạng hiệu ứng chữ…",
+      "wordUnderline": "Chỉ gạch chân từ",
+      "hidden": "Văn bản ẩn",
+      "symbolFont": "Phông Symbol",
+      "distribute": "Phân bố"
     },
     "insert": {
       "alignTab": "Chèn tab căn chỉnh",
@@ -907,7 +921,17 @@
       "tableDialog": "Chèn bảng…",
       "copyrightSign": "Chèn ©",
       "registeredSign": "Chèn ®",
-      "trademarkSign": "Chèn ™"
+      "trademarkSign": "Chèn ™",
+      "euroSign": "Ký hiệu euro",
+      "ellipsis": "Dấu ba chấm",
+      "enDash": "Gạch ngang ngắn",
+      "emDash": "Gạch ngang dài",
+      "invertedExclamation": "Dấu chấm than ngược",
+      "invertedQuestion": "Dấu hỏi ngược",
+      "nonBreakingHyphen": "Gạch nối không ngắt",
+      "optionalHyphen": "Gạch nối tuỳ chọn",
+      "tab": "Ký tự tab",
+      "listNumField": "Trường số danh sách"
     },
     "layout": {
       "margins": "Lề",
@@ -1150,7 +1174,8 @@
       "textDirection": "Xoay chữ",
       "wrap": "Cho chữ bao quanh bảng",
       "modifyStyle": "Sửa kiểu bảng",
-      "newStyle": "Kiểu bảng mới"
+      "newStyle": "Kiểu bảng mới",
+      "selectTable": "Chọn bảng"
     },
     "chart": {
       "edit": "Sửa dữ liệu biểu đồ",
@@ -1208,7 +1233,17 @@
       "demote": "Hạ cấp đề mục",
       "bodyText": "Chuyển thành văn bản thường",
       "moveUp": "Đưa lên",
-      "moveDown": "Đưa xuống"
+      "moveDown": "Đưa xuống",
+      "level1": "Hiện đến cấp 1",
+      "level2": "Hiện đến cấp 2",
+      "level3": "Hiện đến cấp 3",
+      "level4": "Hiện đến cấp 4",
+      "level5": "Hiện đến cấp 5",
+      "level6": "Hiện đến cấp 6",
+      "level7": "Hiện đến cấp 7",
+      "level8": "Hiện đến cấp 8",
+      "level9": "Hiện đến cấp 9",
+      "levelAll": "Hiện mọi cấp"
     },
     "object": {
       "insert": "Đối tượng sổ làm việc",
@@ -11702,7 +11737,8 @@
     "notes": "Ghi chú",
     "comments": "Bình luận",
     "fit": "Vừa trang chiếu với cửa sổ",
-    "edit": "Sửa"
+    "edit": "Sửa",
+    "extending": "Mở rộng vùng chọn"
   },
   "wordCount": {
     "title": "Đếm từ",

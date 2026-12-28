@@ -62,6 +62,29 @@ describe('CommandRegistry', () => {
   });
 });
 
+describe('CommandRegistry.setMoreKeys', () => {
+  it('finds a command by its further keys, knows the number pad and tells of clashes', () => {
+    const r = new CommandRegistry<null>();
+    r.register({ id: 'edit.goTo', shortcut: 'Ctrl+G', run: () => {} });
+    r.register({ id: 'view.zoomOut', shortcut: 'Ctrl+-', run: () => {} });
+    r.register({ id: 'insert.enDash', shortcut: 'Ctrl+NumMinus', run: () => {} });
+    r.setMoreKeys({ 'edit.goTo': ['F5', 'Ctrl+Tab'], missing: ['F6'] }, ['Ctrl+Tab']);
+    const key = (k: string, code: string, ctrlKey = false) =>
+      r.match(new KeyboardEvent('keydown', { key: k, code, ctrlKey }))?.id;
+    expect(key('F5', 'F5')).toBe('edit.goTo');
+    expect(key('Tab', 'Tab', true)).toBeUndefined();
+    expect(key('F6', 'F6')).toBeUndefined();
+    expect(key('-', 'Minus', true)).toBe('view.zoomOut');
+    expect(key('-', 'NumpadSubtract', true)).toBe('insert.enDash');
+    // The user's own shortcut comes first.
+    r.setShortcutOverrides({ 'view.zoomOut': 'F5' });
+    expect(key('F5', 'F5')).toBe('view.zoomOut');
+    expect(r.clashes()).toEqual([]);
+    r.register({ id: 'other', shortcut: 'f5', run: () => {} });
+    expect(r.clashes()).toEqual([['f5', ['edit.goTo', 'other']]]);
+  });
+});
+
 describe('CommandRegistry.setBlocked (organization policy)', () => {
   it('a blocked command is neither enabled nor run', async () => {
     const r = new CommandRegistry<null>();

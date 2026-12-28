@@ -742,7 +742,17 @@
       "selectObjects": "Select Objects",
       "selectSimilar": "Select text with similar formatting",
       "lastEdit": "Go to the previous edit",
-      "lastEditBack": "Go back to an earlier edit"
+      "lastEditBack": "Go back to an earlier edit",
+      "extendSelection": "Extend selection",
+      "shrinkSelection": "Shrink selection",
+      "toggleCharCode": "Character ↔ code",
+      "repeatFind": "Find again",
+      "browseNext": "Next page or result",
+      "browsePrevious": "Previous page or result",
+      "goToWindowStart": "To the top of the window",
+      "goToWindowEnd": "To the bottom of the window",
+      "extendToWindowStart": "Select to the top of the window",
+      "extendToWindowEnd": "Select to the bottom of the window"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -831,7 +841,11 @@
       "paragraphSettings": "Paragraph settings",
       "objectPane": "Format Object…",
       "sizePane": "Size and Position…",
-      "textPane": "Format Text Effects…"
+      "textPane": "Format Text Effects…",
+      "wordUnderline": "Underline words only",
+      "hidden": "Hidden text",
+      "symbolFont": "Symbol font",
+      "distribute": "Distributed"
     },
     "insert": {
       "alignTab": "Insert Alignment Tab",
@@ -907,7 +921,17 @@
       "tableDialog": "Insert Table…",
       "copyrightSign": "Insert ©",
       "registeredSign": "Insert ®",
-      "trademarkSign": "Insert ™"
+      "trademarkSign": "Insert ™",
+      "euroSign": "Euro sign",
+      "ellipsis": "Ellipsis",
+      "enDash": "En dash",
+      "emDash": "Em dash",
+      "invertedExclamation": "Inverted exclamation mark",
+      "invertedQuestion": "Inverted question mark",
+      "nonBreakingHyphen": "Non-breaking hyphen",
+      "optionalHyphen": "Optional hyphen",
+      "tab": "Tab character",
+      "listNumField": "List number field"
     },
     "layout": {
       "margins": "Margins",
@@ -1150,7 +1174,8 @@
       "textDirection": "Turn text",
       "wrap": "Wrap text around table",
       "modifyStyle": "Modify Table Style",
-      "newStyle": "New Table Style"
+      "newStyle": "New Table Style",
+      "selectTable": "Select table"
     },
     "chart": {
       "edit": "Edit chart data",
@@ -1208,7 +1233,17 @@
       "demote": "Lower level",
       "bodyText": "Make body text",
       "moveUp": "Move up",
-      "moveDown": "Move down"
+      "moveDown": "Move down",
+      "level1": "Show level 1",
+      "level2": "Show level 2",
+      "level3": "Show level 3",
+      "level4": "Show level 4",
+      "level5": "Show level 5",
+      "level6": "Show level 6",
+      "level7": "Show level 7",
+      "level8": "Show level 8",
+      "level9": "Show level 9",
+      "levelAll": "Show all levels"
     },
     "object": {
       "insert": "Workbook Object",
@@ -11702,7 +11737,8 @@
     "notes": "Notes",
     "comments": "Comments",
     "fit": "Fit slide to window",
-    "edit": "Edit"
+    "edit": "Edit",
+    "extending": "Extend selection"
   },
   "wordCount": {
     "title": "Word Count",

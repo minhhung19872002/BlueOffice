@@ -1050,7 +1050,7 @@ impl Session {
 
     /// A selection from the start of the cell at (row, grid column) `from` to the end of
     /// the cell at `to` in the caret's table.
-    fn cell_range_selection(
+    pub(crate) fn cell_range_selection(
         &self,
         at: &CellAt,
         t: &Table,

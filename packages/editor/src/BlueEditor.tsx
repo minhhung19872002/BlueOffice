@@ -25,6 +25,7 @@ import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
+  Alignment,
   Pos,
   DocObject,
   CharFormat,
@@ -304,7 +305,7 @@ import {
   withTheme,
 } from './DocColorPalette';
 import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
-import { goToPlace } from './goTo';
+import { goToPlace, goToTarget } from './goTo';
 import { focusBack } from './focusBack';
 import {
   BorderSample,
@@ -507,7 +508,8 @@ import {
   TextDirectionDialog,
 } from './LayoutDialogs';
 import { PdfExportDialog } from './PdfExportDialog';
-import { FindReplaceDialog } from './FindReplaceDialog';
+import { FindReplaceDialog, nextMatch } from './FindReplaceDialog';
+import { DESKTOP_KEYS, WORD_KEYS } from './wordKeys';
 import { FontDialog } from './FontDialog';
 import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
@@ -1745,6 +1747,7 @@ function EditorInner({
     controller.current.onObjectDrawn = () =>
       store.setState({ drawnShapes: store.getState().drawnShapes + 1 });
     // Ctrl+click on a hyperlink opens it (links inside the document are left to the caret).
+    controller.current.onExtending = (extending) => store.setState({ extending });
     controller.current.onFollowLink = (target) => {
       if (!target.startsWith('#')) void platform.shell.openExternal?.(target).catch(() => {});
     };
@@ -2287,6 +2290,23 @@ function EditorInner({
     },
     [armPainter],
   );
+  /** The last search, and whether Ctrl+PageDown goes on with it (until a Go To). */
+  const lastFind = useRef<{ find: Extract<EditCommand, { cmd: 'find' }>; browse: boolean } | null>(
+    null,
+  );
+  const findAgain = useRef(async (step: 1 | -1) => {
+    const last = lastFind.current;
+    if (!last) return store.setState({ panel: 'find' });
+    await controller.current?.atomic(async (s) => {
+      const found = (await s.query(last.find))?.matches ?? [];
+      const sel = store.getState().edit?.selection;
+      const ends = sel && [sel.anchor, sel.focus].sort((a, b) => a.p - b.p || a.o - b.o);
+      const at = ends?.[step > 0 ? 1 : 0] ?? null;
+      const i = nextMatch(found, -1, at, step > 0 ? 'down' : 'up');
+      if (i !== null) await s.run({ cmd: 'selectMatch', match: found[i]! });
+    });
+    view.current?.focus();
+  });
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
   const registry: Registry = useMemo(() => {
@@ -2294,6 +2314,8 @@ function EditorInner({
     // The organization's policy (BlueAdmin) turns BlueScript / signing commands off.
     r.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     const hasDoc = (s: EditorState) => !!s.doc;
+    const desktop = platform.kind === 'desktop';
+    r.setMoreKeys(WORD_KEYS, desktop ? [] : DESKTOP_KEYS);
     const run = async (c: EditCommand) => {
       await focusBack(controller.current?.run(c) ?? Promise.resolve(null), () =>
         view.current?.focus(),
@@ -2860,9 +2882,20 @@ function EditorInner({
       r.register({ id, shortcut, isEnabled: hasDoc, run: () => run({ cmd: 'goToLastEdit' }) });
     }
     for (const [id, shortcut, text] of [
-      ['insert.copyrightSign', 'Ctrl+Alt+C', '©'],
+      ['insert.copyrightSign', undefined, '©'],
       ['insert.registeredSign', 'Ctrl+Alt+R', '®'],
       ['insert.trademarkSign', 'Ctrl+Alt+T', '™'],
+      ['insert.euroSign', 'Ctrl+Alt+E', '€'],
+      ['insert.ellipsis', 'Ctrl+Alt+.', '…'],
+      ['insert.enDash', 'Ctrl+NumMinus', '–'],
+      ['insert.emDash', 'Ctrl+Alt+NumMinus', '—'],
+      ['insert.invertedExclamation', 'Ctrl+Alt+Shift+1', '¡'],
+      ['insert.invertedQuestion', 'Ctrl+Alt+Shift+/', '¿'],
+      // §17.3.3.18 noBreakHyphen, §17.3.3.29 softHyphen.
+      ['insert.nonBreakingHyphen', 'Alt+Shift+-', '\u2011'],
+      ['insert.optionalHyphen', 'Ctrl+Alt+-', '\u00AD'],
+      // In a table, where Tab goes to the next cell.
+      ['insert.tab', desktop ? 'Ctrl+Tab' : undefined, '\t'],
     ] as const) {
       r.register({
         id,
@@ -2871,6 +2904,65 @@ function EditorInner({
         run: () => run({ cmd: 'insertText', text }),
       });
     }
+    // F8: the caret keys extend the selection; pressed again it grows.
+    for (const [id, shortcut, grow] of [
+      ['edit.extendSelection', 'F8', true],
+      ['edit.shrinkSelection', 'Shift+F8', false],
+    ] as const)
+      r.register({
+        id,
+        shortcut,
+        isEnabled: hasDoc,
+        run: () => controller.current?.extendSelection(grow),
+      });
+    r.register({
+      id: 'edit.toggleCharCode',
+      shortcut: 'Alt+X',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'toggleCharCode' }),
+    });
+    // The last search again, without its window.
+    r.register({
+      id: 'edit.repeatFind',
+      shortcut: 'Shift+F4',
+      isEnabled: hasDoc,
+      run: () => findAgain.current(1),
+    });
+    // The next / previous page; after a search, its next / previous result.
+    for (const [id, key, step] of [
+      ['edit.browseNext', 'Ctrl+PageDown', 1],
+      ['edit.browsePrevious', 'Ctrl+PageUp', -1],
+    ] as const)
+      r.register({
+        id,
+        shortcut: desktop ? key : undefined,
+        isEnabled: hasDoc,
+        run: async () => {
+          if (lastFind.current?.browse) return findAgain.current(step);
+          await controller.current?.atomic((s) =>
+            goToPlace(
+              s,
+              (src) => goToTarget('page', '', step, src),
+              () => store.getState(),
+              'page',
+            ),
+          );
+        },
+      });
+    // The first and the last text the window shows.
+    for (const extend of [false, true])
+      for (const end of [false, true]) {
+        const place = end ? 'windowEnd' : 'windowStart';
+        r.register({
+          id: `edit.${extend ? 'extendTo' : 'goTo'}${end ? 'WindowEnd' : 'WindowStart'}`,
+          shortcut: `Ctrl+Alt+${extend ? 'Shift+' : ''}${place === 'windowEnd' ? 'PageDown' : 'PageUp'}`,
+          isEnabled: hasDoc,
+          run: async () => {
+            const at = activeView()?.windowEdge(end);
+            if (at) await run({ cmd: 'click', ...at, extend, count: 1 });
+          },
+        });
+      }
     r.register({
       id: 'edit.goTo',
       shortcut: 'Ctrl+G',
@@ -2884,7 +2976,12 @@ function EditorInner({
       ['format.italic', 'italic', 'Ctrl+I', (s) => !!f(s)?.italic],
       ['format.underline', 'underline', 'Ctrl+U', (s) => !!f(s)?.underline],
       ['format.strike', 'strike', '', (s) => !!f(s)?.strike],
-      ['format.subscript', 'subscript', 'Ctrl+=', (s) => !!f(s)?.subscript],
+      [
+        'format.subscript',
+        'subscript',
+        desktop ? 'Ctrl+Shift+-' : 'Ctrl+=',
+        (s) => !!f(s)?.subscript,
+      ],
       ['format.superscript', 'superscript', 'Ctrl+Shift+=', (s) => !!f(s)?.superscript],
       // §17.3.2.5 caps, §17.3.2.33 smallCaps, §17.3.2.40 u "double".
       ['format.allCaps', 'allCaps', 'Ctrl+Shift+A'],
@@ -2900,6 +2997,32 @@ function EditorInner({
         run: () => fmt({ kind } as CharFormat),
       });
     }
+    // §17.3.2.40 u "words", §17.3.2.41 vanish.
+    const effects = [
+      ['format.wordUnderline', desktop ? 'Ctrl+Shift+W' : undefined, 'underline'],
+      ['format.hidden', 'Ctrl+Shift+H', 'hidden'],
+    ] as const;
+    for (const [id, shortcut, what] of effects) {
+      const on = (s: EditorState) =>
+        what === 'hidden' ? !!f(s)?.advanced?.hidden : f(s)?.advanced?.underline === 'words';
+      r.register({
+        id,
+        shortcut,
+        isEnabled: hasDoc,
+        isChecked: on,
+        run: (s) =>
+          fmt({
+            kind: 'advanced',
+            patch: what === 'hidden' ? { hidden: !on(s) } : { underline: on(s) ? 'none' : 'words' },
+          }),
+      });
+    }
+    r.register({
+      id: 'format.symbolFont',
+      shortcut: 'Ctrl+Shift+Q',
+      isEnabled: hasDoc,
+      run: () => fmt({ kind: 'font', name: 'Symbol' }),
+    });
     const size = (s: EditorState) => f(s)?.sizeHalfPoints ?? 26;
     r.register({
       id: 'format.grow',
@@ -2963,13 +3086,14 @@ function EditorInner({
     });
     r.register({
       id: 'format.copyFormat',
-      shortcut: 'Ctrl+Shift+C',
+      shortcut: 'Ctrl+Alt+C',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'pickFormat' }),
     });
     r.register({
       id: 'format.pasteFormat',
-      shortcut: 'Ctrl+Shift+V',
+      // (Ctrl+Shift+V is left to the browser: it pastes the text only.)
+      shortcut: 'Ctrl+Alt+V',
       isEnabled: (s) => !!s.edit?.painter,
       run: () => run({ cmd: 'applyFormat' }),
     });
@@ -2991,7 +3115,6 @@ function EditorInner({
     });
     r.register({
       id: 'edit.pasteSpecial',
-      shortcut: 'Ctrl+Alt+V',
       isEnabled: hasDoc,
       run: async () => {
         const clip = platform.clipboard;
@@ -3010,11 +3133,12 @@ function EditorInner({
     });
 
     // Paragraph formatting.
-    const aligns: [string, 'Left' | 'Center' | 'Right' | 'Justify', string][] = [
+    const aligns: [string, Alignment, string][] = [
       ['format.alignLeft', 'Left', 'Ctrl+L'],
       ['format.alignCenter', 'Center', 'Ctrl+E'],
       ['format.alignRight', 'Right', 'Ctrl+R'],
       ['format.justify', 'Justify', 'Ctrl+J'],
+      ['format.distribute', 'Distribute', 'Ctrl+Shift+J'],
     ];
     for (const [id, align, shortcut] of aligns) {
       r.register({
@@ -3131,10 +3255,10 @@ function EditorInner({
         run: () => para({ kind: 'lineSpacing', value }),
       });
     }
-    // Ctrl+0: 12 pt before the paragraph, or none when it already has it.
+    // 12 pt before the paragraph, or none when it already has it.
     r.register({
       id: 'format.spaceBefore12',
-      shortcut: 'Ctrl+0',
+      shortcut: desktop ? undefined : 'Ctrl+0',
       isEnabled: hasDoc,
       run: (s) => para({ kind: 'spaceBefore', twips: (f(s)?.spaceBefore ?? 0) === 240 ? 0 : 240 }),
     });
@@ -3198,6 +3322,12 @@ function EditorInner({
         run: () => run({ cmd: 'changeCase', mode }),
       });
     }
+    r.register({
+      id: 'insert.listNumField',
+      shortcut: 'Ctrl+Alt+L',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'insertField', instr: 'LISTNUM' }),
+    });
     r.register({
       id: 'insert.nbsp',
       shortcut: 'Ctrl+Shift+Space',
@@ -3378,8 +3508,8 @@ function EditorInner({
       run: async () => {
         try {
           const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.svg']);
-          if (file) await controller.current?.insertPicture(file.bytes, file.name);
           view.current?.focus();
+          if (file) await controller.current?.insertPicture(file.bytes, file.name);
         } catch (e) {
           fail('errors.image', e);
         }
@@ -3392,8 +3522,9 @@ function EditorInner({
       run: async () => {
         try {
           const file = await platform.files.openFile(MODEL3D_FILES);
-          if (file) await controller.current?.insertPicture(file.bytes, file.name);
+          // First: later it would take the focus from what the user goes to meanwhile.
           view.current?.focus();
+          if (file) await controller.current?.insertPicture(file.bytes, file.name);
         } catch (e) {
           fail('errors.image', e);
         }
@@ -3481,8 +3612,8 @@ function EditorInner({
         run: async () => {
           try {
             const png = await capture();
-            if (png) await controller.current?.insertPicture(png, 'Screenshot.png');
             view.current?.focus();
+            if (png) await controller.current?.insertPicture(png, 'Screenshot.png');
           } catch (e) {
             fail('errors.image', e);
           }
@@ -3813,20 +3944,20 @@ function EditorInner({
     // View.
     r.register({
       id: 'view.zoomIn',
-      // Ctrl+Shift+= is superscript, Ctrl+0 space before, as in word processors.
-      shortcut: 'Ctrl+Alt+=',
+      // A browser has these keys for its own zoom.
+      shortcut: desktop ? 'Ctrl+=' : 'Ctrl+Alt+=',
       isEnabled: hasDoc,
       run: (s) => activeView()?.setZoom(s.zoom * 1.1),
     });
     r.register({
       id: 'view.zoomOut',
-      shortcut: 'Ctrl+Alt+-',
+      shortcut: desktop ? 'Ctrl+-' : undefined,
       isEnabled: hasDoc,
       run: (s) => activeView()?.setZoom(s.zoom / 1.1),
     });
     r.register({
       id: 'view.zoomReset',
-      shortcut: 'Ctrl+Alt+0',
+      shortcut: desktop ? 'Ctrl+0' : 'Ctrl+Alt+0',
       isEnabled: hasDoc,
       isChecked: (s) => s.zoom === 1,
       run: () => activeView()?.setZoom(1),
@@ -5015,6 +5146,15 @@ function EditorInner({
         run: () => runOutline({ cmd: 'moveOutline', up }),
       });
     }
+    // The outline view: headings down to a level, or everything.
+    for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 9, null])
+      r.register({
+        id: level ? `outline.level${level}` : 'outline.levelAll',
+        shortcut: `Alt+Shift+${level ?? 'A'}`,
+        isEnabled: (s) => s.viewMode === 'outline',
+        isChecked: (s) => s.outlineLevel === level,
+        run: () => store.setState({ outlineLevel: level }),
+      });
     r.register({
       id: 'file.newFromTemplate',
       run: () => store.setState({ dialog: 'templates' }),
@@ -5199,6 +5339,12 @@ function EditorInner({
       isEnabled: inTable,
       isChecked: (s) => !!f(s)?.table?.headerRow,
       run: (s) => tbl({ kind: 'headerRow', on: !f(s)?.table?.headerRow }),
+    });
+    r.register({
+      id: 'table.selectTable',
+      shortcut: 'Alt+Num5',
+      isEnabled: inTable,
+      run: () => tbl({ kind: 'select', part: 'table' }),
     });
     r.register({
       id: 'table.properties',
@@ -5518,6 +5664,18 @@ function EditorInner({
   const runCommand = useCallback(
     (c: EditCommand) => controller.current?.run(c) ?? Promise.resolve(null),
     [],
+  );
+  /** The search windows: their last search can be repeated without them. */
+  const runFind = useCallback(
+    (c: EditCommand) => {
+      if (c.cmd === 'find' && c.query) {
+        const find = { ...c };
+        delete find.highlight;
+        lastFind.current = { find, browse: true };
+      }
+      return runCommand(c);
+    },
+    [runCommand],
   );
   /** Envelopes and labels take the place of the open document, whose changes are asked about. */
   const runMain = useCallback(
@@ -7539,7 +7697,7 @@ function EditorInner({
           layoutVersion={state.layoutVersion}
           renderThumbnail={renderThumb}
           goToPage={(i) => view.current?.scrollToPage(i)}
-          run={runCommand}
+          run={runFind}
           onClearHighlights={() => view.current?.setFindHighlights([])}
           onClose={() => {
             store.setState({ navPane: null });
@@ -8356,6 +8514,8 @@ function EditorInner({
                 style={{ left: insets.left, right: insets.right }}
               >
                 <OutlineView
+                  level={state.outlineLevel}
+                  onLevel={(outlineLevel) => store.setState({ outlineLevel })}
                   items={state.outline}
                   caretPara={state.edit?.selection.focus.p}
                   run={runCommand}
@@ -9463,7 +9623,7 @@ function EditorInner({
             )}
             {(state.panel === 'find' || state.panel === 'replace' || state.panel === 'goTo') && (
               <FindReplaceDialog
-                run={runCommand}
+                run={runFind}
                 tab={state.panel}
                 onTab={(panel) => store.setState({ panel })}
                 onClose={closePanel}
@@ -9472,10 +9632,14 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 loadStyles={loadStyles}
                 goTo={{
-                  go: async (kind, target) =>
-                    (await controller.current?.atomic((s) =>
-                      goToPlace(s, target, () => store.getState(), kind),
-                    )) ?? false,
+                  go: async (kind, target) => {
+                    if (lastFind.current) lastFind.current.browse = false;
+                    return (
+                      (await controller.current?.atomic((s) =>
+                        goToPlace(s, target, () => store.getState(), kind),
+                      )) ?? false
+                    );
+                  },
                 }}
               />
             )}
@@ -9872,6 +10036,9 @@ function EditorInner({
                   store.setState({ dialog: 'checkDocument' });
                 }}
               />
+              {state.doc && state.extending && (
+                <span data-testid="status-extending">{t('statusBar.extending')}</span>
+              )}
               {state.doc && statusBar.shown('capsLock') && capsLock && (
                 <span data-testid="status-caps-lock">{t('statusBar.capsLock')}</span>
               )}

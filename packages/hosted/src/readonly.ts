@@ -56,6 +56,7 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   'selectRanges',
   'selectSimilar',
   'selectSentence',
+  'growSelection',
   'styleSelectAll',
   'bookmarkGoTo',
   'nextField',

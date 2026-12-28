@@ -185,6 +185,9 @@ const OBJECT_HANDLES: readonly (readonly [number, number])[] = [
   [1, 1],
 ];
 
+/** Half a line of text: lines cut by the edge of the window do not count. */
+const EDGE_PX = 12;
+
 export class DocumentView {
   readonly scroller: HTMLDivElement;
   private readonly content: HTMLDivElement;
@@ -1255,6 +1258,20 @@ export class DocumentView {
       : (column.filter((s) => y >= s.top).at(-1) ?? column[0]);
     if (!hit) return null;
     return { page: hit.page, y: (y - hit.top) / k, scrollTop: Math.max(0, top + step) };
+  }
+
+  /** The point (page, points) of the first or the last text the window shows. */
+  windowEdge(end: boolean): { page: number; x: number; y: number } | null {
+    const top = this.scroller.scrollTop - this.content.offsetTop;
+    const at = top + (end ? this.scroller.clientHeight - EDGE_PX : EDGE_PX);
+    const pages = this.slots.map((s, page) => ({ page, el: s.el }));
+    const hit = end
+      ? pages.filter((s) => s.el.offsetTop < at).at(-1)
+      : pages.find((s) => s.el.offsetTop + s.el.offsetHeight > at);
+    if (!hit) return null;
+    const k = this.pxPerPoint;
+    const y = Math.min(Math.max(at - hit.el.offsetTop, 0), hit.el.offsetHeight) / k;
+    return { page: hit.page, x: end ? hit.el.offsetWidth / k : 0, y };
   }
 
   /** Scroll to a position of {@link screenStep}. */

@@ -920,7 +920,10 @@ fn sub_command(
                     let last = s.paragraph_count().saturating_sub(1);
                     Pos::new(last, s.para_text(last).map_or(0, |t| t.len()))
                 }
-                _ => nav::vertical(layout, from, *motion, None).map_or(from, |v| v.0),
+                _ => match motion.table_end() {
+                    Some(e) => s.table_end(from, e).unwrap_or(from),
+                    None => nav::vertical(layout, from, *motion, None).map_or(from, |v| v.0),
+                },
             };
             s.set_selection(if *extend {
                 Selection {
@@ -980,6 +983,10 @@ fn sub_command(
             if let Some(p) = nav::hit_test(layout, hit_page.unwrap_or(*page), *x, *y - dy) {
                 s.set_selection(s.sentence_at(p));
             }
+        }
+        Command::GrowSelection { step } => s.set_selection(s.grown_selection(*step)),
+        Command::ToggleCharCode => {
+            s.toggle_char_code()?;
         }
         Command::SplitParagraph => {
             s.split_paragraph()?;

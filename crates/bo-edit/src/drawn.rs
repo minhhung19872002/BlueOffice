@@ -1,7 +1,10 @@
 //! Pictures of objects that other programs cannot draw (charts, diagrams, shapes, cropped
-//! pictures), for the web page and the RTF of a copy. The host draws them.
+//! pictures), for the web page and the RTF of a copy. The host draws them. Charts and diagrams go
+//! along as the package office programs take, so that they stay what they are there.
 
-use bo_model::{Block, Document, Emu, Image, RunContent};
+use crate::parts::Source;
+use bo_drawingml::clipboard;
+use bo_model::{chart_part, diagram, Block, Document, Emu, Image, RunContent};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,7 +20,12 @@ pub struct DrawnObject {
     pub width: Emu,
     /// Height it is shown with.
     pub height: Emu,
+    /// The chart or diagram itself ([`clipboard::Object::package`]).
+    pub package: Option<Arc<Vec<u8>>>,
 }
+
+/// Most bytes of the packages of one copy.
+const MAX_PACKED: usize = 32 << 20;
 
 /// Pictures by the fingerprint of the object ([`bo_model::fingerprint`]).
 pub type Drawn = HashMap<u64, DrawnObject>;
@@ -77,6 +85,40 @@ pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
     list
 }
 
+/// Give the pictures of the charts and diagrams among `objects` of `doc` their packages.
+pub(crate) fn pack(source: &Source<'_>, doc: &Document, objects: &[Image], drawn: &mut Drawn) {
+    let from = clipboard::Source {
+        bytes: &|n| source.bytes(n).map(|b| b.to_vec()),
+        rels: &|n| source.rels(n),
+    };
+    let mut theme = None;
+    let mut left = MAX_PACKED;
+    for i in objects {
+        let Some(d) = drawn.get_mut(&bo_model::fingerprint(i)) else {
+            continue;
+        };
+        let object = if chart_part::is_chart_name(&i.media) {
+            clipboard::Object::chart(&i.media, &from)
+        } else if diagram::split_name(&i.media).is_some() {
+            (source.diagram(i)).and_then(|p| clipboard::Object::diagram(&p, &from))
+        } else {
+            None
+        };
+        let Some(mut o) = object else { continue };
+        (o.width, o.height) = (i.width.0, i.height.0);
+        o.description.clone_from(&i.description);
+        if let Some(l) = &i.label {
+            o.name.clone_from(&l.name);
+        }
+        let theme = theme.get_or_insert_with(|| source.theme());
+        let package = o.package(theme.as_deref(), &doc.design.color_map);
+        if let Some(p) = package.filter(|p| p.len() <= left) {
+            left -= p.len();
+            d.package = Some(Arc::new(p));
+        }
+    }
+}
+
 /// Put the pictures in the place of their objects in `blocks`.
 pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
     if drawn.is_empty() {
@@ -87,6 +129,9 @@ pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
         if let Some(d) = drawn.get(&key) {
             let name = format!("/drawn/{key:x}.png");
             doc.media.insert(name.clone(), d.png.clone());
+            if let Some(p) = &d.package {
+                doc.media.insert(bo_rtf::package_name(&name), p.clone());
+            }
             i.media = name;
             (i.width, i.height) = (d.width, d.height);
             (i.shape, i.crop, i.format, i.ole) = (None, None, None, None);
@@ -107,8 +152,17 @@ impl crate::Session {
         out
     }
 
-    /// Pictures of the objects of the next copies.
-    pub fn set_drawn(&mut self, drawn: Drawn) {
+    /// Pictures of `objects` for the next copies.
+    pub fn set_drawn(&mut self, objects: &[Image], mut drawn: Drawn) {
+        if !drawn.is_empty() {
+            let file = self.file.as_ref().or(self.doc.source.as_ref());
+            pack(
+                &Source::new(&self.doc, file),
+                &self.doc,
+                objects,
+                &mut drawn,
+            );
+        }
         self.drawn = drawn;
     }
 }

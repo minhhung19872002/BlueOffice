@@ -97,7 +97,7 @@ impl Engine {
             .or(self.textbox.as_mut().map(|t| &mut t.sub))
             .or(self.session.as_mut());
         if let Some(s) = sub {
-            s.set_drawn(drawn);
+            s.set_drawn(&objects, drawn);
         }
     }
 
@@ -110,7 +110,7 @@ impl Engine {
         let doc = frame(s.doc(), &objects);
         let drawn = self.drawn(&doc, &objects);
         if let Some(s) = self.session.as_mut() {
-            s.set_drawn(drawn);
+            s.set_drawn(&objects, drawn);
         }
     }
 
@@ -180,6 +180,7 @@ impl Engine {
                         png: std::sync::Arc::new(png),
                         width: bo_model::Emu::from_pt(w),
                         height: bo_model::Emu::from_pt(h),
+                        package: None,
                     };
                     out.insert(bo_model::fingerprint(*i), d);
                 }
@@ -218,6 +219,21 @@ mod tests {
             // A floating one is there twice: in its box, and for browsers.
             let boxes = clip.html.matches("<v:textbox").count();
             assert_eq!(clip.html.matches("<img ").count() - boxes, n, "{name}");
+            // Charts and diagrams go as such too, in the page and in the RTF.
+            let packed = if name.starts_with("r13") { n } else { 0 };
+            let found: Vec<_> = (clip.html.split("o:gfxdata=\"").skip(1))
+                .flat_map(|s| {
+                    let data = s.split('"').next().unwrap().replace("&#13;&#10;", "");
+                    let zip = base64::engine::general_purpose::STANDARD
+                        .decode(data)
+                        .unwrap();
+                    bo_drawingml::clipboard::read(&zip)
+                })
+                .collect();
+            assert_eq!(found.len(), packed, "{name}");
+            assert!(found
+                .iter()
+                .all(|o| o.width > 1_000_000 && o.height > 1_000_000));
             if name == "r13-22-smartart" {
                 // Two that overlap: the lower one is seen between the boxes of the other.
                 for data in clip.html.split("<img src=\"data:image/png;base64,").skip(1) {
@@ -238,6 +254,8 @@ mod tests {
                 .decode(r.rtf.unwrap())
                 .unwrap();
             assert_eq!(pictures(&rtf), n, "{name}");
+            let blobs = String::from_utf8_lossy(&rtf).matches("metroBlob").count();
+            assert_eq!(blobs, packed, "{name}");
         }
     }
 

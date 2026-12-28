@@ -102,6 +102,7 @@ impl WrapZone {
             outline: self.outline.as_ref().map(|o| crate::flow::Outline {
                 points: o.points.iter().map(|&(x, y)| (width - x, y)).collect(),
                 pad: (o.pad.1, o.pad.0),
+                reach: o.reach,
             }),
             ..self.clone()
         }
@@ -785,6 +786,8 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
             }
             o.pad.0.to_bits().hash(&mut h);
             o.pad.1.to_bits().hash(&mut h);
+            o.reach.0.to_bits().hash(&mut h);
+            o.reach.1.to_bits().hash(&mut h);
         }
     }
     // Page-dependent fields and note numbers only matter when present: the numbers

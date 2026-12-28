@@ -1156,9 +1156,15 @@ fn hf_heights(
                         setup.height.to_pt() - setup.footer.to_pt() - st.h
                     };
                     let left = setup.margin_left.to_pt();
-                    room.zones[usize::from(v)].extend(st.floats.iter().filter_map(|(top, f)| {
-                        float_item(f, &setup, left, y0 + top, FloatRoom::default()).2
-                    }));
+                    let place = FloatRoom {
+                        modern: doc.modern_layout(),
+                        ..FloatRoom::default()
+                    };
+                    room.zones[usize::from(v)].extend(
+                        st.floats
+                            .iter()
+                            .filter_map(|(top, f)| float_item(f, &setup, left, y0 + top, place).2),
+                    );
                 }
             }
         }

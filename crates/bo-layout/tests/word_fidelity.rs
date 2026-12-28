@@ -1640,11 +1640,12 @@ fn cell_widths_win_over_the_grid() {
     assert!((second(None, [2999, 2999]) - 149.95).abs() < 0.01);
     assert!((second(None, [3010, 3000]) - 150.5).abs() < 0.01);
     assert!((second(None, [2990, 3000]) - 150.0).abs() < 0.01);
+    assert!((second(None, [2000, 3400]) - 170.0).abs() < 0.01);
     assert!((second(Some(7000), [3040, 3040]) - 350.0 * 3040.0 / 7040.0).abs() < 0.01);
 }
 
 /// From compatibility mode 15 on a page does not end inside a word: its last line goes to the
-/// next page, once (measured in layout round 20, 24 of 24 columns; not in mode 14).
+/// next page, once (measured in layout round 20, 46 of 46 columns; not in mode 14).
 #[test]
 fn a_page_does_not_end_inside_a_word() {
     let text = "considerable understanding representatives communication environmental \

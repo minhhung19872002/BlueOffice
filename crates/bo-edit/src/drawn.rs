@@ -155,7 +155,7 @@ impl crate::Session {
     /// Pictures of `objects` for the next copies.
     pub fn set_drawn(&mut self, objects: &[Image], mut drawn: Drawn) {
         if !drawn.is_empty() {
-            let file = self.file.as_ref().or(self.doc.source.as_ref());
+            let file = self.file.as_deref().or(self.doc.source.as_deref());
             pack(
                 &Source::new(&self.doc, file),
                 &self.doc,

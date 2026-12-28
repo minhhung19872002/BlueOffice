@@ -481,15 +481,14 @@ fn handout_master_is_created_edited_and_round_trips() {
     }
     assert_eq!(pm["perPage"], 6);
     assert_eq!(pm["slots"].as_array().unwrap().len(), 6);
-    // One slide per page: 540 × 720 pt page, 36 / 54 pt margins → a 468 ×
-    // 612 pt cell; a 16:9 slide 468 wide is 263.25 high, centred:
-    // y = 54 + (612 − 263.25) / 2 = 228.375.
+    // One slide per page of 540 × 720 pt: 86 % of the width is 464.4; a 16:9 slide is then
+    // 261.225 high, centred: y = (720 − 261.225) / 2 = 229.3875.
     let r = run(&mut e, &json!({ "cmd": "handoutSlides", "perPage": 1 }));
     let s = &r["pageMaster"]["slots"][0];
-    assert!(close(s["x"].as_f64().unwrap(), 36.0));
-    assert!(close(s["y"].as_f64().unwrap(), 228.375));
-    assert!(close(s["w"].as_f64().unwrap(), 468.0));
-    assert!(close(s["h"].as_f64().unwrap(), 263.25));
+    assert!(close(s["x"].as_f64().unwrap(), 37.8));
+    assert!(close(s["y"].as_f64().unwrap(), 229.3875));
+    assert!(close(s["w"].as_f64().unwrap(), 464.4));
+    assert!(close(s["h"].as_f64().unwrap(), 261.225));
     // Opening and closing without edits adds nothing.
     run(&mut e, &json!({ "cmd": "pageMasterView", "on": false }));
     assert_eq!(run(&mut e, &json!({ "cmd": "state" }))["canUndo"], false);

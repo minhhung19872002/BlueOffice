@@ -1,23 +1,25 @@
-//! Handout page geometry (our own layout; ECMA-376 only names the handout
-//! layouts, §19.7.8 `ST_PrintWhat` / `handouts1` … `handouts9`).
+//! Handout page geometry (ECMA-376 only names the handout layouts, §19.7.8 `ST_PrintWhat` /
+//! `handouts1` … `handouts9`), measured in handouts the reference application exported: 1 to 9
+//! slides a page, wide and tall slides, pages of 540 × 720, 612 × 792 and 792 × 612 points.
 //!
-//! The page keeps a 36 pt side margin and a 54 pt top / bottom margin (room for
-//! the header and footer). The slides sit in a grid of equal cells 18 pt apart;
-//! each slide keeps its aspect ratio and is centred in its cell. With three
-//! slides per page the slides take the left half and the right half holds
-//! ruled lines for notes, 24 pt apart, beside each slide.
+//! All is in parts of the page: 7 % free at the sides and 10 % above and below, 4 % between
+//! columns and 7 % between rows. Each slide keeps its aspect ratio and is centred in its cell.
+//! Three slides a page are placed as six are: the other cells hold seven ruled lines for notes,
+//! beside the slide on an upright page, below it on a lying one.
 
-use super::masters::HfKind;
+use super::masters::{Align, HfKind};
 use serde::Deserialize;
 
-/// Side margin of handout pages (points).
-pub const MARGIN_X: f32 = 36.0;
-/// Top and bottom margin of handout pages (points).
-pub const MARGIN_Y: f32 = 54.0;
-/// Space between cells (points).
-pub const GAP: f32 = 18.0;
-/// Distance between the note lines of a three-slide handout (points).
-pub const LINE_PITCH: f32 = 24.0;
+/// Free at each side, of the page width.
+const SIDE: f32 = 0.07;
+/// Free above and below, of the page height.
+const ENDS: f32 = 0.10;
+/// Between columns, of the page width.
+const COL_GAP: f32 = 0.04;
+/// Between rows, of the page height.
+const ROW_GAP: f32 = 0.07;
+/// Note lines of each slide of a three-slide handout.
+pub const LINES: u8 = 7;
 
 /// A rectangle in points.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -73,12 +75,12 @@ pub fn grid(per_page: u8) -> Option<(usize, usize)> {
 }
 
 /// Grid (columns, rows) of a handout page with `per_page` slides; a landscape
-/// page puts two slides side by side and six in three columns (our layout:
-/// ECMA-376 only names the handout kinds, §19.7.8 `ST_PrintWhat`).
+/// page puts two or three slides side by side and six in three columns.
 pub fn grid_on(per_page: u8, landscape: bool) -> Option<(usize, usize)> {
     if landscape {
         match per_page {
             2 => return Some((2, 1)),
+            3 => return Some((3, 1)),
             6 => return Some((3, 2)),
             _ => {}
         }
@@ -110,46 +112,59 @@ pub fn fit(cell: &Frame, aspect: f32) -> Frame {
     }
 }
 
-/// Layout of a `pw` × `ph` page with `per_page` slides of aspect `aspect`.
-pub fn layout(per_page: u8, pw: f32, ph: f32, aspect: f32) -> Option<Layout> {
+/// The frame of a `size` slide centred in `cell`: as large as fits, but at half or full size when
+/// that is a little less.
+fn fit_slide(cell: &Frame, (sw, sh): (f32, f32)) -> Frame {
+    let (sw, sh) = (sw.max(1.0), sh.max(1.0));
+    let room = (cell.w / sw).min(cell.h / sh);
+    // Measured: 0.60 becomes 0.5 and 0.61 stays; 1.05 becomes 1.
+    let scale = [0.5, 1.0]
+        .into_iter()
+        .find(|s| (*s..=s * 1.2 + 1e-4).contains(&room))
+        .unwrap_or(room);
+    let (w, h) = (sw * scale, sh * scale);
+    Frame {
+        x: cell.x + (cell.w - w) / 2.0,
+        y: cell.y + (cell.h - h) / 2.0,
+        w,
+        h,
+    }
+}
+
+/// Layout of a `pw` × `ph` page with `per_page` slides of the size `slide` (points).
+pub fn layout(per_page: u8, pw: f32, ph: f32, slide: (f32, f32)) -> Option<Layout> {
     let (cols, rows) = grid_on(per_page, pw > ph)?;
-    let cw = pw - 2.0 * MARGIN_X;
-    let ch = ph - 2.0 * MARGIN_Y;
-    if cw <= 0.0 || ch <= 0.0 {
+    if pw <= 0.0 || ph <= 0.0 {
         return None;
     }
-    // Three per page: the slide column takes half the width, lines the rest.
-    let slide_w = if per_page == 3 {
-        (cw - GAP) / 2.0
-    } else {
-        (cw - (cols as f32 - 1.0) * GAP) / cols as f32
+    // Three slides leave every other cell of the page of six to the lines.
+    let (all_cols, all_rows) = grid_on(if per_page == 3 { 6 } else { per_page }, pw > ph)?;
+    let part =
+        |free: f32, gap: f32, n: usize| (1.0 - 2.0 * free - gap * (n as f32 - 1.0)) / n as f32;
+    let (w, h) = (part(SIDE, COL_GAP, all_cols), part(ENDS, ROW_GAP, all_rows));
+    let frame = |c: usize, r: usize| {
+        let cell = Frame {
+            x: pw * (SIDE + c as f32 * (w + COL_GAP)),
+            y: ph * (ENDS + r as f32 * (h + ROW_GAP)),
+            w: pw * w,
+            h: ph * h,
+        };
+        fit_slide(&cell, slide)
     };
-    let cell_h = (ch - (rows as f32 - 1.0) * GAP) / rows as f32;
     let mut frames = Vec::with_capacity(cols * rows);
     let mut lines = Vec::with_capacity(cols * rows);
     for r in 0..rows {
         for c in 0..cols {
-            let cell = Frame {
-                x: MARGIN_X + c as f32 * (slide_w + GAP),
-                y: MARGIN_Y + r as f32 * (cell_h + GAP),
-                w: slide_w,
-                h: cell_h,
-            };
-            let f = fit(&cell, aspect);
+            frames.push(frame(c, r));
             let mut ls = Vec::new();
             if per_page == 3 {
-                let x1 = MARGIN_X + slide_w + GAP;
-                let mut y = f.y + LINE_PITCH;
-                while y <= f.y + f.h + 0.01 {
-                    ls.push(NoteLine {
-                        x1,
-                        x2: pw - MARGIN_X,
-                        y,
-                    });
-                    y += LINE_PITCH;
-                }
+                let f = if pw > ph { frame(c, 1) } else { frame(1, r) };
+                ls.extend((1..=LINES).map(|i| NoteLine {
+                    x1: f.x,
+                    x2: f.x + f.w,
+                    y: f.y + f.h * f32::from(i) / f32::from(LINES),
+                }));
             }
-            frames.push(f);
             lines.push(ls);
         }
     }
@@ -180,19 +195,19 @@ pub fn slot_on(i: usize, per_page: u8, order: Order, landscape: bool) -> usize {
     }
 }
 
-/// Header / footer box when the master has none: the top or bottom margin band.
+/// Header / footer box when the master has none: the corner a new master has it in
+/// (`slide_edit::page_master`).
 pub fn default_hf_box(kind: HfKind, pw: f32, ph: f32) -> Frame {
-    let band = MARGIN_Y - 18.0;
-    let y = if kind.at_bottom() {
-        ph - MARGIN_Y + 9.0
-    } else {
-        9.0
-    };
+    let (w, h) = (pw * 0.42, ph * 0.05);
     Frame {
-        x: MARGIN_X,
-        y,
-        w: pw - 2.0 * MARGIN_X,
-        h: band,
+        x: if kind.default_align() == Align::Left {
+            0.0
+        } else {
+            pw - w
+        },
+        y: if kind.at_bottom() { ph - h } else { 0.0 },
+        w,
+        h,
     }
 }
 
@@ -221,77 +236,91 @@ pub fn default_notes_body(pw: f32, ph: f32, image: &Frame) -> Frame {
 mod tests {
     use super::*;
 
-    const A4: (f32, f32) = (595.275_6, 841.889_8);
+    const NOTES: (f32, f32) = (540.0, 720.0);
     const LETTER: (f32, f32) = (612.0, 792.0);
+    const LYING: (f32, f32) = (792.0, 612.0);
+    const WIDE: (f32, f32) = (960.0, 540.0);
+    const TALL: (f32, f32) = (360.0, 960.0);
 
-    fn close(a: f32, b: f32) {
-        assert!((a - b).abs() < 0.01, "{a} != {b}");
-    }
-
-    fn frame(f: &Frame, x: f32, y: f32, w: f32, h: f32) {
-        close(f.x, x);
-        close(f.y, y);
-        close(f.w, w);
-        close(f.h, h);
-    }
-
-    #[test]
-    fn six_per_page_a4_wide_slides() {
-        // Content 523.2756 × 733.8898; cells (523.2756 − 18) / 2 = 252.6378 wide,
-        // (733.8898 − 36) / 3 = 232.6299 high. A 16:9 slide fills the width:
-        // height 252.6378 × 9 / 16 = 142.1088, centred: top offset (232.6299 − 142.1088) / 2 = 45.2606.
-        let l = layout(6, A4.0, A4.1, 16.0 / 9.0).unwrap();
-        assert_eq!((l.cols, l.rows, l.frames.len()), (2, 3, 6));
-        frame(&l.frames[0], 36.0, 99.2606, 252.6378, 142.1088);
-        frame(&l.frames[1], 306.6378, 99.2606, 252.6378, 142.1088);
-        // Row 3 starts at 54 + 2 × (232.6299 + 18) = 555.2598.
-        frame(&l.frames[4], 36.0, 600.5204, 252.6378, 142.1088);
-        assert!(l.lines.iter().all(Vec::is_empty));
+    /// Frame of slide `at` on a page of `n`: x, y, width and height.
+    fn check(n: u8, page: (f32, f32), slide: (f32, f32), at: usize, want: [f32; 4]) {
+        let f = layout(n, page.0, page.1, slide).unwrap().frames[at];
+        // source: handouts exported by the reference application, whose drawing rounds to a pixel.
+        for (a, b) in [f.x, f.y, f.w, f.h].into_iter().zip(want) {
+            assert!(
+                (a - b).abs() < 0.7,
+                "{n} per page, slide {at}: {f:?} {want:?}"
+            );
+        }
     }
 
     #[test]
-    fn one_and_two_per_page_letter() {
-        // One 4:3 slide on Letter: content 540 × 684, width-limited: 540 × 405,
-        // top = 54 + (684 − 405) / 2 = 193.5.
-        let l = layout(1, LETTER.0, LETTER.1, 4.0 / 3.0).unwrap();
-        frame(&l.frames[0], 36.0, 193.5, 540.0, 405.0);
-        // Two: cells 540 × (684 − 18) / 2 = 333; 4:3 → 444 × 333, x = 36 + (540 − 444) / 2 = 84.
-        let l = layout(2, LETTER.0, LETTER.1, 4.0 / 3.0).unwrap();
-        frame(&l.frames[0], 84.0, 54.0, 444.0, 333.0);
-        frame(&l.frames[1], 84.0, 405.0, 444.0, 333.0);
+    fn slides_are_where_the_reference_puts_them() {
+        check(3, NOTES, WIDE, 0, [37.8, 88.9, 221.4, 124.5]);
+        check(6, NOTES, WIDE, 3, [280.8, 297.6, 221.4, 124.5]);
+        check(9, NOTES, WIDE, 4, [199.8, 320.5, 140.4, 78.9]);
+        check(2, NOTES, TALL, 1, [220.8, 385.1, 98.5, 262.8]);
+        check(4, NOTES, TALL, 3, [342.1, 385.1, 98.5, 262.8]);
+        check(9, NOTES, TALL, 8, [402.2, 489.5, 59.4, 158.4]);
+        check(1, LETTER, TALL, 0, [187.2, 79.2, 237.5, 633.5]);
+        check(4, LETTER, WIDE, 3, [318.2, 497.8, 250.9, 141.0]);
+        check(6, LETTER, WIDE, 5, [318.2, 555.0, 250.9, 141.0]);
+        check(2, LYING, WIDE, 1, [411.7, 214.8, 324.6, 182.5]);
+        check(3, LYING, WIDE, 2, [530.5, 115.0, 205.9, 115.8]);
+        check(4, LYING, TALL, 2, [176.0, 327.4, 83.6, 223.2]);
+        check(6, LYING, WIDE, 3, [55.6, 381.1, 205.9, 115.8]);
+        check(9, LYING, WIDE, 8, [530.5, 425.4, 205.9, 115.8]);
     }
 
     #[test]
-    fn four_and_nine_per_page_a4() {
-        // Four: cells 252.6378 × (733.8898 − 18) / 2 = 357.9449; 4:3 → 252.6378 × 189.4784,
-        // top = 54 + (357.9449 − 189.4784) / 2 = 138.2333.
-        let l = layout(4, A4.0, A4.1, 4.0 / 3.0).unwrap();
-        frame(&l.frames[0], 36.0, 138.2333, 252.6378, 189.4784);
-        frame(&l.frames[3], 306.6378, 514.1782, 252.6378, 189.4784);
-        // Nine: cells (523.2756 − 36) / 3 = 162.4252 × (733.8898 − 36) / 3 = 232.6299;
-        // 16:9 → 162.4252 × 91.3642, top = 54 + (232.6299 − 91.3642) / 2 = 124.6329.
-        let l = layout(9, A4.0, A4.1, 16.0 / 9.0).unwrap();
-        frame(&l.frames[0], 36.0, 124.6329, 162.4252, 91.3642);
-        frame(&l.frames[8], 396.8504, 625.8927, 162.4252, 91.3642);
+    fn half_and_full_size_are_preferred() {
+        check(1, NOTES, TALL, 0, [180.0, 120.0, 180.0, 480.0]);
+        check(1, LETTER, WIDE, 0, [66.0, 261.0, 480.0, 270.0]);
+        check(2, LETTER, WIDE, 1, [66.0, 433.2, 480.0, 270.0]);
+        check(1, LYING, WIDE, 0, [55.6, 114.5, 681.0, 383.0]);
+        check(2, LYING, TALL, 0, [127.8, 66.0, 180.0, 480.0]);
+        // Slides made to fit at 0.52, 0.61, 0.90, 1.05 and 1.5 of their size.
+        for (room, width) in [
+            (0.52, 446.5),
+            (0.61, 464.5),
+            (0.90, 464.5),
+            (1.05, 442.2),
+            (1.5, 464.5),
+        ] {
+            let w = 464.4 / room;
+            let f = layout(1, NOTES.0, NOTES.1, (w, w * 9.0 / 16.0))
+                .unwrap()
+                .frames[0];
+            assert!((f.w - width).abs() < 0.7, "{room}: {f:?}");
+        }
     }
 
     #[test]
-    fn three_per_page_has_note_lines() {
-        // Letter: slide column (540 − 18) / 2 = 261 wide, cells (684 − 36) / 3 = 216 high.
-        // 4:3 → 261 × 195.75, top = 54 + (216 − 195.75) / 2 = 64.125.
-        let l = layout(3, LETTER.0, LETTER.1, 4.0 / 3.0).unwrap();
+    fn three_per_page_have_seven_lines_each() {
+        let near = |l: &NoteLine, want: [f32; 3]| {
+            for (a, b) in [l.x1, l.x2, l.y].into_iter().zip(want) {
+                assert!((a - b).abs() < 0.8, "{l:?} {want:?}");
+            }
+        };
+        let l = layout(3, LETTER.0, LETTER.1, WIDE).unwrap();
         assert_eq!((l.cols, l.rows), (1, 3));
-        frame(&l.frames[0], 36.0, 64.125, 261.0, 195.75);
-        frame(&l.frames[1], 36.0, 298.125, 261.0, 195.75);
-        // Lines from x = 36 + 261 + 18 = 315 to 612 − 36 = 576, every 24 pt below the
-        // frame top while inside it: floor(195.75 / 24) = 8 lines.
-        let lines = &l.lines[0];
-        assert_eq!(lines.len(), 8);
-        close(lines[0].x1, 315.0);
-        close(lines[0].x2, 576.0);
-        close(lines[0].y, 88.125);
-        close(lines[7].y, 64.125 + 8.0 * 24.0);
-        assert_eq!(l.lines[2].len(), 8);
+        assert!(l.lines.iter().all(|x| x.len() == 7));
+        near(&l.lines[0][0], [318.3, 569.3, 115.8]);
+        near(&l.lines[0][6], [318.3, 569.3, 236.1]);
+        near(&l.lines[1][0], [318.3, 569.3, 345.4]);
+        // As wide as the slide is.
+        let l = layout(3, NOTES.0, NOTES.1, TALL).unwrap();
+        near(&l.lines[0][1], [361.9, 421.2, 117.1]);
+        // Below the slides of a lying page.
+        let l = layout(3, LYING.0, LYING.1, WIDE).unwrap();
+        assert_eq!((l.cols, l.rows), (3, 1));
+        near(&l.lines[0][0], [55.6, 261.4, 397.6]);
+        near(&l.lines[1][6], [293.1, 498.9, 496.3]);
+        assert!(layout(6, LETTER.0, LETTER.1, WIDE)
+            .unwrap()
+            .lines
+            .iter()
+            .all(Vec::is_empty));
     }
 
     #[test]
@@ -303,51 +332,8 @@ mod tests {
         assert_eq!(h, [0, 1, 2, 3, 4, 5]);
         // Nine (3 × 3): slide 4 (index 3) of a vertical page is row 0, column 1.
         assert_eq!(slot(3, 9, Order::Vertical), 1);
-        assert!(layout(5, A4.0, A4.1, 1.0).is_none());
-    }
-
-    #[test]
-    fn landscape_pages() {
-        // A4 landscape 841.8898 × 595.2756: content 769.8898 × 487.2756.
-        // Six: 3 × 2 cells (769.8898 − 36) / 3 = 244.6299 × (487.2756 − 18) / 2 = 234.6378;
-        // 16:9 → 244.6299 × 137.6043, top = 54 + (234.6378 − 137.6043) / 2 = 102.5168.
-        let l = layout(6, A4.1, A4.0, 16.0 / 9.0).unwrap();
-        assert_eq!((l.cols, l.rows), (3, 2));
-        frame(&l.frames[0], 36.0, 102.5168, 244.6299, 137.6043);
-        frame(
-            &l.frames[2],
-            36.0 + 2.0 * (244.6299 + 18.0),
-            102.5168,
-            244.6299,
-            137.6043,
-        );
-        // Two side by side: cells (769.8898 − 18) / 2 = 375.9449 × 487.2756, 4:3 width-limited
-        // → 375.9449 × 281.9587, top = 54 + (487.2756 − 281.9587) / 2 = 156.6585.
-        let l = layout(2, A4.1, A4.0, 4.0 / 3.0).unwrap();
-        assert_eq!((l.cols, l.rows), (2, 1));
-        frame(
-            &l.frames[1],
-            36.0 + 375.9449 + 18.0,
-            156.6585,
-            375.9449,
-            281.9587,
-        );
-        // Vertical order on a 3 × 2 landscape page: down the first column, then across.
-        let v: Vec<usize> = (0..6)
-            .map(|i| slot_on(i, 6, Order::Vertical, true))
-            .collect();
-        assert_eq!(v, [0, 3, 1, 4, 2, 5]);
-    }
-
-    #[test]
-    fn fit_keeps_the_aspect_ratio() {
-        let cell = Frame {
-            x: 10.0,
-            y: 20.0,
-            w: 100.0,
-            h: 100.0,
-        };
-        frame(&fit(&cell, 2.0), 10.0, 45.0, 100.0, 50.0);
-        frame(&fit(&cell, 0.5), 35.0, 20.0, 50.0, 100.0);
+        // Six on a lying page: vertical order goes down the first column of two.
+        assert_eq!(slot_on(1, 6, Order::Vertical, true), 3);
+        assert!(layout(5, NOTES.0, NOTES.1, WIDE).is_none());
     }
 }

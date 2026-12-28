@@ -202,6 +202,32 @@ fn distance(a: &FlatShape, b: &FlatShape) -> Option<i64> {
     (d < 200_000 && x.is_empty() == y.is_empty()).then_some(d + 1)
 }
 
+/// The two colours of a pattern background, or of the small repeated picture it was written as.
+fn pattern_colours(s: &FlatSlide) -> Option<[[u8; 3]; 2]> {
+    let mut two = if let Some(p) = &s.background_pattern {
+        [p.fg, p.bg]
+    } else {
+        let (data, _, repeated) = s.background_picture.as_ref()?;
+        let mut png = png::Decoder::new(std::io::Cursor::new(data))
+            .read_info()
+            .ok()?;
+        let mut dots = vec![0; png.output_buffer_size()?];
+        let size = png.next_frame(&mut dots).ok()?;
+        let step = size.color_type.samples();
+        if !repeated || (size.width, size.height) != (8, 8) || step < 3 {
+            return None;
+        }
+        let mut seen: Vec<[u8; 3]> = (dots[..size.buffer_size()].chunks_exact(step))
+            .map(|d| [d[0], d[1], d[2]])
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        seen.try_into().ok()?
+    };
+    two.sort_unstable();
+    Some(two)
+}
+
 fn compare_slides(t: &mut Tally, file: &str, a: &FlatSlide, b: &FlatSlide) {
     let mut page = [Facts::new(), Facts::new()];
     for (f, s) in page.iter_mut().zip([a, b]) {
@@ -210,7 +236,9 @@ fn compare_slides(t: &mut Tally, file: &str, a: &FlatSlide, b: &FlatSlide) {
             put(f, "background", s.background);
         }
         put(f, "background gradient", s.background_gradient.as_ref());
-        // A pattern is written as a small picture that is repeated.
+        // ODF has no preset patterns: one is written as a small picture that is repeated, and
+        // counts as kept only when that picture is in the two colours of the pattern.
+        put(f, "background pattern", pattern_colours(s));
         let drawn = s.background_picture.is_some() || s.background_pattern.is_some();
         put(f, "background picture", drawn.then_some(()));
         let notes = s.notes.join("\n");

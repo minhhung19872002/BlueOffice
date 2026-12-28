@@ -325,13 +325,21 @@ impl Engine {
             ((w, h), Some(false)) => (w.min(h), w.max(h)),
             (s, None) => s,
         };
-        let layout = handout::layout(o.per_page, pw, ph, sw / sh.max(1.0)).ok_or_else(|| {
+        let layout = handout::layout(o.per_page, pw, ph, (sw, sh)).ok_or_else(|| {
             EngineError::BadCommand(format!(
                 "slides per page must be 1, 2, 3, 4, 6 or 9, not {}",
                 o.per_page
             ))
         })?;
         let master = masters::handout_master(self.deck()?);
+        // Handouts without a master have what a new one shows: today's date and the page number
+        // (measured).
+        let mut hf = o.hf.clone();
+        if master.is_none() {
+            hf.date
+                .get_or_insert_with(crate::slide_edit::page_master::today_mdy);
+            hf.page_numbers.get_or_insert(true);
+        }
         let n = self.slide_count();
         let list: Vec<usize> = o.slides.as_ref().map_or_else(
             || (0..n).collect(),
@@ -356,8 +364,8 @@ impl Engine {
                         y1: l.y,
                         x2: l.x2,
                         y2: l.y,
-                        width: 0.5,
-                        color: Rgba(128, 128, 128, 255),
+                        width: 0.96,
+                        color: Rgba(0, 0, 0, 255),
                         dash: None,
                     });
                 }
@@ -365,7 +373,7 @@ impl Engine {
             self.header_footer(
                 &mut cmds,
                 master.as_ref(),
-                &o.hf,
+                &hf,
                 (pw, ph),
                 notes_size,
                 page_no + 1,
@@ -539,7 +547,7 @@ impl Engine {
                 None => (
                     handout::default_hf_box(kind, pw, ph),
                     kind.default_align(),
-                    10.0,
+                    12.0,
                 ),
             };
             text::line_in_box(

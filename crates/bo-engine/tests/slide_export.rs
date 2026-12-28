@@ -119,13 +119,14 @@ fn six_per_page_a4_frames_and_vertical_order() {
     let page = &list.pages[0];
     close(page.width, 595.2756);
     close(page.height, 841.8898);
-    // Frame 252.6378 wide → scale 252.6378 / 960; slot 0 at (36, 99.2606), slot 1 at x = 306.6378.
+    // A cell is 41 % × 22 % of the page, 244.0630 × 185.2158, the first at 7 % and 10 %, the next
+    // column at 52 %. The slide fills the width: 137.2854 high, 23.9652 below the cell's top.
     let p = placements(page);
-    close(p[0][0], 252.6378 / 960.0);
-    close(p[0][1], 36.0);
-    close(p[0][2], 99.2606);
-    close(p[1][1], 306.6378);
-    close(p[1][2], 99.2606);
+    close(p[0][0], 244.0630 / 960.0);
+    close(p[0][1], 41.6693);
+    close(p[0][2], 108.1542);
+    close(p[1][1], 309.5433);
+    close(p[1][2], 108.1542);
     // Frames: one stroked outline per slide.
     let outlines = page
         .commands
@@ -142,7 +143,7 @@ fn six_per_page_a4_frames_and_vertical_order() {
         })
         .count();
     assert!(outlines >= 6);
-    // Vertical order: the second slide goes below the first (row 1: y = 54 + 250.6299 + 45.2606).
+    // Vertical order: the second slide goes below the first (29 % of the page, 244.1480).
     let v = e
         .handout_pages(&HandoutOptions {
             order: Order::Vertical,
@@ -151,8 +152,8 @@ fn six_per_page_a4_frames_and_vertical_order() {
         })
         .unwrap();
     let p = placements(&v.pages[0]);
-    close(p[1][1], 36.0);
-    close(p[1][2], 349.8905);
+    close(p[1][1], 41.6693);
+    close(p[1][2], 352.3022);
     // Without frames no outline is added around slides that have no shapes.
     let none = v.pages[0]
         .commands
@@ -174,7 +175,7 @@ fn three_per_page_letter_has_note_lines() {
         })
         .unwrap();
     let page = &list.pages[0];
-    // 16:9 in a 261 pt column: 146.8125 high → floor(146.8125 / 24) = 6 lines per slide.
+    // Seven lines for each slide, where the second column of six slides is.
     let lines: Vec<_> = page
         .commands
         .iter()
@@ -183,14 +184,47 @@ fn three_per_page_letter_has_note_lines() {
             _ => None,
         })
         .collect();
-    assert_eq!(lines.len(), 18);
-    close(lines[0].0, 315.0);
-    close(lines[0].1, 576.0);
-    // Cell 216 high, frame top 54 + (216 − 146.8125) / 2 = 88.59375; first line 24 below.
-    close(lines[0].2, 112.59375);
+    assert_eq!(lines.len(), 21);
+    close(lines[0].0, 318.24);
+    close(lines[0].1, 569.16);
+    // The slide is 250.92 × 141.1425 at 79.2 + (174.24 − 141.1425) / 2 = 95.7488; the first line a
+    // seventh of its height below.
+    close(lines[0].2, 115.9119);
     let p = placements(page);
-    close(p[0][0], 261.0 / 960.0);
-    close(p[0][2], 88.59375);
+    close(p[0][0], 250.92 / 960.0);
+    close(p[0][2], 95.7488);
+}
+
+#[test]
+fn handouts_without_a_master_show_date_and_page_number() {
+    let mut e = deck(7);
+    let list = e.handout_pages(&handout(6)).unwrap();
+    for (page, number) in list.pages.iter().zip(["1", "2"]) {
+        let at = |want: &dyn Fn(&str) -> bool| {
+            page.commands.iter().find_map(|c| match c {
+                Command::Glyphs {
+                    text, x, y, size, ..
+                } if want(text) => Some((*x, *y, *size)),
+                _ => None,
+            })
+        };
+        // Top right today's date, bottom right the number of the page, in 12 pt.
+        let (x, y, size) = at(&|t| t.split('/').count() == 3).expect("a date");
+        assert!(x > page.width * 0.8 && y < 20.0 && size == 12.0, "{x} {y}");
+        let (x, y, size) = at(&|t| t == number).expect("a number");
+        assert!(x > page.width * 0.95 && y > page.height - 20.0 && size == 12.0);
+    }
+    // Not when they are switched off.
+    let none = HandoutOptions {
+        hf: HeaderFooter {
+            date: Some(String::new()),
+            page_numbers: Some(false),
+            ..HeaderFooter::default()
+        },
+        ..handout(6)
+    };
+    let t = texts(&e.handout_pages(&none).unwrap().pages[1]);
+    assert!(!t.iter().any(|s| s == "2" || s.contains('/')), "{t:?}");
 }
 
 const HANDOUT_MASTER: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -478,14 +512,14 @@ fn landscape_handouts() {
     // A4 turned: 841.8898 × 595.2756 pt.
     close(page.width, 841.8898);
     close(page.height, 595.2756);
-    // Three columns of two rows (handout::tests::landscape_pages): slide 3 at the
-    // top right, x = 36 + 2 × (244.6299 + 18) = 561.2598; scale 244.6299 / 960.
+    // Three columns of two rows: slides 26 % of the page wide, 218.8913, slide 3 at 67 %;
+    // cells 217.2756 high from 59.5276, slides 123.1264 high in their middle.
     let p = placements(page);
     assert_eq!(p.len(), 6);
-    close(p[0][0], 244.6299 / 960.0);
-    close(p[2][1], 561.2598);
-    close(p[2][2], 102.5168);
-    close(p[3][1], 36.0);
+    close(p[0][0], 218.8913 / 960.0);
+    close(p[2][1], 564.0662);
+    close(p[2][2], 106.6022);
+    close(p[3][1], 58.9323);
     let pdf = e
         .export_slides_json(r#"{"kind":"handout","perPage":2,"landscape":true}"#)
         .unwrap();

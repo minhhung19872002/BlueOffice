@@ -392,7 +392,7 @@ pub(crate) fn set_host_clock_ms(ms: i64) {
 }
 
 /// Today's local date as `MM/DD/YYYY`, the cached text of a new date field.
-fn today_mdy() -> String {
+pub(crate) fn today_mdy() -> String {
     use std::sync::atomic::Ordering::Relaxed;
     let host = Some(HOST_CLOCK_MS.load(Relaxed)).filter(|ms| *ms > 0);
     mdy(
@@ -1374,8 +1374,8 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<PageMast
     );
     let slots = if pv.kind == PageKind::Handout {
         let e = &pv.entry.slide_size;
-        let aspect = e.cx as f32 / (e.cy.max(1) as f32);
-        handout::layout(pv.per_page, w, h, aspect)
+        let slide = (e.cx as f32 / EMU_PT as f32, e.cy as f32 / EMU_PT as f32);
+        handout::layout(pv.per_page, w, h, slide)
             .map(|l| l.frames.into_iter().map(rect).collect())
             .unwrap_or_default()
     } else {

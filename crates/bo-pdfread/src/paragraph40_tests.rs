@@ -185,3 +185,26 @@ fn words_set_with_gaps_keep_them_when_edited() {
     let all: Vec<String> = text_blocks(&objs).into_iter().map(|b| b.text).collect();
     assert!(all.iter().any(|t| t == "SPACED"), "{all:?}");
 }
+
+#[test]
+fn a_joined_paragraph_keeps_its_looks() {
+    let mut doc = page(
+        "BT /F1 12 Tf 24 250 Td (One plain line) Tj ET \
+         BT /F1 12 Tf 1 0 0 rg 24 200 Td (Red) Tj 0 g ( rest) Tj ET 1 0 0 rg 24 198 21 0.7 re f",
+    );
+    let objs = doc.page_objects(0).expect("objects");
+    let blocks = text_blocks(&objs);
+    let low = blocks.iter().find(|b| b.text.starts_with("Red"));
+    let taken = doc.take_text(0, low.expect("lower")).expect("taken");
+    assert_eq!(drawn(&mut doc).len(), 0, "the underline went with it");
+    let mut e = edit(&mut doc, "One");
+    let end = e.text.len();
+    assert_eq!(e.insert_styled(end, &taken), end + 8);
+    doc.block_edit_update(&mut e).expect("updates");
+    doc.end_block_edit(&e);
+    let look = |i: usize| &e.styles[e.style_of[i]];
+    assert_eq!((look(end).color, look(end).underline), ([255, 0, 0], true));
+    let plain = |i: usize| (look(i).color, look(i).underline);
+    assert_eq!(plain(end + 5), plain(0));
+    assert_eq!(drawn(&mut doc).len(), 1);
+}

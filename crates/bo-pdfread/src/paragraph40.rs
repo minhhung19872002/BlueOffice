@@ -1,8 +1,9 @@
 //! Round 40: what a paragraph keeps while it is edited: lines that were ended on purpose, rules
 //! drawn under its words, the width of the column it stands in.
-use super::{Align, BlockEdit, VLine};
+use super::{Align, BlockEdit, RunStyle, VLine};
 use crate::objects::{ObjectKind, PageObject};
 use crate::paragraph::TextBlock;
+use crate::PdfDocument;
 
 /// The usual space between the words of a line, in points.
 fn word_gap(l: &VLine) -> Option<f32> {
@@ -190,6 +191,55 @@ impl BlockEdit {
             }
             _ => self.width = r - self.origin.0 + 0.5,
         }
+    }
+}
+
+/// Text taken out of a paragraph with the look of each character, for another one.
+#[derive(Debug, Clone, Default)]
+pub struct StyledText {
+    text: Vec<char>,
+    style_of: Vec<usize>,
+    styles: Vec<RunStyle>,
+}
+
+impl BlockEdit {
+    /// Insert `t` at `at` as it looked; returns the place after it.
+    pub fn insert_styled(&mut self, at: usize, t: &StyledText) -> usize {
+        let at = at.min(self.text.len()).min(self.style_of.len());
+        let to: Vec<usize> = t
+            .styles
+            .iter()
+            .map(|s| {
+                let k = self.styles.iter().position(|own| own == s);
+                k.unwrap_or_else(|| {
+                    self.styles.push(s.clone());
+                    self.styles.len() - 1
+                })
+            })
+            .collect();
+        let styles = t.style_of.iter().map(|k| to.get(*k).copied().unwrap_or(0));
+        self.style_of.splice(at..at, styles);
+        self.text.splice(at..at, t.text.iter().copied());
+        at + t.text.len()
+    }
+}
+
+impl PdfDocument {
+    /// Take the paragraph `block` off page `index`, its underlines too; what it said and how
+    /// it looked comes back (a join puts it into another paragraph).
+    pub fn take_text(&mut self, index: usize, block: &TextBlock) -> Result<StyledText, String> {
+        let mut e = self.begin_block_edit(index, block)?;
+        let n = e.text.len();
+        let mut taken = StyledText {
+            text: e.text.clone(),
+            style_of: e.style_of.clone(),
+            styles: e.styles.clone(),
+        };
+        taken.style_of.resize(n, 0);
+        e.remove(0, n);
+        let r = self.block_edit_update(&mut e);
+        self.end_block_edit(&e);
+        r.map(|()| taken)
     }
 }
 

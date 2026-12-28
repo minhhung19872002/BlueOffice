@@ -402,7 +402,8 @@ export class DocumentView {
     this.drawObjectFrames(k);
     this.drawObjectHandles(k);
     this.drawStoryFrame(k);
-    for (const r of rects) {
+    // An object shows its handles; only text is shaded.
+    for (const r of this.handles?.sizes ? [] : rects) {
       const slot = this.slots[r.page];
       if (!slot) continue;
       const d = document.createElement('div');
@@ -1077,12 +1078,19 @@ export class DocumentView {
       Math.max(1, this.content.scrollHeight);
     change?.();
     this.layoutSlots();
-    this.scroller.scrollTop = cy * this.content.scrollHeight - this.scroller.clientHeight / 2;
+    this.limitRow();
+    // Rows of pages wrap anew with the zoom: the current page stays in view instead.
+    const at = this.across > 1 ? this.slots[Math.max(0, this.currentPage)]?.el : undefined;
+    this.scroller.scrollTop = at
+      ? this.content.offsetTop + at.offsetTop - this.opts.pageGap
+      : cy * this.content.scrollHeight - this.scroller.clientHeight / 2;
     this.redrawSelection();
   }
 
   /** Pages side by side in print layout (View › Multiple Pages); 1 = one column. */
   private across = 1;
+  /** Never more than `across` pages in a row, however wide the window (Zoom › Many pages). */
+  private exactly = false;
 
   get pagesAcross(): number {
     return this.across;
@@ -1092,10 +1100,11 @@ export class DocumentView {
    * Lay pages `n` across (wrapping rows) and zoom so that `n` whole pages fit the
    * viewport (View › One Page with 1, Multiple Pages with 2).
    */
-  showPagesAcross(n: number, down = 1): void {
+  showPagesAcross(n: number, down = 1, exactly = false): void {
     const page = this.info?.pages[0];
     if (!page) return;
     this.across = Math.max(1, Math.floor(n));
+    this.exactly = exactly && this.across > 1;
     this.sideways = false;
     this.content.style.padding = `${this.opts.pageGap}px 0`;
     const gap = this.opts.pageGap;
@@ -1109,7 +1118,17 @@ export class DocumentView {
     const byHeight =
       (this.scroller.clientHeight - (down + 1) * gap) / (down * page.height * pxPerPt());
     this.setZoom(Math.min(byWidth, byHeight));
-    this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
+    this.limitRow();
+    const at = this.slots[Math.max(0, this.currentPage)]?.el;
+    // The gap above the page stays in view.
+    if (at) this.scroller.scrollTop = this.content.offsetTop + at.offsetTop - gap;
+  }
+
+  private limitRow(): void {
+    const w = parseFloat(this.slots[0]?.el.style.width ?? '') || 0;
+    const most = this.across * w + (this.across - 1) * this.opts.pageGap;
+    this.content.style.maxWidth = this.exactly && w > 0 ? `${Math.ceil(most) + 1}px` : '';
+    this.content.style.margin = this.exactly ? '0 auto' : '';
   }
 
   /** View › Page Movement › Side to Side: one row of whole pages, scrolled sideways. */
@@ -1124,6 +1143,7 @@ export class DocumentView {
     if (!page) return;
     this.sideways = on;
     this.across = 1;
+    this.exactly = false;
     this.content.style.flexDirection = on ? 'row' : 'column';
     this.content.style.flexWrap = 'nowrap';
     this.content.style.justifyContent = '';
@@ -1144,6 +1164,7 @@ export class DocumentView {
   private oneColumn(): void {
     if (this.across > 1 || this.sideways) {
       this.across = 1;
+      this.exactly = false;
       this.sideways = false;
       this.content.style.padding = `${this.opts.pageGap}px 0`;
       this.content.style.flexDirection = 'column';

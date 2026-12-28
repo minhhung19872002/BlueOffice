@@ -4672,9 +4672,9 @@ impl Session {
             section: self.section_state(),
             table: self.table_state(),
             picture: self.picture_state(),
-            picture_tools: self.tools_target().is_some(),
+            picture_tools: self.selected_is(picture_tools::is_picture),
             shape_tools: self.shape_selected(),
-            group_tools: self.group_target().is_some(),
+            group_tools: self.selected_is(picture_tools::is_group),
             drawing: self.drawing_state(),
             reference: self.reference_at(at.para),
             notes: doc

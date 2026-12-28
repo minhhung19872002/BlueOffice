@@ -110,6 +110,26 @@ describe('DocumentView page modes', () => {
     expect(host.querySelector('.bo-page')).toBeNull();
   });
 
+  it('shades text only, and keeps the number of pages in a row that was asked for', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const v = new DocumentView(host, {} as EngineHost);
+    v.setDocument(info);
+    const rect = { page: 0, x: 80, y: 60, w: 100, h: 60 };
+    v.setSelection(null, [rect]);
+    expect(host.querySelectorAll('.bo-sel').length).toBe(1);
+    v.setObjectHandles(rect);
+    expect(host.querySelectorAll('.bo-sel').length).toBe(0);
+    const content = host.querySelector<HTMLElement>('.bo-doc-scroller > div')!;
+    v.showPagesAcross(4, 2, true);
+    const page = parseFloat(host.querySelector<HTMLElement>('.bo-page')!.style.width);
+    expect(parseFloat(content.style.maxWidth)).toBeGreaterThanOrEqual(4 * page + 3 * 16);
+    expect(parseFloat(content.style.maxWidth)).toBeLessThan(5 * page);
+    v.showPagesAcross(2);
+    expect(content.style.maxWidth).toBe('');
+    v.dispose();
+  });
+
   it('stays at a selected object that is in view though its anchor is above', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

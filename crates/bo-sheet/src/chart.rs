@@ -676,8 +676,8 @@ fn lies(c: &Chart) -> bool {
 }
 
 /// Size of a new axis title in hundredths of a point: 10 pt beside the 9 pt text of a new chart of a
-/// sheet or a document (read in files of the reference applications) and 13.3 pt beside the 11.97 pt
-/// of a slide (inferred from the same ratio, not read), else that of the chart's text, or 10 pt.
+/// sheet or a document and 13.3 pt beside the 11.97 pt of a slide (read in new charts of all three
+/// reference applications), else that of the chart's text, or 10 pt.
 pub fn new_axis_title_size(c: &Chart) -> u32 {
     match c.format.font_size {
         None | Some(900) => 1_000,

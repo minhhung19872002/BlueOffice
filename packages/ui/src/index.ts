@@ -238,7 +238,15 @@ export {
   type ContextMenuProps,
   type MenuEntry,
   type MenuLine,
+  type MenuSearch,
 } from './ContextMenu';
+export {
+  menuSearch,
+  pasteOptionLines,
+  withAccessKeys,
+  type MenuKeys,
+  type PasteWay,
+} from './menuKeys';
 export {
   CONTEXT_MENUS,
   DOC_COMMENT_LINES,

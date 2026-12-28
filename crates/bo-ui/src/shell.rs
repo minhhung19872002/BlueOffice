@@ -697,11 +697,13 @@ impl DocWindow {
             1.0,
             0.0,
         ]);
-        let spacing = ["Compact", "Balanced", "Open", "Double"]
+        let spacing = ["Compact", "Snug", "Balanced", "Roomy", "Open", "Double"]
             .iter()
             .zip([
                 "spacingCompact",
+                "spacingSnug",
                 "spacingBalanced",
+                "spacingRoomy",
                 "spacingOpen",
                 "spacingDouble",
             ])

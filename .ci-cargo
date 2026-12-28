@@ -1,3 +1,3 @@
 linux: test -p bo-engine -p bo-ui --no-fail-fast
 windows: clippy -p bo-ui -p bo-engine -p bo-native-win --all-targets --keep-going -- -D warnings
-web: lint
+web: e2e recovery-sheet-slide.spec.ts sheet-binary.spec.ts --no-deps --project=chromium

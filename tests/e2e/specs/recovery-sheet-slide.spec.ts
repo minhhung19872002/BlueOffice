@@ -76,7 +76,7 @@ test('BlueSheet offers the workbook that was not saved', async ({ page }) => {
   await expect.poll(() => copies(page, '.xlsx')).toEqual([]);
 });
 
-test('a recovered copy of an .xls asks before parts of the original are left out', async ({
+test('a recovered copy of an .xlsb asks before parts of the original are left out', async ({
   page,
 }) => {
   await page.clock.install();
@@ -85,7 +85,9 @@ test('a recovered copy of an .xls asks before parts of the original are left out
   await expect(app).toHaveAttribute('aria-busy', 'false');
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Control+o');
-  await (await chooser).setFiles(join(here, '../../../crates/bo-engine/tests/fixtures/lost.xls'));
+  await (
+    await chooser
+  ).setFiles(join(here, '../../../crates/bo-engine/tests/fixtures/pivot-outside.xlsb'));
   await expect(page.getByTestId('lost-notice')).toBeVisible();
   await expect(page.getByLabel('Ô đang nhập')).toBeFocused();
   await page.keyboard.type('mới');

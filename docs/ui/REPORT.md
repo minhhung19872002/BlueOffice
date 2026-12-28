@@ -1854,3 +1854,5 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu
    đối chiếu chỉ dùng bảng `kern` cũ khi phông có (14 phông, 22 cặp chữ, 40 pt, lệch dưới 5/1000 em): "kế" của Calibri Light không kern, còn
    Segoe UI, Palatino Linotype, Garamond, Century kern khác với GPOS.
+   Bề rộng cả dòng, tính cả kern, được làm tròn lên bội của 1/8 pt trước khi so với chỗ có (1.800 hộp hẹp dần từng 0,03 pt, 30 dòng, 6 phông:
+   29 dòng đúng, Arial 16 pt lệch một nấc xuống).

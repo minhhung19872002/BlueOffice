@@ -97,11 +97,12 @@ pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
         }
         let comments = crate::legacy_comments::threads(&objects::comments(slide), &mut out.authors);
         let timing = match (&slide.timing, &slide.newer_timing) {
-            (Some(t), _) => time::timing(t, &places),
+            (Some(t), _) => time::timing(t, &places, &shapes),
             (None, Some(xml)) => time::newer(xml, &places, &shapes),
             (None, None) => None,
         };
         out.slides.push(SlideSpec {
+            id: Some(slide.slide_id),
             comments,
             animations: objects::playing(&places, &shapes),
             layout: layout_for(&shapes),
@@ -454,6 +455,14 @@ impl Conv<'_> {
             stands_for: s.stands_for.clone(),
             crop: s.crop,
             group: s.group.clone(),
+            group_looks: (s.group_looks.iter())
+                .map(|g| bo_pptx::build::GroupSpec {
+                    number: g.id,
+                    name: g.name.clone(),
+                    alt: [String::new(), g.alt.clone()],
+                    frame: g.frame,
+                })
+                .collect(),
             link: s.link.clone(),
             hover: s.hover.clone(),
             ..ShapeSpec::default()

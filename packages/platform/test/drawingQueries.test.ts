@@ -23,6 +23,7 @@ describe('DRAWING_QUERY_COMMANDS', () => {
       'doc_preview.rs',
       'doc_shapestyle.rs',
       'manual_hyphen.rs',
+      'source_docs.rs',
     ]
       .map((f) => readFileSync(join(root, 'crates', 'bo-engine', 'src', f), 'utf8'))
       .join('\n');

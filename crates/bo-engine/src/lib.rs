@@ -110,11 +110,13 @@ pub mod slide_edit;
 pub mod slide_export;
 mod smart_cut;
 pub mod smartart;
+mod source_docs;
 pub mod speech;
 pub mod spell;
 mod spell_typing;
 pub mod story;
 mod story_markup;
+mod story_objects;
 pub mod table_frame;
 pub mod templates;
 mod text_drag;
@@ -444,6 +446,10 @@ pub struct Engine {
     deck_seq: u64,
     /// Open header/footer editor (BlueDoc).
     hf: Option<Box<story::HfEdit>>,
+    /// The document while a command runs on the objects of the open header.
+    story_host: Option<Box<story_objects::StoryHost>>,
+    /// The documents of Show Source Documents, laid out.
+    source_docs: Vec<source_docs::SourceDocument>,
     /// Open footnote/endnote editor (BlueDoc).
     note: Option<Box<notes::NoteEdit>>,
     /// Open text box editor (BlueDoc).
@@ -906,6 +912,9 @@ impl Engine {
     /// Lay out again after an edit (incrementally: only the changed blocks and the
     /// pages they affect, prompt §5.4); returns the pages whose content changed.
     fn relayout(&mut self) -> Result<Vec<usize>> {
+        if let Some(r) = self.relayout_story() {
+            return r;
+        }
         let opts = self.options();
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
         let mut changes = s.take_changes();

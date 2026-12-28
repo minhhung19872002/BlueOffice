@@ -256,6 +256,8 @@ pub struct DesignState {
     pub style_sets: Vec<String>,
     /// Art border styles with a BlueOffice motif (`ST_Border` values).
     pub art_styles: Vec<String>,
+    /// How Title, Heading 1 and Heading 2 look now (Save as a New Style Set).
+    pub head_looks: [bo_edit::design::HeadLook; 3],
     /// The theme as a `.thmx` file, base64 (`saveThemeFile` only, CORE-FMT-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme_file: Option<String>,
@@ -320,6 +322,7 @@ impl Engine {
                 .iter()
                 .map(|m| m.style().to_owned())
                 .collect(),
+            head_looks: bo_edit::design::head_looks(&s.doc().styles),
             theme_file: None,
         })
     }
@@ -466,7 +469,9 @@ impl Engine {
                 | Command::ApplyThemeEffects { .. }
                 | Command::ApplyThemeParts { .. }
                 | Command::ApplyStyleSet { .. }
+                | Command::SetDefaultSpacing { .. }
                 | Command::ApplyDocumentStyleSet { .. }
+                | Command::ApplyHeadLooks { .. }
         );
         if !edit && !matches!(cmd, Command::Design | Command::SaveThemeFile) {
             return Ok(None);
@@ -589,7 +594,13 @@ impl Engine {
                     }
                 }
                 Command::ApplyStyleSet { id } => s.apply_style_set(id),
+                Command::SetDefaultSpacing {
+                    before,
+                    after,
+                    line,
+                } => s.set_default_spacing(*before, *after, *line),
                 Command::ApplyDocumentStyleSet { id } => s.apply_document_style_set(id),
+                Command::ApplyHeadLooks { heads } => s.apply_head_looks(*heads),
                 _ => Ok(()),
             };
             if let Err(e) = res {

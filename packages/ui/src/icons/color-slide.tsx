@@ -664,6 +664,15 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {solid('M9.5 3.5h5v10L12 11.2l-2.5 2.3z', GREEN)}
     </>,
   ),
+  'media.bookmarkRemove': own(
+    'MediaBookmarkRemove',
+    <>
+      <rect x="2.5" y="8" width="19" height="11" rx="1" fill={PAGE} />
+      {line('M5 16h14')}
+      {solid('M7.5 3.5h5v10L10 11.2l-2.5 2.3z', INK)}
+      {line('M15.5 3l5 5M20.5 3l-5 5', ORANGE, 2)}
+    </>,
+  ),
   'media.volume': own(
     'MediaVolume',
     <>

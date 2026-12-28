@@ -3,7 +3,8 @@
 //! Markup kept from one part may land in another (pasted cells, shapes and paragraphs, copied
 //! sheets) whose root does not declare the prefixes it uses. Such a part is not namespace
 //! well-formed (Namespaces in XML 1.0, §5) and the whole file is refused.
-//! [`Package::write`](crate::Package::write) runs [`complete`] over every part.
+//! [`Package::write`](crate::Package::write) runs [`complete`] over every part, which also mends
+//! `mc:Choice` elements without their `Requires` and the split of pies PowerPoint refuses.
 
 use crate::xml::XmlReader;
 use quick_xml::events::Event;
@@ -642,16 +643,100 @@ pub fn bound<'a>(parts: impl Iterator<Item = &'a [u8]>, prefix: &str) -> Option<
     found
 }
 
-/// Declares on the root of a part every prefix that is used where it is not declared: with the
-/// namespace other parts of the file give it (`bound`), or else the usual one. Those of extensions
-/// are listed in `mc:Ignorable`, but not when the file means another namespace than the usual one
-/// and does not ignore it itself. A prefix nobody knows gets a namespace of its own, which readers
-/// ignore. Other data than XML in UTF-8, and parts without a fault, stay as they are.
+/// A part as it is written: every prefix declared ([`declared`]) and every choice with what it
+/// requires ([`required`]).
 #[must_use]
 pub fn complete<'a>(
     data: &'a [u8],
     bound: &dyn Fn(&str) -> Option<(String, bool)>,
 ) -> Cow<'a, [u8]> {
+    let part = required(data).map_or(Cow::Borrowed(data), Cow::Owned);
+    let part = match unsplit(&part) {
+        Some(fixed) => Cow::Owned(fixed),
+        None => part,
+    };
+    match part {
+        Cow::Borrowed(data) => declared(data, bound),
+        Cow::Owned(fixed) => Cow::Owned(declared(&fixed, bound).into_owned()),
+    }
+}
+
+/// The chart part without `<c:splitType val="auto"/>`, which is the default (ECMA-376 Part 1,
+/// §21.2.2.126 ofPieChart) but makes PowerPoint refuse the presentation as corrupt (observed). BlueOffice wrote
+/// it so into pies of pies and bars of pies; `None` when it is not there.
+fn unsplit(data: &[u8]) -> Option<Vec<u8>> {
+    const AUTO: &[u8] = br#"<c:splitType val="auto"/>"#;
+    let i = memchr::memmem::find(data, AUTO)?;
+    let rest = &data[i + AUTO.len()..];
+    let rest = unsplit(rest).unwrap_or_else(|| rest.to_vec());
+    Some([&data[..i], &rest].concat())
+}
+
+/// The part with the attribute `Requires` on every `mc:Choice` (ECMA-376 Part 3, §10.2.2: it is
+/// not optional); `None` when none lacks it. Excel writes the `c14:style` choice of a combined
+/// chart as `<mc:Choice c14="c14">`: Excel opens that again, PowerPoint refuses a presentation
+/// with such a chart as corrupt (observed). Only that form is mended: no `Requires`, and exactly one
+/// attribute whose name is its value and a declared prefix.
+fn required(data: &[u8]) -> Option<Vec<u8>> {
+    const NAME: &[u8] = b"<mc:Choice";
+    let mut out: Vec<u8> = Vec::new();
+    let (mut done, mut from) = (0, 0);
+    while let Some(i) = memchr::memmem::find(&data[from..], NAME).map(|i| from + i) {
+        from = i + NAME.len();
+        if !data.get(from).is_some_and(|c| is_space(*c)) {
+            continue;
+        }
+        let mut at = from;
+        let (mut misnamed, mut requires) = (Vec::new(), false);
+        loop {
+            at += data[at..].iter().position(|&c| !is_space(c))?;
+            let len = data[at..].iter().position(|&c| !is_name(c) && c != b':')?;
+            if len == 0 {
+                break;
+            }
+            let key = &data[at..at + len];
+            let eq = at + len + data[at + len..].iter().position(|&c| !is_space(c))?;
+            if data[eq] != b'=' {
+                break;
+            }
+            let open = eq + 1 + data[eq + 1..].iter().position(|&c| !is_space(c))?;
+            if !matches!(data[open], b'"' | b'\'') {
+                break;
+            }
+            let end = open + 1 + memchr::memchr(data[open], &data[open + 1..])?;
+            requires |= key == b"Requires";
+            if key == &data[open + 1..end] {
+                misnamed.push((at, at + len));
+            }
+            at = end + 1;
+        }
+        let [(a, b)] = misnamed[..] else { continue };
+        // The prefix is one declared on the choice, as Excel does, or on the root.
+        let declares = |tag: &[u8]| {
+            let key = [b"xmlns:", &data[a..b], b"="].concat();
+            memchr::memmem::find_iter(tag, &key).any(|i| i > 0 && is_space(tag[i - 1]))
+        };
+        let root = (std::str::from_utf8(data).ok())
+            .and_then(root_tag)
+            .map_or(&b""[..], |(a, b)| &data[a..b]);
+        if !requires && (declares(&data[from..at]) || declares(root)) {
+            out.extend_from_slice(&data[done..a]);
+            out.extend_from_slice(b"Requires");
+            done = b;
+        }
+    }
+    (done > 0).then(|| {
+        out.extend_from_slice(&data[done..]);
+        out
+    })
+}
+
+/// Declares on the root of a part every prefix that is used where it is not declared: with the
+/// namespace other parts of the file give it (`bound`), or else the usual one. Those of extensions
+/// are listed in `mc:Ignorable`, but not when the file means another namespace than the usual one
+/// and does not ignore it itself. A prefix nobody knows gets a namespace of its own, which readers
+/// ignore. Other data than XML in UTF-8, and parts without a fault, stay as they are.
+fn declared<'a>(data: &'a [u8], bound: &dyn Fn(&str) -> Option<(String, bool)>) -> Cow<'a, [u8]> {
     let start = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
     if start.iter().find(|b| !is_space(**b)) != Some(&b'<') {
         return Cow::Borrowed(data);
@@ -721,6 +806,48 @@ mod tests {
         let out = String::from_utf8(complete(xml.as_bytes(), &|_| None).into_owned()).unwrap();
         assert!(undeclared(out.as_bytes()).is_empty(), "{out}");
         out
+    }
+
+    // The choice of a combined chart as Excel saves it.
+    #[test]
+    fn a_choice_gets_its_requires() {
+        let style = |attr: &str| {
+            format!(
+                r#"<c:s xmlns:c="u" xmlns:mc="m"><mc:Choice {attr} xmlns:c14="v"><c14:style val="102"/></mc:Choice></c:s>"#
+            )
+        };
+        let good = style(r#"Requires="c14""#);
+        assert_eq!(done(&style(r#"c14="c14""#)), good);
+        assert_eq!(done(&style("c14 = 'c14'")), style("Requires = 'c14'"));
+        // With `Requires`, without a declared prefix or with two it stays.
+        for attr in [
+            r#"a="b""#,
+            r#"a="a""#,
+            r#"c14="c14" c="c""#,
+            r#"c14="c14" Requires="c14""#,
+            r#"Requires="c14" c14="c14""#,
+            "",
+        ] {
+            let xml = style(attr);
+            assert_eq!(done(&xml), xml);
+        }
+        assert_eq!(done(&good), good);
+        // Text and cut parts are not touched.
+        for xml in [
+            "<a xmlns='u'>x:Choice c14=c14</a>",
+            "<mc:Choice c14=\"c14",
+            "<mc:Choice ",
+        ] {
+            assert_eq!(required(xml.as_bytes()), None);
+        }
+    }
+
+    #[test]
+    fn the_default_split_of_a_pie_is_left_out() {
+        let pie = |split: &str| format!(r#"<c:p xmlns:c="u"><c:g/>{split}<c:h/></c:p>"#);
+        assert_eq!(done(&pie(r#"<c:splitType val="auto"/>"#)), pie(""));
+        let own = pie(r#"<c:splitType val="pos"/>"#);
+        assert_eq!(done(&own), own);
     }
 
     #[test]

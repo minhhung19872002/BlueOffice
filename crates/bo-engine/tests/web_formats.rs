@@ -437,6 +437,35 @@ fn smartart_and_charts_export_to_odp_as_shapes_and_pictures() {
 }
 
 #[test]
+fn charts_of_a_deck_stay_charts_in_odp() {
+    let charts = |e: &Engine| -> Vec<(bo_model::sheet::Chart, [u32; 6])> {
+        let mut fonts = bo_text::FontManager::new();
+        let flat = bo_pptx::flatten_with(e.presentation().unwrap(), &mut fonts);
+        let shapes = flat.slides.into_iter().flat_map(|s| s.shapes);
+        shapes.filter_map(|s| s.chart.map(|c| *c)).collect()
+    };
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-charts-column.pptx"), "c.pptx")
+        .unwrap();
+    let want = charts(&e);
+    assert_ne!(want.len(), 0);
+    let odp = e.export_odp().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "c.odp").unwrap();
+    let got = charts(&back);
+    assert_eq!(got.len(), want.len());
+    for ((a, accents), (b, _)) in want.iter().zip(&got) {
+        assert_ne!(accents[0], accents[1]);
+        assert_eq!(a.title, b.title);
+        let values = |c: &bo_model::sheet::Chart| -> Vec<Vec<Option<f64>>> {
+            let series = c.plots.iter().flat_map(|p| &p.series);
+            series.map(|s| s.values.clone()).collect()
+        };
+        assert_eq!(values(a), values(b));
+    }
+}
+
+#[test]
 fn gradients_export_to_odp_and_open_again() {
     let mut e = Engine::with_bundled_fonts();
     e.open(&corpus("slide/slide-theme-colormap.pptx"), "g.pptx")

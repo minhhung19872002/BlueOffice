@@ -15,7 +15,9 @@ use super::ops::{OpError, Tx};
 use super::{next_shape_id, Outcome, SlideEditResult, SlideSel, R};
 use crate::{EngineError, Result};
 pub use bo_drawingml::ink::EraseMode;
-use bo_drawingml::ink::{tips, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE};
+use bo_drawingml::ink::{
+    tips, Brush, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE,
+};
 use bo_model::slide::{Presentation, Rel, ShapeNode};
 use serde::{Deserialize, Serialize};
 
@@ -184,6 +186,16 @@ pub struct InkStrokeOut {
     pub highlighter: bool,
     /// Rectangular tip.
     pub rect_tip: bool,
+    /// Width and height of a rectangular tip as parts of the width of a point (the longer is 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tip: Option<[f64; 2]>,
+}
+
+/// [`InkStrokeOut::tip`] of a brush, from the half axes of its first point.
+pub(crate) fn tip_parts(brush: &Brush, first: Option<(f64, f64)>) -> Option<[f64; 2]> {
+    let (rx, ry) = first.filter(|_| brush.tip == Tip::Rectangle)?;
+    let long = rx.max(ry);
+    (long > 0.0).then(|| [rx / long, ry / long])
 }
 
 /// An ink object found on a slide.
@@ -251,7 +263,7 @@ pub(super) fn objects(pres: &Presentation, slide: usize) -> Vec<Obj> {
                 )
             }
             None => match Placement::natural(&traces) {
-                Some((p, size)) => ((p.min.0 - p.margin.0, p.min.1 - p.margin.1), size),
+                Some((p, size)) => (p.min, size),
                 None => ((0.0, 0.0), (0.0, 0.0)),
             },
         };
@@ -289,6 +301,7 @@ pub(super) fn stroke_out(o: &Obj, t: &Trace) -> InkStrokeOut {
         opacity: t.brush.opacity(),
         highlighter: t.brush.is_highlighter(),
         rect_tip: t.brush.tip == Tip::Rectangle,
+        tip: tip_parts(&t.brush, o.slide_tips(t).first().map(|p| (p.rx, p.ry))),
     }
 }
 
@@ -437,7 +450,7 @@ pub fn add_stroke(
     let traces = doc.traces();
     let (place, size) = Placement::natural(&traces).ok_or(super::EditError::Refused("badInk"))?;
     // Written in slide points, so the frame is the ink's own box.
-    let off = (place.min.0 - place.margin.0, place.min.1 - place.margin.1);
+    let off = place.min;
     let part = build::unique_part(tx.pres, "/ppt/ink/ink", "xml");
     super::chart::put_part(tx, &part, Some(CONTENT_TYPE), doc.to_bytes())?;
     let rid = add_rel(tx, slide, &part)?;
@@ -566,8 +579,8 @@ pub(super) fn put_doc(tx: &mut Tx<'_>, slide: usize, o: &Obj, doc: &InkDoc) -> R
         };
         let s = o.place.scale;
         let off = (
-            o.off.0 + (np.min.0 - np.margin.0 - o.place.min.0 + o.place.margin.0) * s.0,
-            o.off.1 + (np.min.1 - np.margin.1 - o.place.min.1 + o.place.margin.1) * s.1,
+            o.off.0 + (np.min.0 - o.place.min.0) * s.0,
+            o.off.1 + (np.min.1 - o.place.min.1) * s.1,
         );
         let ext = (nsize.0 * s.0, nsize.1 * s.1);
         let Some(ShapeNode::Other(mut el)) =

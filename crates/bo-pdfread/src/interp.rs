@@ -369,6 +369,8 @@ pub(crate) struct Interp<'s, 'a> {
     marked: Vec<bool>,
     /// `/BOLine <</N n>> BDC` sequences open (BlueEditor's split text objects), innermost last.
     bo_marks: Vec<Option<i64>>,
+    /// Marked content open in the page itself: where a `/Suspect … BDC` stands (`ocr39`).
+    suspects: Vec<Option<(usize, usize)>>,
     /// Open marked content: where its characters start, its `/MCID`, whether an artifact.
     spans: Vec<(usize, Option<i64>, bool)>,
     hidden_depth: u32,
@@ -420,6 +422,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             image_bytes: 0,
             marked: Vec::new(),
             bo_marks: Vec::new(),
+            suspects: Vec::new(),
             spans: Vec::new(),
             hidden_depth: 0,
             veils: Vec::new(),
@@ -539,6 +542,16 @@ impl<'s, 'a> Interp<'s, 'a> {
         }
         let ctm = self.gs.ctm;
         self.op(op);
+        match name {
+            b"BDC" | b"BMC" => {
+                let doubt = matches!(op.args.first(), Some(Object::Name(t)) if t == b"Suspect");
+                self.suspects.push(doubt.then_some(span));
+            }
+            b"EMC" => {
+                self.suspects.pop();
+            }
+            _ => {}
+        }
         let mut start = span.0;
         let kind = match name {
             b"Tj" | b"TJ" | b"'" | b"\"" => Some(ObjectKind::Text),
@@ -593,6 +606,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             args: op.args.clone(),
             text: text_state,
             mark: self.bo_marks.iter().rev().find_map(|m| *m),
+            suspect: self.suspects.iter().rev().find_map(|m| *m),
         };
         if let Some(list) = self.out.objects.as_mut() {
             list.push(rec);

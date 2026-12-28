@@ -9,7 +9,7 @@ use super::{
     f, CellRef, Command, DrawingKind, DrawingRef, FaceId, PaneRegion, PathSeg, Rect, Renderer, Rgba,
 };
 use crate::color::{apply_tint, parse_hex, theme_rgb};
-use bo_model::sheet::{Slicer, Timeline};
+use bo_model::sheet::{Slicer, Timeline, Workbook};
 use bo_render::{GradientStop, Paint};
 
 /// Frame line, line under the caption and lines of the buttons.
@@ -35,10 +35,10 @@ const fn grey(v: u8) -> Rgba {
 
 /// How a button is drawn: its fill (at the top and the bottom), line and text.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Button {
-    fill: (Rgba, Rgba),
-    line: Option<Rgba>,
-    text: Rgba,
+pub(crate) struct Button {
+    pub fill: (Rgba, Rgba),
+    pub line: Option<Rgba>,
+    pub text: Rgba,
 }
 
 impl Button {
@@ -53,17 +53,17 @@ impl Button {
 
 /// The colours of a slicer.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Look {
-    back: Rgba,
-    header: Option<Rgba>,
-    caption: Rgba,
-    border: Rgba,
-    rule: Rgba,
-    on: Button,
-    off: Button,
+pub(crate) struct Look {
+    pub back: Rgba,
+    pub header: Option<Rgba>,
+    pub caption: Rgba,
+    pub border: Rgba,
+    pub rule: Rgba,
+    pub on: Button,
+    pub off: Button,
     /// The same without data under the other filters.
-    on_empty: Button,
-    off_empty: Button,
+    pub on_empty: Button,
+    pub off_empty: Button,
 }
 
 fn hex(s: &str) -> Option<Rgba> {
@@ -134,6 +134,128 @@ fn range_label(
     } else {
         format!("{first} - {last} {}", a.0)
     }
+}
+
+/// Accent `n` (from 1) of the theme with `tint`.
+fn accent_of(wb: &Workbook, n: u32, tint: f64) -> Rgba {
+    let c = theme_rgb(3 + n.clamp(1, 6), wb.theme.as_ref());
+    let (r, g, b) = apply_tint(c, tint);
+    Rgba(r, g, b, 255)
+}
+
+/// Whether `name` is a style of the workbook itself.
+fn own_style(wb: &Workbook, name: Option<&str>) -> bool {
+    let own = &wb.styles.frame_styles;
+    name.is_some_and(|n| !n.is_empty() && own.iter().any(|s| s.name == n))
+}
+
+/// The colours of a slicer of style `style`.
+pub(crate) fn slicer_look(wb: &Workbook, style: Option<&str>) -> Look {
+    let name = style.unwrap_or_default();
+    let (line_on, line, line_empty) = (grey(0x99), grey(0xCC), grey(0xE0));
+    if own_style(wb, style) {
+        let c = crate::slicer::frame_colors(wb, style);
+        let get = |s: &str, other| hex(s).unwrap_or(other);
+        let border = get(&c.border, BLACK);
+        let on = Button::flat(get(&c.selected, WHITE), None, get(&c.selected_text, BLACK));
+        let off = Button::flat(
+            c.unselected.as_deref().and_then(hex).unwrap_or(WHITE),
+            None,
+            c.unselected_text.as_deref().and_then(hex).unwrap_or(BLACK),
+        );
+        return Look {
+            back: c.background.as_deref().and_then(hex).unwrap_or(WHITE),
+            header: hex(&c.header).filter(|h| *h != WHITE),
+            caption: get(&c.header_text, BLACK),
+            border,
+            rule: border,
+            on,
+            off,
+            on_empty: on,
+            off_empty: off,
+        };
+    }
+    let n = name
+        .chars()
+        .last()
+        .and_then(|c| c.to_digit(10))
+        .unwrap_or(1);
+    let accent = accent_of(wb, n, 0.0);
+    let look = |border, rule, on, off, on_empty, off_empty| Look {
+        back: WHITE,
+        header: None,
+        caption: BLACK,
+        border,
+        rule,
+        on,
+        off,
+        on_empty,
+        off_empty,
+    };
+    let white = |line, text| Button::flat(WHITE, Some(line), text);
+    if name.contains("Dark") {
+        return look(
+            accent,
+            accent,
+            Button::flat(accent, None, WHITE),
+            Button::flat(grey(0xC0), None, BLACK),
+            Button::flat(accent_of(wb, n, 0.6), None, accent_of(wb, n, -0.25)),
+            Button::flat(grey(0xDF), None, grey(0x95)),
+        );
+    }
+    if name.ends_with("Other1") {
+        return look(
+            grey(0x7F),
+            grey(0xA6),
+            Button::flat(grey(0xBF), Some(line_on), BLACK),
+            white(line, BLACK),
+            Button::flat(grey(0xD9), Some(line), BLACK),
+            white(line_empty, grey(0x95)),
+        );
+    }
+    if name.ends_with("Other2") {
+        let shade = |top, bottom, line, text| Button {
+            fill: (top, bottom),
+            line: Some(line),
+            text,
+        };
+        return look(
+            Rgba(0x4F, 0x81, 0xBD, 255),
+            Rgba(0x95, 0xB3, 0xD7, 255),
+            shade(
+                Rgba(0xA3, 0xBB, 0xDE, 255),
+                Rgba(0xC7, 0xDC, 0xF5, 255),
+                line_on,
+                BLACK,
+            ),
+            shade(
+                Rgba(0xE7, 0xEA, 0xEC, 255),
+                Rgba(0xF8, 0xF8, 0xFA, 255),
+                line,
+                BLACK,
+            ),
+            shade(
+                Rgba(0xD2, 0xE0, 0xF5, 255),
+                Rgba(0xE8, 0xF0, 0xFA, 255),
+                line,
+                grey(0x82),
+            ),
+            shade(
+                Rgba(0xF1, 0xF4, 0xF6, 255),
+                grey(0xFD),
+                line_empty,
+                grey(0x82),
+            ),
+        );
+    }
+    look(
+        accent,
+        accent,
+        Button::flat(accent_of(wb, n, 0.6), Some(line_on), BLACK),
+        white(line, BLACK),
+        Button::flat(accent_of(wb, n, 0.8), Some(line), grey(0x82)),
+        white(line_empty, grey(0x82)),
+    )
 }
 
 impl Renderer<'_> {
@@ -274,130 +396,9 @@ impl Renderer<'_> {
         String::new()
     }
 
-    /// Accent `n` (from 1) of the theme with `tint`.
-    fn accent(&self, n: u32, tint: f64) -> Rgba {
-        let c = theme_rgb(3 + n.clamp(1, 6), self.wb.theme.as_ref());
-        let (r, g, b) = apply_tint(c, tint);
-        Rgba(r, g, b, 255)
-    }
-
-    /// Whether `name` is a style of the workbook itself.
-    fn own_style(&self, name: Option<&str>) -> bool {
-        let own = &self.wb.styles.frame_styles;
-        name.is_some_and(|n| !n.is_empty() && own.iter().any(|s| s.name == n))
-    }
-
-    fn slicer_look(&self, style: Option<&str>) -> Look {
-        let name = style.unwrap_or_default();
-        let (line_on, line, line_empty) = (grey(0x99), grey(0xCC), grey(0xE0));
-        if self.own_style(style) {
-            let c = crate::slicer::frame_colors(self.wb, style);
-            let get = |s: &str, other| hex(s).unwrap_or(other);
-            let border = get(&c.border, BLACK);
-            let on = Button::flat(get(&c.selected, WHITE), None, get(&c.selected_text, BLACK));
-            let off = Button::flat(
-                c.unselected.as_deref().and_then(hex).unwrap_or(WHITE),
-                None,
-                c.unselected_text.as_deref().and_then(hex).unwrap_or(BLACK),
-            );
-            return Look {
-                back: c.background.as_deref().and_then(hex).unwrap_or(WHITE),
-                header: hex(&c.header).filter(|h| *h != WHITE),
-                caption: get(&c.header_text, BLACK),
-                border,
-                rule: border,
-                on,
-                off,
-                on_empty: on,
-                off_empty: off,
-            };
-        }
-        let n = name
-            .chars()
-            .last()
-            .and_then(|c| c.to_digit(10))
-            .unwrap_or(1);
-        let accent = self.accent(n, 0.0);
-        let look = |border, rule, on, off, on_empty, off_empty| Look {
-            back: WHITE,
-            header: None,
-            caption: BLACK,
-            border,
-            rule,
-            on,
-            off,
-            on_empty,
-            off_empty,
-        };
-        let white = |line, text| Button::flat(WHITE, Some(line), text);
-        if name.contains("Dark") {
-            return look(
-                accent,
-                accent,
-                Button::flat(accent, None, WHITE),
-                Button::flat(grey(0xC0), None, BLACK),
-                Button::flat(self.accent(n, 0.6), None, self.accent(n, -0.25)),
-                Button::flat(grey(0xDF), None, grey(0x95)),
-            );
-        }
-        if name.ends_with("Other1") {
-            return look(
-                grey(0x7F),
-                grey(0xA6),
-                Button::flat(grey(0xBF), Some(line_on), BLACK),
-                white(line, BLACK),
-                Button::flat(grey(0xD9), Some(line), BLACK),
-                white(line_empty, grey(0x95)),
-            );
-        }
-        if name.ends_with("Other2") {
-            let shade = |top, bottom, line, text| Button {
-                fill: (top, bottom),
-                line: Some(line),
-                text,
-            };
-            return look(
-                Rgba(0x4F, 0x81, 0xBD, 255),
-                Rgba(0x95, 0xB3, 0xD7, 255),
-                shade(
-                    Rgba(0xA3, 0xBB, 0xDE, 255),
-                    Rgba(0xC7, 0xDC, 0xF5, 255),
-                    line_on,
-                    BLACK,
-                ),
-                shade(
-                    Rgba(0xE7, 0xEA, 0xEC, 255),
-                    Rgba(0xF8, 0xF8, 0xFA, 255),
-                    line,
-                    BLACK,
-                ),
-                shade(
-                    Rgba(0xD2, 0xE0, 0xF5, 255),
-                    Rgba(0xE8, 0xF0, 0xFA, 255),
-                    line,
-                    grey(0x82),
-                ),
-                shade(
-                    Rgba(0xF1, 0xF4, 0xF6, 255),
-                    grey(0xFD),
-                    line_empty,
-                    grey(0x82),
-                ),
-            );
-        }
-        look(
-            accent,
-            accent,
-            Button::flat(self.accent(n, 0.6), Some(line_on), BLACK),
-            white(line, BLACK),
-            Button::flat(self.accent(n, 0.8), Some(line), grey(0x82)),
-            white(line_empty, grey(0x82)),
-        )
-    }
-
     /// A slicer in `at`: the caption over a line, then the buttons row by row.
     fn slicer(&mut self, s: &Slicer, sheet: usize, index: usize, at: Rect, fonts: [FaceId; 2]) {
-        let look = self.slicer_look(s.style.as_deref());
+        let look = slicer_look(self.wb, s.style.as_deref());
         let items = crate::slicer::items(self.wb, sheet, index, &self.opts.locale);
         let [face, bold] = fonts;
         let (x, y, w, h) = (at.x, at.y, at.w, at.h);
@@ -465,7 +466,12 @@ impl Renderer<'_> {
                     c,
                 );
             }
-            let label = self.shortened(face, &item.label, TEXT, cell - 13.3);
+            let text = match item.label.as_str() {
+                "" if self.opts.locale.vietnamese_names() => "(trống)",
+                "" => "(blank)",
+                label => label,
+            };
+            let label = self.shortened(face, text, TEXT, cell - 13.3);
             let base = y + high / 2.0 + 0.35 * f64::from(TEXT);
             self.emit_text(face, &label, TEXT, x + PAD, base, b.text);
         }
@@ -530,7 +536,7 @@ impl Renderer<'_> {
             .last()
             .and_then(|c| c.to_digit(10))
             .unwrap_or(1);
-        let own = self.own_style(t.style.as_deref()).then(|| {
+        let own = own_style(self.wb, t.style.as_deref()).then(|| {
             let c = crate::slicer::frame_colors(self.wb, t.style.as_deref());
             let back = c.background.as_deref().and_then(hex).unwrap_or(WHITE);
             let header = hex(&c.header).filter(|h| *h != WHITE);
@@ -544,7 +550,7 @@ impl Renderer<'_> {
             )
         });
         let dark = name.contains("Dark");
-        let accent = own.map_or(self.accent(n, 0.0), |o| o.4);
+        let accent = own.map_or(accent_of(self.wb, n, 0.0), |o| o.4);
         let tint = |v: f64| {
             let (r, g, b) = apply_tint((accent.0, accent.1, accent.2), v);
             Rgba(r, g, b, 255)

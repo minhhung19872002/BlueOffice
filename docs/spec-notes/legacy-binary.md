@@ -107,7 +107,34 @@ giống nhau. Bản đo: `27bb5faa1`. OpenXmlValidator: 199/199 `.docx`, 184/184
 | Bảng, bình luận, liên kết | 17, 12, 10 | 17, 12, 10 | |
 | Tên | 24 | 21 | 3 tên ẩn `_FilterDatabase` của tệp không có bộ lọc |
 
-Giới hạn của phép đo: đếm số lượng và so chữ / giá trị, không so hình dạng từng trang; phép đếm không xét AutoFilter.
+`.ppt` → `.pptx`, 86 tệp (bản `4e4af63a5`), PowerPoint mở được cả 86. Bằng nhau ở mọi tệp: 349 trang chiếu, 1560 hình, 535 ô giữ
+chỗ, 6 bảng, 12 ghi chú, 71 hiệu ứng chuyển trang, 4 âm thanh, 87 bản cái. Khác nhau:
+
+| Loại | Bản gốc | Bản của ta | Ghi chú |
+|---|---|---|---|
+| Biểu đồ nhúng (Excel.Chart.8) | 9 | 4 biểu đồ, 5 ảnh | 5 ảnh không sửa được nữa |
+| Nét mực | 2 | 1 | nét kia thành ảnh (`slide-rec-camera-ink`), mất một hiệu ứng |
+| Hình có quầng sáng | 2 hình | 2 nhóm | `slide-shapes-glow` |
+| Hành động khi bấm | 44 | 34 | nút phát của phim / âm thanh; hai tệp xem kỹ không còn dữ liệu phim |
+
+Dàn trang trong Word, 199 tệp `.doc` (bản `27bb5faa1`): 379 trang ở bản gốc, 378 ở bản của ta; 198 tệp cùng số trang; 174 tệp giống
+cả số trang, số dòng, chỗ bắt đầu từng trang và vị trí cuối. Bốn nguyên nhân đã sửa sau bản đo: `sprmTFCantSplit90` bị hiểu là
+không cho tách hàng, thiếu lưới trang và hướng chữ của section, thiếu tuỳ chọn tương thích (Copts). Bảng bit Copts đã thử bằng
+Word: 50 tuỳ chọn đổi đúng bit dự đoán, 14 tuỳ chọn còn lại Word luôn bật.
+
+Đếm lại 25 tệp còn khác bằng bản `e8bbeacd9`: cả 25 cùng số trang (66); 14 tệp vẫn khác ở số dòng
+(3 tệp), vị trí dòng cuối (7) hoặc chỗ bắt đầu trang (8). Từ đó đã sửa thêm: kiểu đoạn đặt khi đang theo dõi thay đổi
+(`sprmPIstd` sau `sprmPWall`) và dòng báo chú thích còn tiếp (truyện thứ ba của Plcfhdd). Còn lại, chưa sửa:
+
+- quấn sát quanh ảnh trong suốt không có đường bao lưu sẵn: Word tự tính từ ảnh, ta quấn theo khung;
+- căn đều kiểu Kashida / Thái (`sprmPJc` 5, 7, 8, 9) thành căn đều thường;
+- quanh nhóm hình có viền, Word chừa thêm 1–2 pt ở tệp cũ.
+
+Hình xoay và lật (đo 36 hình trong mỗi loại `.doc`, `.xls`): hình lật đúng một chiều có góc ngược dấu trong tệp, và khung nằm
+ngang tính theo góc trong tệp (`src/turn.rs`). Mật khẩu bảo vệ biểu mẫu: `.docx` của ta từ ba tệp `.doc` mở khoá được trong Word
+bằng đúng mật khẩu và từ chối mật khẩu sai.
+
+Giới hạn của phép đo: đếm số lượng và so chữ / giá trị; ngoài `.doc` không so dàn trang; phép đếm không xét AutoFilter.
 Sáu tệp `.xls` (`ext-1..3`, `writer-sheet-1..3`) có bộ lọc nhưng không có tên ẩn `_FilterDatabase`; Excel vẫn hiện đúng vùng. Từ
-`0e1733aca` ta suy vùng từ các nút mũi tên (hàng tiêu đề) và các hàng có dữ liệu bên dưới; bản đo ở trên còn mất bộ lọc này. Định dạng cũ của bảng và ô có theo dõi thay đổi không có
-trong tệp Word ghi ra nên không đọc được.
+`0e1733aca` ta suy vùng từ các nút mũi tên (hàng tiêu đề) và các hàng có dữ liệu bên dưới; bản đo ở trên còn mất bộ lọc này.
+Định dạng cũ của bảng và ô có theo dõi thay đổi không có trong tệp Word ghi ra nên không đọc được.

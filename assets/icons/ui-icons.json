@@ -6407,6 +6407,34 @@
     "d": "M8 17v-3",
     "stroke": "current"
    }
+  ],
+  "pivot.grandColumns": [
+   {
+    "d": "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2Z",
+    "stroke": "current"
+   },
+   {
+    "d": "M9 3v18",
+    "stroke": "current"
+   },
+   {
+    "d": "M15 3v18",
+    "stroke": "current"
+   }
+  ],
+  "pivot.grandRows": [
+   {
+    "d": "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2Z",
+    "stroke": "current"
+   },
+   {
+    "d": "M21 9H3",
+    "stroke": "current"
+   },
+   {
+    "d": "M21 15H3",
+    "stroke": "current"
+   }
   ]
  }
 }

@@ -15,6 +15,7 @@ pub mod drill;
 pub(crate) mod formula_info;
 pub use formula_info::{active_field, ActiveField};
 mod group;
+pub mod pages;
 pub mod style;
 mod style_table;
 
@@ -629,19 +630,18 @@ pub fn value_format(cache: &PivotCache, d: &PivotDataField) -> u32 {
 /// Write the report of pivot `index` of `sheet` into its cells (clearing the
 /// area it occupied before) and update its location.
 /// The report options that change cells (§18.10.1.73): captions of error and empty value
-/// cells, the "Row Labels" / "Column Labels" captions (`showHeaders`) and the compact
+/// cells, the captions of the row and column fields (`showHeaders`) and the compact
 /// indent per level (`indent`).
-pub(crate) fn apply_options(
-    lay: &mut compute::Layout,
-    o: &bo_model::sheet::PivotOptions,
-    labels: &PivotLabels,
-) {
+pub(crate) fn apply_options(lay: &mut compute::Layout, o: &bo_model::sheet::PivotOptions) {
     let pr = lay.page_rows;
     if !o.show_headers {
-        let head = pr..pr + lay.first_data_row;
-        lay.cells.retain(|(r, _, v)| {
-            !(head.contains(r)
-                && matches!(v, CellValue::Text(t) if *t == labels.row_labels || *t == labels.col_labels))
+        // The captions of the row fields stand in the last heading row, those of the column
+        // fields in the first one, when there is more than one; in every layout.
+        let (head, data) = (lay.first_data_row, lay.first_data_col);
+        lay.cells.retain(|(r, c, _)| {
+            let row_caption = *r + 1 == pr + head && *c < data;
+            let col_caption = head > 1 && *r == pr && *c >= data;
+            !(row_caption || col_caption)
         });
     }
     let value_cell = |lay: &compute::Layout, r: u32, c: u32| {
@@ -715,7 +715,7 @@ fn render(
         }
         None => layout_in(cache, &PivotSpec::of_in(wb, &pt), labels, date_system(wb))?,
     };
-    apply_options(&mut lay, &pt.options, labels);
+    apply_options(&mut lay, &pt.options);
     let value_fmt: Vec<u32> = pt.values.iter().map(|d| value_format(cache, d)).collect();
     let label_fmt: Vec<u32> = cache
         .fields

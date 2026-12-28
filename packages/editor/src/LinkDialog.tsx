@@ -67,6 +67,8 @@ export function LinkDialog({
   /** `#bookmark` or `heading:<paragraph>`. */
   const [place, setPlace] = useState(current?.startsWith('#') ? current : '');
   const [display, setDisplay] = useState('');
+  /** The selected text: it stays as it is, with its formatting, unless it is changed here. */
+  const [selected, setSelected] = useState('');
   const [tip, setTip] = useState(extra?.tip ?? '');
   const [frame, setFrame] = useState(extra?.frame ?? '');
   const [tipOpen, setTipOpen] = useState(false);
@@ -75,6 +77,14 @@ export function LinkDialog({
 
   useEffect(() => {
     let live = true;
+    if (!ofObject)
+      void query({ cmd: 'copy' }).then((r) => {
+        const text = r?.clip?.text ?? '';
+        // Several paragraphs have no single text to show.
+        if (!live || !text.trim() || /[\r\n]/.test(text)) return;
+        setSelected(text);
+        setDisplay((d) => d || text);
+      });
     void Promise.all([query({ cmd: 'outline' }), query({ cmd: 'bookmarkList' })]).then(([o, b]) => {
       if (!live) return;
       setHeadings((o?.outline ?? []).filter((i) => i.level !== null && i.text.trim() !== ''));
@@ -98,7 +108,7 @@ export function LinkDialog({
     run({
       cmd: 'setLinkWith',
       ...(heading === undefined ? { target: href } : { heading }),
-      display,
+      display: display === selected ? '' : display,
       // Shown when nothing is selected or typed: not every target is an address to read.
       ...(page === 'web' ? {} : { name: page === 'mail' ? to.trim() : placeName }),
       tip,
@@ -114,7 +124,7 @@ export function LinkDialog({
         open
         dense
         onOpenChange={(o) => !o && onClose()}
-        title={t('docLink.title')}
+        title={t(current ? 'docLink.editTitle' : 'docLink.title')}
         width={460}
         testId="doc-link-dialog"
         footer={

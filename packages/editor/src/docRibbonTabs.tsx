@@ -1,4 +1,4 @@
-import type { EditCommand, EditResult } from '@blueoffice/platform';
+import type { BlockGalleryGroup, EditCommand, EditResult } from '@blueoffice/platform';
 import {
   Icon,
   type PicturePanels,
@@ -10,6 +10,7 @@ import {
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { BreaksPanel } from './BreaksMenu';
+import { canSaveBlock, MenuActions, SavedBlocks } from './BuildingBlocks';
 import { CitationStylePicker } from './CitationDialogs';
 import { BibliographyPanel, CitationPanel } from './CitationMenus';
 import { MARGINS, marginsOf, PAPER, paperOf } from './DocDialogs';
@@ -27,8 +28,10 @@ import {
 } from './PageBackgroundDialogs';
 import { TocGallery } from './TocDialogs';
 import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
-import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
+import { PictureBorderPanel, PictureEffectsPanel, QuickStylesStrip } from './PictureStyles';
 import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
+import { loadLastMargins } from './pageDefaults';
+import { lengthText } from './print/PrintTile';
 import { setupOf } from './Ruler';
 import type { BorderMenuCommand } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -66,6 +69,8 @@ export interface DocRibbonContext {
   canGroup: boolean;
   onStyleSet: (id: string) => void;
   onNoteStep: (step: NoteStep) => void;
+  /** The accessibility checker that runs while one works (its state is in the status bar). */
+  liveCheck: { on: boolean; toggle: () => void };
   windows: {
     title: string;
     peers: { id: string; title: string }[];
@@ -224,6 +229,11 @@ export function kit({ item, state, t }: DocRibbonContext) {
   };
 }
 
+/** One's own blocks of a gallery in a menu of these tabs. */
+const savedIn = (c: DocRibbonContext) => (group: BlockGalleryGroup, close: () => void) => (
+  <SavedBlocks group={group} query={c.query} run={c.runFocus} close={close} />
+);
+
 /** The Design tab: themes, style sets, colours, fonts; page background. */
 export function designTab(c: DocRibbonContext): RibbonTab {
   const { t, state, exec } = c;
@@ -236,7 +246,12 @@ export function designTab(c: DocRibbonContext): RibbonTab {
   const part = (kind: 'colors' | 'fonts' | 'effects', icon: string, extra = {}) =>
     drop(`design.${kind}`, `commands.design.${kind}`, icon, [], {
       menuContent: (close) => (
-        <ThemePartPanel part={kind} run={kind === 'effects' ? c.run : c.runDesign} close={close} />
+        <ThemePartPanel
+          part={kind}
+          run={kind === 'effects' ? c.run : c.runDesign}
+          close={close}
+          onCustom={() => exec(kind === 'colors' ? 'design.customColors' : 'design.customFonts')}
+        />
       ),
       ...extra,
     });
@@ -286,16 +301,33 @@ export function designTab(c: DocRibbonContext): RibbonTab {
             label: t('commands.design.documentStyleSets'),
             size: 'large',
             onSelect: none,
-            render: <DocumentStyleSetGallery run={runStyleSet} disabled={noDoc} />,
+            render: (
+              <DocumentStyleSetGallery
+                run={runStyleSet}
+                disabled={noDoc}
+                onSave={() => exec('design.saveStyleSet')}
+              />
+            ),
             simplifiedRender: (
-              <DocumentStyleSetGallery run={runStyleSet} disabled={noDoc} compact />
+              <DocumentStyleSetGallery
+                run={runStyleSet}
+                disabled={noDoc}
+                compact
+                onSave={() => exec('design.saveStyleSet')}
+              />
             ),
           },
           part('colors', 'slide.themeColors'),
           part('fonts', 'slide.themeFonts'),
           drop('design.styleSets', 'docRibbon.paragraphSpacing', 'format.spacing', [], {
             ...small,
-            menuContent: (close) => <StyleSetPanel run={c.run} close={close} />,
+            menuContent: (close) => (
+              <StyleSetPanel
+                run={c.run}
+                close={close}
+                onCustom={() => exec('design.customSpacing')}
+              />
+            ),
           }),
           part('effects', 'doc.effects', small),
           named('design.setDefault', 'docRibbon.setDefault', 'doc.setDefault'),
@@ -312,20 +344,46 @@ export function designTab(c: DocRibbonContext): RibbonTab {
                 run={c.run}
                 close={close}
                 onCustom={() => exec('design.customWatermark')}
+                saved={savedIn(c)('watermark', close)}
+                actions={
+                  <MenuActions
+                    close={close}
+                    actions={[
+                      {
+                        id: 'design.saveWatermark',
+                        label: t('commands.design.saveWatermark'),
+                        disabled: !canSaveBlock(state),
+                        onSelect: () => exec('design.saveWatermark'),
+                      },
+                    ]}
+                  />
+                }
               />
             ),
           }),
           drop('design.pageColor', 'docRibbon.pageColor', 'doc.pageColor', [], {
             menuContent: (close) => (
-              <ColorPalette
-                kind="shading"
-                value={undefined}
-                testId="page-color"
-                onPick={(hex) => {
-                  close();
-                  void c.runFocus({ cmd: 'setPageColor', color: hex });
-                }}
-              />
+              <>
+                <ColorPalette
+                  kind="shading"
+                  value={undefined}
+                  testId="page-color"
+                  onPick={(hex) => {
+                    close();
+                    void c.runFocus({ cmd: 'setPageColor', color: hex });
+                  }}
+                />
+                <MenuActions
+                  close={close}
+                  actions={[
+                    {
+                      id: 'design.fillEffects',
+                      label: t('commands.design.fillEffects'),
+                      onSelect: () => exec('design.fillEffects'),
+                    },
+                  ]}
+                />
+              </>
             ),
           }),
           big('design.pageBorders', 'docRibbon.pageBorders', 'doc.pageBorders'),
@@ -352,10 +410,33 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
     choice(
       `layout.margins.${k}`,
       t(`pageSetup.presets.${k}`),
-      () => apply({ marginTop: top, marginBottom: bottom, marginLeft: left, marginRight: right }),
+      () =>
+        apply({
+          marginTop: top,
+          marginBottom: bottom,
+          marginLeft: left,
+          marginRight: right,
+          mirrorMargins: k === 'mirrored',
+        }),
       { checked: !!setup && marginsOf(setup) === k },
     ),
   );
+  // The margins last typed in Page Setup come first.
+  const last = loadLastMargins();
+  const lastMargins = last
+    ? [
+        choice(
+          'layout.margins.last',
+          t('pageSetup.presets.last', {
+            top: lengthText(last.marginTop / 20, state.language),
+            bottom: lengthText(last.marginBottom / 20, state.language),
+            left: lengthText(last.marginLeft / 20, state.language),
+            right: lengthText(last.marginRight / 20, state.language),
+          }),
+          () => apply(last),
+        ),
+      ]
+    : [];
   const papers = Object.entries(PAPER).map(([k, [w, h]]) =>
     choice(
       `layout.size.${k}`,
@@ -436,7 +517,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
         'layout.marginsMenu',
         'commands.layout.margins',
         'doc.margins',
-        [...margins, apart(entry('layout.margins', 'docRibbon.customMargins'))],
+        [...lastMargins, ...margins, apart(entry('layout.margins', 'docRibbon.customMargins'))],
         { ...enabled, compactAs: 'large' },
       ),
       drop(
@@ -741,10 +822,15 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
       },
       smallColumns: true,
       items: [
-        drop('picture.quickStyles', 'pictureStyles.quick', 'doc.quickStyles', [], {
-          ...enabled,
-          menuContent: (close) => live(<QuickStylesPanel send={send} close={close} />),
-        }),
+        {
+          // The first looks on the ribbon itself, the arrow opening all of them.
+          ...control(
+            'picture.quickStyles',
+            t('pictureStyles.quick'),
+            live(<QuickStylesStrip send={send} count={3} disabled={!enabled.enabled} />),
+          ),
+          size: 'large',
+        },
         drop('picture.border', 'pictureStyles.border', 'doc.pictureBorder', [], {
           ...small,
           ...enabled,
@@ -833,7 +919,13 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         items: [
           drop('references.insertToc', 'docRibbon.toc', 'doc.toc', [], {
             menuContent: (close) => (
-              <TocGallery run={c.runFocus} close={close} onCommand={(id) => exec(id)} />
+              <TocGallery
+                run={c.runFocus}
+                close={close}
+                onCommand={(id) => exec(id)}
+                saved={savedIn(c)('toc', close)}
+                canSave={canSaveBlock(state)}
+              />
             ),
           }),
           drop('references.addText', 'docRibbon.addText', 'doc.tocAdd', addText, small),
@@ -876,6 +968,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
             'doc.citation',
             [
               entry('references.newSource', 'docRibbon.newSource'),
+              entry('references.newPlaceholder', 'docRibbon.newPlaceholder'),
               entry('references.insertCitation', 'docRibbon.moreCitations'),
             ],
             {
@@ -915,6 +1008,8 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
                   language={state.language}
                   exec={exec}
                   close={close}
+                  saved={savedIn(c)('bibliography', close)}
+                  canSave={canSaveBlock(state)}
                 />
               ),
             },
@@ -978,7 +1073,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
 /** The Review tab. */
 export function reviewTab(c: DocRibbonContext): RibbonTab {
   const { t, state } = c;
-  const { apart, big, named, entry, split, drop, control, small } = kit(c);
+  const { apart, big, named, entry, choice, split, drop, control, small } = kit(c);
   const pane = named('review.reviewingPane', 'docRibbon.reviewingPane', 'doc.reviewingPane');
   return {
     id: 'review',
@@ -1018,6 +1113,14 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
             entry('review.checkAdminFormat', 'commands.review.checkAdminFormat'),
             apart(entry('picture.altText', 'docRibbon.altText', 'doc.altText')),
             entry('view.navigationPane', 'docRibbon.navigationPane'),
+            apart(
+              choice(
+                'review.liveAccessibility',
+                t('docRibbon.liveAccessibility'),
+                c.liveCheck.toggle,
+                { checked: c.liveCheck.on },
+              ),
+            ),
           ]),
         ],
       },
@@ -1032,7 +1135,21 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
             entry('review.translate', 'docRibbon.translateSelection', 'slide.translate'),
             entry('review.translateDocument', 'docRibbon.translateDocument'),
           ]),
-          big('review.language', 'docRibbon.language', 'doc.language'),
+          drop('review.languageMenu', 'docRibbon.language', 'doc.language', [
+            entry('review.language', 'commands.review.language', 'doc.language'),
+            // Language of the window itself.
+            ...(['en-US', 'vi-VN'] as const).map((lang, i) => {
+              const line = choice(
+                `view.language.${lang}`,
+                t(`docRibbon.displayLanguage.${lang}`),
+                () => {
+                  if (state.language !== lang) c.exec('view.toggleLanguage');
+                },
+                { checked: state.language === lang },
+              );
+              return i === 0 ? apart(line) : line;
+            }),
+          ]),
         ],
       },
       {
@@ -1131,7 +1248,11 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
           drop('review.compareMenu', 'ribbon.groups.compare', 'doc.compare', [
             entry('review.compare', 'commands.review.compare', 'doc.compare'),
             entry('review.combine', 'commands.review.combine'),
-            entry('review.versions', 'commands.review.versions', 'doc.versions'),
+            ...(['none', 'original', 'revised', 'both'] as const).map((shown, i) => {
+              const line = entry(`review.sources.${shown}`, `commands.review.sources.${shown}`);
+              return i === 0 ? apart(line) : line;
+            }),
+            apart(entry('review.versions', 'commands.review.versions', 'doc.versions')),
           ]),
         ],
       },

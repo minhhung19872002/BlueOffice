@@ -50,14 +50,22 @@ pub(super) fn set<'a>(
     let lies = plots
         .iter()
         .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
-    let mut series: Vec<&Ser> = plots.iter().flat_map(|(_, s)| s.iter()).collect();
     let keys = !chart.axes.table_no_keys;
-    let on: Vec<(&ChartPlot, &Vec<Ser>)> = plots.iter().map(|(p, s)| (*p, s)).collect();
-    let entries = legend::series(&on, None, look);
-    // Bars that lie are listed from the top down.
-    if let [(p, _)] = plots {
-        if lies && !super::stacked(p) {
-            series.reverse();
+    // Each group is listed as it stands, from the top down (measured on bars, columns, lines and areas
+    // side by side and on each other, with a group on the secondary axis).
+    let (mut series, mut entries): (Vec<&Ser>, Vec<legend::Entry<'a>>) = (Vec::new(), Vec::new());
+    for (p, ss) in plots {
+        let (down, lying) = (super::stacked(p), super::flat(p));
+        let from = series.len();
+        series.extend(ss);
+        if down != lying {
+            series[from..].reverse();
+        }
+        let from = entries.len();
+        entries.extend(legend::series(&[(*p, ss)], None, look));
+        // The legend has bars that lie in this order already.
+        if down && !lying {
+            entries[from..].reverse();
         }
     }
     let lines = keys && entries.iter().any(|e| e.line.is_some());
@@ -205,7 +213,7 @@ impl Table<'_> {
             out.push(hline(left, pr, y, color, width));
             if let Some(e) = key {
                 let at = (left + 3.2, mid);
-                legend::key(e, at, (0.549 * font, false), (look, font), out);
+                legend::key(e, at, (0.549 * font, None), (look, font), out);
             }
             let room = self.names - self.indent + font;
             text(&s.name, left + self.indent, room, mid, Align::Left, out);

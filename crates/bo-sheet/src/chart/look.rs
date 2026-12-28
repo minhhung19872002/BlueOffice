@@ -78,6 +78,8 @@ pub(crate) struct Look {
     pub axis_auto: bool,
     /// Line colours the value axes say themselves (primary, secondary).
     pub own_axes: [Option<Rgba>; 2],
+    /// Colours of minor gridlines that are not that of the major ones (categories, values).
+    pub own_minor: [Option<Rgba>; 2],
     /// Width of the automatic lines in points: that of the first line style of the theme
     /// (§20.1.4.1.21 lnStyleLst), half a point without one.
     pub thin: f64,
@@ -140,6 +142,7 @@ impl Look {
             rounded: f.rounded,
             axis_w: None,
             own_axes: [None; 2],
+            own_minor: [None; 2],
             axis_auto: f.axis_line.is_none(),
             thin: 0.5,
             frame_w: 0.75,
@@ -353,12 +356,12 @@ impl Look {
                     *w = gw as f32;
                 }
             } else if *c == super::elements::GRID_MINOR {
-                // Minor gridlines: a lighter, thinner version of the major ones.
+                // Minor gridlines say the line of the major ones (§21.2.2.109), or their own.
                 if let Some(g) = self.grid {
-                    *c = tint(g, 0.5);
+                    *c = g;
                 }
                 if let Some(gw) = self.grid_w {
-                    *w = (gw * 0.6) as f32;
+                    *w = gw as f32;
                 }
             } else if *c == AXIS {
                 if let Some(a) = self.axis {

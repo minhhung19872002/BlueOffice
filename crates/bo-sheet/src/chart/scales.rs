@@ -31,6 +31,8 @@ pub(crate) struct Extent {
     pub max: f64,
     /// Lowest value drawn (the first of a stack counts); `min` when there is nothing to narrow.
     pub low: f64,
+    /// Highest value drawn: below zero where all are; `max` otherwise.
+    pub high: f64,
 }
 
 /// The ends of the error bars of `s` along the value axis (§21.2.2.55): those the bars have, around
@@ -40,7 +42,7 @@ fn error_ends(s: &Ser) -> Vec<f64> {
     let Some(e) = s.err_bars.iter().find(of_y) else {
         return Vec::new();
     };
-    ends_of(e, &s.vals)
+    ends_of(e, if s.tops.is_empty() { &s.vals } else { &s.tops })
 }
 
 /// The ends of the X error bars of `s`.
@@ -121,7 +123,7 @@ pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
     } else {
         (0.0_f64, 0.0_f64)
     };
-    let mut low = f64::INFINITY;
+    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
     let at = |s: &Ser, i: usize| s.vals.get(i).copied().flatten();
     for (p, ss) in on {
         let percent = p.grouping.as_deref() == Some("percentStacked");
@@ -138,9 +140,11 @@ pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
                     if v >= 0.0 {
                         pos += v;
                         low = low.min(pos);
+                        high = high.max(pos);
                     } else {
                         neg += v;
                         low = low.min(neg);
+                        high = high.max(neg);
                     }
                 }
                 max = max.max(pos);
@@ -151,6 +155,7 @@ pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
                     max = max.max(v);
                     min = min.min(v);
                     low = low.min(v);
+                    high = high.max(v);
                 }
             }
         }
@@ -166,6 +171,7 @@ pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
                 max = max.max(v);
                 min = min.min(v);
                 low = low.min(v);
+                high = high.max(v);
             }
         }
     }
@@ -178,7 +184,15 @@ pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
     if percent || !low.is_finite() || low >= max {
         low = min;
     }
-    Extent { min, max, low }
+    if percent || !high.is_finite() || high <= min {
+        high = max;
+    }
+    Extent {
+        min,
+        max,
+        low,
+        high,
+    }
 }
 
 /// `lo..=hi` with zero taken in when it is near (the data spread over more than a sixth of their

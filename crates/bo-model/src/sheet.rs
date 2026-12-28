@@ -1881,6 +1881,9 @@ pub struct AxisOptions {
     pub label_pos: Option<String>,
     /// `c:minorGridlines` present.
     pub minor_grid: bool,
+    /// Their colour where it is not that of the major ones (`ChartFormat::grid_color`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minor_color: Option<ChartColor>,
     /// `c:delete`: the axis is not shown.
     pub deleted: bool,
     /// `c:baseTimeUnit` of a date axis (ST_TimeUnit: `days`, `months`, `years`).

@@ -103,7 +103,9 @@ impl ValScale {
         let mut out = Vec::new();
         let mut tv = self.lo;
         while tv <= self.hi + self.step * self.tol && out.len() < 60 {
-            out.push(tv);
+            // Zero in spite of rounding.
+            let zero = tv.abs() < self.step * 1e-9;
+            out.push(if zero { 0.0 } else { tv });
             tv += self.step;
         }
         out
@@ -242,7 +244,7 @@ pub(crate) fn fmt_share(v: f64, o: &AxisOptions, locale: &Locale) -> String {
         Some(c) if !c.is_empty() && !c.eq_ignore_ascii_case("general") => {
             fmt_code(v / 100.0, Some(c), locale)
         }
-        _ => format!("{}%", fmt_num(v, locale)),
+        _ => format!("{}%", super::short_num(v, locale)),
     }
 }
 

@@ -155,8 +155,8 @@ fn num_ref_as(out: &mut String, f: Option<&str>, pts: &[Option<f64>], code: &str
             pts.len()
         );
         for (i, p) in pts.iter().enumerate() {
-            if let Some(v) = p {
-                let _ = write!(out, "<c:pt idx=\"{i}\"><c:v>{}</c:v></c:pt>", fmt_f64(*v));
+            if let Some(v) = p.filter(|v| v.is_finite()) {
+                let _ = write!(out, "<c:pt idx=\"{i}\"><c:v>{}</c:v></c:pt>", fmt_f64(v));
             }
         }
         let _ = write!(out, "</{tag}>");
@@ -284,7 +284,7 @@ fn series(
     }
     if pie && s.explosion > 0 {
         // §21.2.2.65 explosion.
-        let _ = write!(out, "<c:explosion val=\"{}\"/>", s.explosion);
+        let _ = write!(out, "<c:explosion val=\"{}\"/>", s.explosion.min(400));
     }
     if by_point {
         // Per-point colours (§21.2.2.52 dPt): the file's or the palette.
@@ -320,7 +320,13 @@ fn series(
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
     if !matches!(kind, ChartKind::Stock | ChartKind::Surface) {
-        out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
+        // Beside labels of single points those of the chart would be lost.
+        let all = s.labels.as_ref();
+        let all = all.or(fmt
+            .data_labels
+            .as_ref()
+            .filter(|_| !s.point_labels.is_empty()));
+        out.push_str(&cf::labels_xml(all, &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).
     if matches!(
@@ -352,7 +358,7 @@ fn series(
                     let _ = write!(out, "<c:order val=\"{}\"/>", t.order.clamp(2, 6));
                 }
                 "movingAvg" => {
-                    let _ = write!(out, "<c:period val=\"{}\"/>", t.order.max(2));
+                    let _ = write!(out, "<c:period val=\"{}\"/>", t.order.clamp(2, 255));
                 }
                 _ => {}
             }
@@ -418,7 +424,11 @@ fn series(
                 }
                 out.push_str("</c:errBars>");
             } else {
-                let _ = write!(out, "<c:val val=\"{}\"/></c:errBars>", e.value);
+                let _ = write!(
+                    out,
+                    "<c:val val=\"{}\"/></c:errBars>",
+                    if e.value.is_finite() { e.value } else { 0.0 }
+                );
             }
         }
     }
@@ -507,6 +517,18 @@ fn needs_ser_ax(p: &ChartPlot) -> bool {
     }
 }
 
+/// §21.2.3.4 ST_BarGrouping: a value it does not have would make the file corrupt.
+fn bar_grouping(g: Option<&str>) -> &str {
+    g.filter(|g| matches!(*g, "stacked" | "percentStacked" | "standard"))
+        .unwrap_or("clustered")
+}
+
+/// §21.2.3.17 ST_Grouping of lines and areas.
+fn line_grouping(g: Option<&str>) -> &str {
+    g.filter(|g| matches!(*g, "stacked" | "percentStacked"))
+        .unwrap_or("standard")
+}
+
 /// A 3-D group: §21.2.2.15 bar3DChart, §21.2.2.96 line3DChart, §21.2.2.4 area3DChart,
 /// §21.2.2.140 pie3DChart, §21.2.2.202 surface3DChart. `None` for kinds without a 3-D form.
 fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) -> Option<bool> {
@@ -524,7 +546,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
             } else {
                 "col"
             };
-            let g = g.unwrap_or("clustered");
+            let g = bar_grouping(g);
             let _ = write!(
                 out,
                 "<c:bar3DChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
@@ -550,7 +572,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
             let g = if p.kind == ChartKind::Line {
                 "standard"
             } else {
-                g.filter(|g| *g != "clustered").unwrap_or("standard")
+                line_grouping(g)
             };
             let _ = write!(
                 out,
@@ -594,7 +616,12 @@ pub(crate) fn seen_from_above(p: &ChartPlot) -> bool {
 fn band_fmts(out: &mut String, p: &ChartPlot, fmt: &ChartFormat) {
     out.push_str("<c:bandFmts>");
     for i in 0..15 {
-        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, Some(9_525), false);
+        let color = auto_color(fmt, i);
+        let mut pr = cf::series_sp_pr_w(&color, fmt, p.flag, Some(9_525), false);
+        if fmt.palette.is_empty() {
+            // The accents of the theme, which the application knows.
+            pr = cf::without_color(&pr, &color);
+        }
         let _ = write!(out, "<c:bandFmt><c:idx val=\"{i}\"/>{pr}</c:bandFmt>");
     }
     out.push_str("</c:bandFmts>");
@@ -641,7 +668,7 @@ fn plot(
             } else {
                 "col"
             };
-            let g = grouping.unwrap_or("clustered");
+            let g = bar_grouping(grouping);
             let _ = write!(
                 out,
                 "<c:barChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
@@ -667,7 +694,7 @@ fn plot(
             };
             // §21.2.3.17 ST_Grouping: only bars are clustered (§21.2.3.4 ST_BarGrouping); a line
             // or area chart made from a bar chart is refused with it by the reference.
-            let g = grouping.filter(|g| *g != "clustered").unwrap_or("standard");
+            let g = line_grouping(grouping);
             let _ = write!(
                 out,
                 "<c:{tag}><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}"
@@ -869,10 +896,10 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         "<c:orientation val=\"{}\"/>",
         if o.reverse { "maxMin" } else { "minMax" }
     );
-    if let Some(v) = a.scale.2 {
+    if let Some(v) = a.scale.2.filter(|v| v.is_finite()) {
         let _ = write!(out, "<c:max val=\"{v}\"/>");
     }
-    if let Some(v) = a.scale.1 {
+    if let Some(v) = a.scale.1.filter(|v| v.is_finite()) {
         let _ = write!(out, "<c:min val=\"{v}\"/>");
     }
     let _ = write!(
@@ -881,14 +908,10 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         u8::from(o.deleted),
         a.pos
     );
-    // §21.2.2.100 majorGridlines, minorGridlines (the same line).
+    // §21.2.2.100 majorGridlines, minorGridlines.
     out.push_str(a.grid);
     if o.minor_grid {
-        if a.grid.is_empty() || a.grid == "<c:majorGridlines/>" {
-            out.push_str("<c:minorGridlines/>");
-        } else {
-            out.push_str(&a.grid.replace("majorGridlines", "minorGridlines"));
-        }
+        out.push_str(&cf::minor_gridlines(a.fmt, o.minor_color.as_ref()));
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
         title(
@@ -1222,7 +1245,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     tag: "catAx",
                     id: CAT_AX2,
                     cross: VAL_AX2,
-                    pos: "b",
+                    pos: cat_pos,
                     title: None,
                     grid: "",
                     scale: (None, None, None),
@@ -1238,7 +1261,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     tag: "valAx",
                     id: VAL_AX2,
                     cross: CAT_AX2,
-                    pos: "r",
+                    pos: if cat_pos == "l" { "t" } else { "r" },
                     title: ax.val2.title.as_deref(),
                     grid: "",
                     scale: (ax.val2.log_base, ax.val2.min, ax.val2.max),

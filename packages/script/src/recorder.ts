@@ -51,7 +51,6 @@ export const DOC_READ: ReadonlySet<string> = new Set([
   'moveScreen',
   'encloseInfo',
   'copy',
-  'find',
   'selectMatch',
   'fontList',
   'notes',

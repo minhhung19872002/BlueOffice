@@ -96,7 +96,7 @@ test('pictures and shapes of a file: select, move, size, order and delete', asyn
   await expect(frame(page)).toHaveCount(1);
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveCount(11);
+  await expect(menu.getByRole('menuitem')).toHaveText(['?']);
   await page.keyboard.press('Escape');
 
   // Saved and opened again: the picture is where it was put.

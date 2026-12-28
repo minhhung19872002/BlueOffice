@@ -60,7 +60,7 @@ function LineWeights({
   onPick,
 }: {
   t: ChartStyleContext['t'];
-  value: number | null;
+  value: number;
   onPick: (points: number) => void;
 }) {
   return (
@@ -303,6 +303,7 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
   });
   const series = element.startsWith('series.');
   const area = element === 'chartArea';
+  const lineWidth = series ? info?.series[Number(element.slice(7))]?.lineWidth : undefined;
   const shadows = (id: string, on: boolean, pick: (on: boolean) => ChartElementsPatch) =>
     [false, true].map((x) => ({
       id: `${id}.${x ? 'on' : 'off'}`,
@@ -339,14 +340,15 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
           !!chartLinePatch(element, null),
           t('slideObject.automatic'),
           (v) => send(chartLinePatch(element, v)),
-          series
+          // Only the series drawn as lines have a weight.
+          typeof lineWidth === 'number'
             ? (close) => (
                 <LineWeights
                   t={t}
-                  value={info?.series[Number(element.slice(7))]?.lineWidth ?? null}
-                  onPick={(lineWidth) => {
+                  value={lineWidth}
+                  onPick={(w) => {
                     close();
-                    send({ series: [{ index: Number(element.slice(7)), lineWidth }] });
+                    send({ series: [{ index: Number(element.slice(7)), lineWidth: w }] });
                   }}
                 />
               )

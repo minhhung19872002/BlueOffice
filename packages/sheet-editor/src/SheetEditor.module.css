@@ -1077,6 +1077,7 @@
 .pivotFields {
   display: flex;
   flex-direction: column;
+  flex: none;
   max-height: 180px;
   overflow: auto;
   padding: 4px;
@@ -1122,6 +1123,7 @@
 
 .pivotChip {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   gap: 2px;
@@ -1139,7 +1141,8 @@
 }
 
 .pivotChipLabel {
-  flex: 1;
+  /* The function of a value goes to a line of its own when the name has no room beside it. */
+  flex: 1 1 44px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

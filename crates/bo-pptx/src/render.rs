@@ -1983,6 +1983,22 @@ pub fn text_rotation(x: Option<&bo_model::slide::Xfrm>) -> i32 {
     })
 }
 
+/// The text rectangle of a flipped shape `w` wide, as the text lies that is upright in it or, under
+/// `flipV`, turned by [`text_rotation`]: it goes with the outline. Half a turn does to it what both
+/// flips do, so that one flip alone leaves it mirrored from left to right (measured).
+fn flipped_text_rect(
+    [l, t, r, b]: [f64; 4],
+    w: f64,
+    x: Option<&bo_model::slide::Xfrm>,
+) -> [f64; 4] {
+    let flip = |f: fn(&bo_model::slide::Xfrm) -> Option<bool>| x.and_then(f) == Some(true);
+    if flip(|x| x.flip_h) == flip(|x| x.flip_v) {
+        [l, t, r, b]
+    } else {
+        [w - r, t, w - l, b]
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_shape_text(
     cx: &Ctx<'_>,
@@ -2001,7 +2017,12 @@ fn draw_shape_text(
     let aff = pose.matrix(shape).map_or(aff, |m| aff.then(Aff(m)));
     // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
     let turn = text_turn(&bp);
-    let (rect, bp) = turned_body(&bp, pose.rect(geom.text_rect, shape), (w, h));
+    let x = crate::inherit::effective_xfrm(ch);
+    let rect = pose.rect(
+        flipped_text_rect(geom.text_rect, shape.0, x.as_ref()),
+        shape,
+    );
+    let (rect, bp) = turned_body(&bp, rect, (w, h));
     let aff = aff.then_turn(turn, (w, h));
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
@@ -2158,11 +2179,9 @@ fn with_shape_text<T>(
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
     let bp = effective_body(&ch);
-    let pose = text_pose(
-        &bp,
-        text_rotation(crate::inherit::effective_xfrm(&ch).as_ref()),
-    );
-    let rect = pose.rect(geom.text_rect, (w, h));
+    let x = crate::inherit::effective_xfrm(&ch);
+    let pose = text_pose(&bp, text_rotation(x.as_ref()));
+    let rect = pose.rect(flipped_text_rect(geom.text_rect, w, x.as_ref()), (w, h));
     let (rect, bp) = turned_body(&bp, rect, pose.size((w, h)));
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
@@ -2726,6 +2745,29 @@ pub fn notes_text(
 #[cfg(test)]
 mod tests {
     use super::Aff;
+
+    /// The four ways to flip a shape whose text is in its left part, near the top.
+    #[test]
+    fn the_text_rectangle_goes_with_a_flipped_outline() {
+        let own = [10.0, 5.0, 60.0, 25.0];
+        let at = |h: bool, v: bool| {
+            let x = Xfrm {
+                flip_h: Some(h),
+                flip_v: Some(v),
+                ..Xfrm::default()
+            };
+            let [l, t, r, b] = flipped_text_rect(own, 100.0, Some(&x));
+            // Where it ends up on the shape: the text of `flipV` is turned about the middle.
+            let aff = Aff::rot_flip(100.0, 40.0, text_rotation(Some(&x)), false, false);
+            let ((ax, ay), (bx, by)) = (aff.apply(l, t), aff.apply(r, b));
+            [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)].map(f64::round)
+        };
+        assert_eq!(flipped_text_rect(own, 100.0, None), own);
+        assert_eq!(at(false, false), own);
+        assert_eq!(at(true, false), [40.0, 5.0, 90.0, 25.0]);
+        assert_eq!(at(false, true), [10.0, 15.0, 60.0, 35.0]);
+        assert_eq!(at(true, true), [40.0, 15.0, 90.0, 35.0]);
+    }
 
     #[test]
     fn rotation_about_centre() {

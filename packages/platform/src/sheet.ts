@@ -1119,6 +1119,13 @@ export interface SolverResult {
 export type SheetDrawingKind = 'shapeGroup' | 'smartArt' | 'chart' | 'slicer' | 'timeline';
 
 /** An object over the cells: its place in the list of its kind and its anchor cells. */
+/** The hyperlink of an object: an address or a place of the workbook. */
+export interface SheetObjectLink {
+  target: string | null;
+  location: string | null;
+  tooltip: string | null;
+}
+
 export interface SheetDrawing {
   kind: SheetDrawingKind;
   index: number;
@@ -1139,6 +1146,9 @@ export interface SheetDrawing {
   turns?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
+  link?: SheetObjectLink | null;
+  /** The macro assigned to it; it is never run. */
+  macro?: string | null;
   /** A shape with an equation: a double click edits it. */
   equation?: boolean;
   /** Hand drawing. */
@@ -1734,6 +1744,21 @@ export type SheetCommand =
       descr?: string;
       hidden?: boolean;
     }
+  /** The hyperlink of objects; without `target` and `location` it is taken away. */
+  | {
+      cmd: 'setShapeLink';
+      sheet: number;
+      indexes: readonly number[];
+      target?: string | null;
+      location?: string | null;
+      tooltip?: string | null;
+    }
+  /** Names of the macros of the workbook that can be assigned: `string[]`. */
+  | { cmd: 'macroNames' }
+  /** Assigns a macro to objects (`name` empty: none). */
+  | ({ cmd: 'assignMacro'; sheet: number; name: string } & SheetObjects)
+  /** The look of an object becomes that of new ones of its kind. */
+  | { cmd: 'setShapeDefault'; sheet: number; index: number }
   /** A command for the shapes of a slide (or `changeShape`) on objects: `{ result, changed }`. */
   | {
       cmd: 'formatShapes';

@@ -54,15 +54,18 @@ export function LinkDialog({
   text,
   textLocked,
   sheets,
+  object = false,
   onApply,
   onRemove,
   onClose,
 }: {
-  link: CellLink | null;
+  link: Omit<CellLink, 'display'> | null;
   /** What the cell shows. */
   text: string;
   /** The cell holds a number or a formula: its text stays. */
   textLocked: boolean;
+  /** The link of an object: it has no text to show. */
+  object?: boolean;
   /** Sheet names. */
   sheets: string[];
   onApply: (
@@ -151,15 +154,17 @@ export function LinkDialog({
             <option value="place">{t('sheetLink.place')}</option>
           </select>
         </label>
-        <label>
-          {t('sheetLink.text')}
-          <input
-            data-testid="sheet-link-text"
-            value={shown}
-            disabled={textLocked}
-            onChange={(e) => setShown(e.target.value)}
-          />
-        </label>
+        {!object && (
+          <label>
+            {t('sheetLink.text')}
+            <input
+              data-testid="sheet-link-text"
+              value={shown}
+              disabled={textLocked}
+              onChange={(e) => setShown(e.target.value)}
+            />
+          </label>
+        )}
         {inside ? (
           <>
             <label>

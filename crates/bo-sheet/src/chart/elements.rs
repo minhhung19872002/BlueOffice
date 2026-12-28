@@ -32,6 +32,10 @@ pub(crate) struct SerOpts {
     pub edge: (Option<Rgba>, f64),
     /// The symbol of the markers is automatic.
     pub auto_symbol: bool,
+    /// Dash, effects and bevel.
+    pub fx: super::fx::Fx,
+    /// The border of filled shapes: colour and width in points.
+    pub border: Option<(Rgba, f64)>,
     /// smooth.
     pub smooth: bool,
     /// The line is not drawn.
@@ -51,11 +55,53 @@ impl SerOpts {
             marker: s.marker.clone(),
             edge: (None, 0.75),
             auto_symbol: false,
+            fx: super::fx::Fx::default(),
+            border: None,
             smooth: s.smooth,
             no_line: s.no_line,
             labels: s.labels.clone(),
             point_labels: s.point_labels.clone(),
         }
+    }
+
+    /// The border, the dash and the effects on what is drawn of the series from `from` on.
+    pub(crate) fn finish(&self, from: usize, out: &mut Vec<Command>) {
+        for c in out.iter_mut().skip(from) {
+            let Some((color, width)) = self.border else {
+                break;
+            };
+            let line = Stroke {
+                width: width as f32,
+                color,
+                dash: vec![],
+                cap: "butt".into(),
+                join: "miter".into(),
+            };
+            match c {
+                Command::FillRect { x, y, w, h, color } => {
+                    let (x0, y0, x1, y1) = (*x, *y, *x + *w, *y + *h);
+                    *c = Command::Path {
+                        segs: vec![
+                            PathSeg::M(x0, y0),
+                            PathSeg::L(x1, y0),
+                            PathSeg::L(x1, y1),
+                            PathSeg::L(x0, y1),
+                            PathSeg::Z,
+                        ],
+                        fill: Some(Paint::Solid { color: *color }),
+                        stroke: Some(line),
+                    };
+                }
+                Command::Path {
+                    fill: Some(_),
+                    stroke,
+                    ..
+                } => *stroke = Some(line),
+                _ => {}
+            }
+        }
+        self.fx.dash(from, out);
+        self.fx.dress(from, out);
     }
 }
 

@@ -23,6 +23,7 @@ pub mod blocks;
 mod bundled;
 pub mod chart_design;
 pub mod chart_elements;
+pub mod chart_fx;
 pub mod cite;
 mod clip_document;
 mod clip_picture;

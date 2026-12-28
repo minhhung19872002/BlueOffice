@@ -3,8 +3,10 @@
 //! the renderer uses them, and the painting of filled series shapes.
 
 use super::ex_style::{self, ExStyle, Tone, Words};
+use super::fx::Fx;
 use super::{fmt_num, Align, ColorFn, LabelFn, Place, AXIS, GRID};
 use crate::numfmt::Locale;
+use bo_model::chart_fx::style_shadow;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
 use bo_model::sheet::ChartColor;
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
@@ -53,11 +55,18 @@ pub(crate) struct Look {
     pub line_w: f64,
     pub markers: bool,
     pub shadow: bool,
+    /// The shadow of the chart's style, where some series has effects of its own.
+    pub own_shadow: Vec<bo_model::slide::Effect>,
     /// Gap between bar groups as a share of a bar (§21.2.2.75 gapWidth / 100).
     pub gap: f64,
     pub chart_fill: Option<Rgba>,
     pub chart_line: Option<Rgba>,
-    pub area_shadow: bool,
+    /// Dash of the border, effects and bevel of the chart area.
+    pub area_fx: super::fx::Fx,
+    /// Effects and bevel of the plot area.
+    pub plot_fx: super::fx::Fx,
+    /// Dash of the gridlines.
+    pub grid_fx: super::fx::Fx,
     pub plot_fill: Option<Rgba>,
     pub grid: Option<Rgba>,
     pub grid_w: Option<f64>,
@@ -118,10 +127,21 @@ impl Look {
                 .map_or(2.0, |w| (f64::from(w) / EMU_PT).clamp(0.25, 12.0)),
             markers: f.markers,
             shadow: f.shadow,
+            own_shadow: Vec::new(),
             gap: f64::from(f.gap_width.unwrap_or(150).min(500)) / 100.0,
             chart_fill: c(&f.chart_fill),
             chart_line: c(&f.chart_line),
-            area_shadow: f.chart_shadow,
+            area_fx: Fx::of(
+                &f.area_look,
+                &if f.chart_shadow {
+                    style_shadow(true)
+                } else {
+                    Vec::new()
+                },
+                color,
+            ),
+            plot_fx: Fx::of(&f.plot_look, &[], color),
+            grid_fx: Fx::of(&f.grid_look, &[], color),
             plot_fill: c(&f.plot_fill),
             grid: c(&f.grid_color),
             grid_w: f.grid_w.map(|w| f64::from(w) / EMU_PT),
@@ -269,46 +289,6 @@ impl Look {
         self.title_font.get_or_insert(font * 14.0 / 9.0);
     }
 
-    /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,
-    /// around the area only, also when that has no fill (measured on the reference app).
-    pub(crate) fn draw_area_shadow(&self, w: f64, h: f64, out: &mut Vec<Command>) {
-        const BLUR: f32 = 4.0;
-        if !self.area_shadow {
-            return;
-        }
-        let off = (3.0 * std::f64::consts::FRAC_1_SQRT_2) as f32;
-        let (x1, y1, room) = (w as f32, h as f32, off + 2.0 * BLUR);
-        // The area is a hole in the clip: it goes round the other way.
-        let mut around = vec![
-            PathSeg::M(-room, -room),
-            PathSeg::L(x1 + room, -room),
-            PathSeg::L(x1 + room, y1 + room),
-            PathSeg::L(-room, y1 + room),
-            PathSeg::Z,
-        ];
-        around.extend([
-            PathSeg::M(0.0, 0.0),
-            PathSeg::L(0.0, y1),
-            PathSeg::L(x1, y1),
-            PathSeg::L(x1, 0.0),
-            PathSeg::Z,
-        ]);
-        out.push(Command::PushClipPath { segs: around });
-        out.push(Command::BlurPath {
-            segs: vec![
-                PathSeg::M(off, off),
-                PathSeg::L(x1 + off, off),
-                PathSeg::L(x1 + off, y1 + off),
-                PathSeg::L(off, y1 + off),
-                PathSeg::Z,
-            ],
-            color: Rgba(0, 0, 0, 102),
-            radius: BLUR,
-            spread: 0.0,
-        });
-        out.push(Command::PopClip);
-    }
-
     /// The chart area outline (`w × h` at the origin, inset by half the line): square corners, or
     /// with §21.2.2.156 roundedCorners quarter circles of a radius of 6 % of the shorter side (at
     /// most 10 pt) — BlueOffice's rendering of the flag, which the schema leaves to the application.
@@ -344,6 +324,8 @@ impl Look {
     /// Gridlines and axis lines drawn by the plot renderers in their default colours take the
     /// format's colours.
     pub(crate) fn recolor(&self, cmds: &mut [Command]) {
+        let grid = |c: &Command| matches!(c, Command::Line { color, .. } if *color == GRID);
+        let lines: Vec<usize> = (0..cmds.len()).filter(|i| grid(&cmds[*i])).collect();
         let map = |c: &mut Rgba, w: &mut f32| {
             if *c == GRID {
                 if let Some(g) = self.grid {
@@ -369,7 +351,7 @@ impl Look {
                 }
             }
         };
-        for cmd in cmds {
+        for cmd in cmds.iter_mut() {
             match cmd {
                 Command::Line { color, width, .. } => map(color, width),
                 Command::Path {
@@ -377,6 +359,9 @@ impl Look {
                 } => map(&mut s.color, &mut s.width),
                 _ => {}
             }
+        }
+        for i in lines {
+            self.grid_fx.dash(0, &mut cmds[i..=i]);
         }
     }
 

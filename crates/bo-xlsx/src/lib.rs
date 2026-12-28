@@ -29,6 +29,7 @@ mod chart_elements_tests;
 #[cfg(test)]
 mod chart_flags_tests;
 mod chart_format;
+pub mod chart_fx;
 pub mod chart_write;
 pub mod chartex;
 pub mod chartex_map;

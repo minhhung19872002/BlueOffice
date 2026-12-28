@@ -544,8 +544,9 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     };
     let groups = chart.child("plotArea").map(|pa| pa.children.iter());
     let groups = groups.into_iter().flatten();
-    let groups = groups.filter(|c| c.name.ends_with("Chart"));
-    out.format.auto_series = out.plots.iter().zip(groups).any(|(p, g)| plain(p, g));
+    let groups: Vec<&Node> = groups.filter(|c| c.name.ends_with("Chart")).collect();
+    out.format.auto_series = (out.plots.iter().zip(&groups)).any(|(p, g)| plain(p, g));
+    crate::chart_fx::read_looks(&mut out, &dom, chart, &groups);
     normalise(&mut out);
     // No values beside a surface seen from above: as it is written.
     let above = |p: &ChartPlot| crate::chart_write::seen_from_above(p);
@@ -677,7 +678,18 @@ fn normalise_series(c: &mut Chart) {
         );
         for s in &mut p.series {
             if !line_like {
-                s.line_w = None;
+                // The border of filled shapes.
+                let usual = if fmt.outline_w == 0 {
+                    crate::chart_format::OUTLINE_W
+                } else {
+                    fmt.outline_w
+                };
+                let usual = match fmt.series_fill {
+                    bo_model::chart_style::SeriesFill::Outline => usual.max(19_050),
+                    _ => usual,
+                };
+                s.line_w = s.line_w.filter(|w| s.line.is_some() && *w != usual);
+                continue;
             }
             if fmt.auto_series && s.fill.is_none() && s.line.is_none() {
                 // Written without a colour: what it says itself is not that of the format.

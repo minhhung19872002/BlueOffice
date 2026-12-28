@@ -2830,6 +2830,12 @@ pub struct ChartSeries {
     /// Line width of the series in EMU (`c:spPr/a:ln@w`); `None` = the chart format's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_w: Option<u32>,
+    /// Dash of its line, effects and bevel.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::chart_fx::ChartPartLook::is_plain"
+    )]
+    pub look: crate::chart_fx::ChartPartLook,
     /// Marker of a line / scatter / radar series; `None` = the chart format's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker: Option<Marker>,

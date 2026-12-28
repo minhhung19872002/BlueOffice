@@ -136,7 +136,11 @@ pub(super) fn key(
     };
     if w > 0.0 {
         // At most 4 pt wide.
+        let from = out.len();
         out.push(hline(x, x + LINE_KEY, y, e.color, w.min(4.0)));
+        if let Some(s) = s {
+            s.opts.fx.dash(from, out);
+        }
     }
     if let Some(s) = s {
         let mid = (x + if wide { LINE_KEY / 2.0 } else { 0.39 * font }, y);

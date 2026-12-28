@@ -31,6 +31,7 @@ mod ex_style;
 #[cfg(test)]
 mod ex_style_tests;
 mod extended;
+mod fx;
 mod legend;
 mod look;
 mod map;
@@ -2005,6 +2006,11 @@ pub fn draw_chart_styled(
     };
     let framed = place != Place::Slide;
     let mut look = Look::new(fmt, &pal);
+    let mut every = chart.plots.iter().flat_map(|p| &p.series);
+    if look.shadow && every.any(|s| s.look.effects.is_some()) {
+        look.shadow = false;
+        look.own_shadow = bo_model::chart_fx::style_shadow(false);
+    }
     look.own_axes =
         [&chart.axes.val, &chart.axes.val2].map(|o| o.color.as_ref().map(|c| pal(Some(c), 0)));
     // Extended charts (waterfall, funnel, treemap…) keep narrow margins and their plot right under
@@ -2073,7 +2079,8 @@ fn draw_body(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
-    look.draw_area_shadow(w, h, out);
+    look.area_fx.around(&look.area_path(w, h), out);
+    let area = out.len();
     // §21.2.2.29 chart space spPr: the chart area's fill and border (§21.2.2.156 roundedCorners: one
     // path with round corners).
     // [`Look::automatic`] has filled in what the chart does not say.
@@ -2107,6 +2114,8 @@ fn draw_body(
             out.push(c);
         }
     }
+    look.area_fx.dash(area, out);
+    look.area_fx.within().dress(area, out);
     // Text without a size is 10 pt whatever the chart's size, in all three reference applications.
     let font = look.font.unwrap_or(10.0);
     // The title's own size, else 18 pt for a text of its own and 1.2 times the chart's text for the
@@ -2198,8 +2207,15 @@ fn draw_body(
             text_as_zero(wb, sheet, s, &p.kind, &mut vals);
             let own = if p.kind == ChartKind::Line {
                 s.line.as_ref().or(s.fill.as_ref())
-            } else {
+            } else if matches!(
+                p.kind,
+                ChartKind::Scatter | ChartKind::Radar | ChartKind::Stock
+            ) || chart.format.series_fill == bo_model::chart_style::SeriesFill::Outline
+            {
                 s.fill.as_ref().or(s.line.as_ref())
+            } else {
+                // The line of filled shapes is their border.
+                s.fill.as_ref()
             };
             let mut c = color(own, idx);
             if p.kind == ChartKind::Bubble {
@@ -2264,6 +2280,16 @@ fn draw_body(
                     m.outline.as_ref().map(|c| color(Some(c), idx)),
                     if auto { look.thin } else { 0.75 },
                 );
+            }
+            opts.fx = fx::Fx::of(&s.look, &look.own_shadow, color);
+            let lines = matches!(
+                p.kind,
+                ChartKind::Line | ChartKind::Scatter | ChartKind::Radar | ChartKind::Stock
+            );
+            if !lines && chart.format.series_fill != bo_model::chart_style::SeriesFill::Outline {
+                let line = s.line.as_ref();
+                opts.border =
+                    line.map(|c| (color(Some(c), idx), opts.line_w.unwrap_or(look.outline_w)));
             }
             v.push(Ser {
                 name: name.unwrap_or_else(|| format!("Series{}", idx + 1)),
@@ -3565,7 +3591,9 @@ fn draw_xy_plain(
     let vpos2 = |v: f64| scale2.pos(v);
     // §21.2.2.145 plot area spPr.
     if let Some(pf) = look.plot_fill {
+        let from = out.len();
         out.push(rect(pl, pt, pw, ph, pf));
+        look.plot_fx.dress(from, out);
     }
     // minorGridlines of the value axis, under the major ones.
     if axes.val.minor_grid {
@@ -3977,7 +4005,9 @@ fn draw_xy_plain(
                         if !s.shown(i) {
                             continue;
                         }
+                        let from = out.len();
                         look.bar(bx, c, out);
+                        s.opts.finish(from, out);
                         // §21.2.2.49 data labels: at the outer end of a clustered bar, centred in
                         // a stacked one.
                         let total = if percent_of(p) { Some(v / 100.0) } else { None };
@@ -4084,9 +4114,13 @@ fn draw_xy_plain(
                                     PathSeg::L(a.0 as f32, floor(i - 1) as f32),
                                     PathSeg::Z,
                                 ];
+                                let from = out.len();
                                 look.shape(segs, [pl, pt, pr, pb], s.color, out);
+                                s.opts.finish(from, out);
                             } else if !s.opts.no_line {
+                                let from = out.len();
                                 out.push(polyline(&[a, z], s.point(i), line_w));
+                                s.opts.finish(from, out);
                             }
                         }
                         if p.kind != ChartKind::Area {
@@ -4115,6 +4149,7 @@ fn draw_xy_plain(
                             segs.push(PathSeg::L(pts[i].0 as f32, y as f32));
                         }
                         segs.push(PathSeg::Z);
+                        let from = out.len();
                         if look.fill == bo_model::chart_style::SeriesFill::Solid
                             && look.outline.is_none()
                             && !look.shadow
@@ -4127,15 +4162,19 @@ fn draw_xy_plain(
                         } else {
                             look.shape(segs, [pl, pt, pr, pb], s.color, out);
                         }
+                        s.opts.finish(from, out);
                     } else {
+                        let from = out.len();
                         if !s.opts.no_line {
                             elements::series_line(s, 0, &pts, line_w, out);
+                            s.opts.fx.dash(from, out);
                         }
                         if !elements::own_markers(s, 0, &pts, out) {
                             for (i, at) in pts.iter().enumerate() {
                                 look.markers(&[*at], s.mark(i), out);
                             }
                         }
+                        s.opts.fx.dress(from, out);
                     }
                     for (i, (x, y)) in pts.iter().enumerate() {
                         if !s.shown(i) {
@@ -4185,7 +4224,9 @@ fn draw_xy_plain(
                                 continue;
                             }
                             if run.len() > 1 {
+                                let from = out.len();
                                 elements::series_line(s, i - run.len(), &run, line_w, out);
+                                s.opts.finish(from, out);
                             }
                             run.clear();
                         }
@@ -4199,7 +4240,9 @@ fn draw_xy_plain(
                         }
                         let px = pl + x_frac(*x) * pw;
                         let py = pb - vpos(y) * ph;
+                        let from = out.len();
                         elements::own_markers(s, i, &[(px, py)], out);
+                        s.opts.fx.dress(from, out);
                         let Some(d) = elements::labels_at(look.labels.as_ref(), s, i) else {
                             continue;
                         };
@@ -4245,6 +4288,7 @@ fn draw_xy_plain(
                         let radius = rmax * if p.bubble_width { share } else { share.sqrt() };
                         let (px, py) = (pl + x_frac(*x) * pw, pb - vpos(y) * ph);
                         let color = s.pts.get(i).copied().unwrap_or(s.color);
+                        let from = out.len();
                         out.push(Command::Path {
                             segs: circle(px, py, radius),
                             fill: Some(if p.flag {
@@ -4260,6 +4304,7 @@ fn draw_xy_plain(
                                 join: "round".into(),
                             }),
                         });
+                        s.opts.finish(from, out);
                         let Some(d) = elements::labels_at(look.labels.as_ref(), s, i) else {
                             continue;
                         };
@@ -5197,6 +5242,7 @@ fn draw_slices(
         }
         let (ox, oy) = (rad * ex * mid.sin(), -rad * ex * mid.cos());
         let pc = s.pts.get(i).copied().unwrap_or(PALETTE[i % PALETTE.len()]);
+        let from = out.len();
         if look.fill == bo_model::chart_style::SeriesFill::Solid
             && look.outline.is_none()
             && !look.shadow
@@ -5215,6 +5261,7 @@ fn draw_slices(
                 out,
             );
         }
+        s.opts.finish(from, out);
         // §21.2.2.49 data labels, §21.2.2.48 dLblPos. Leader lines (§21.2.2.92) go to labels moved
         // from their place only.
         let cat = s.cats.get(i).map_or("", String::as_str);
@@ -5757,6 +5804,7 @@ fn draw_radar(
                 stroke: None,
             });
         }
+        let from = out.len();
         if style != "filled" && !s.opts.no_line {
             let w = s.opts.line_w.unwrap_or(look.line_w);
             if s.marks.is_empty() {
@@ -5767,12 +5815,14 @@ fn draw_radar(
                     out.push(polyline(piece, s.point((i + 1) % ncat), w));
                 }
             }
+            s.opts.fx.dash(from, out);
         }
         if style == "marker" && !elements::own_markers(s, 0, &pts, out) {
             for (i, at) in pts.iter().enumerate() {
                 look.markers(&[*at], s.mark(i), out);
             }
         }
+        s.opts.fx.dress(from, out);
     }
     out.append(&mut texts);
 }

@@ -1036,7 +1036,9 @@
         "original": "Hiện tài liệu gốc",
         "revised": "Hiện tài liệu đã sửa",
         "both": "Hiện cả hai"
-      }
+      },
+      "editComment": "Sửa chú thích",
+      "replyComment": "Trả lời chú thích"
     },
     "references": {
       "removeToc": "Xoá mục lục",
@@ -1064,7 +1066,8 @@
       "toc": "Mục lục",
       "customToc": "Mục lục tùy chỉnh…",
       "markTocEntry": "Đánh dấu mục cho mục lục",
-      "noteDialog": "Chú thích và chú thích cuối…"
+      "noteDialog": "Chú thích và chú thích cuối…",
+      "goToNote": "Đi tới dấu của chú thích"
     },
     "mailings": {
       "kind": {
@@ -5155,7 +5158,9 @@
     "noMatches": "Không tìm thấy người phù hợp",
     "people": "Người để nhắc tên",
     "assignedTo": "Đã giao cho {{name}}",
-    "taskDone": "Đã giao cho {{name}} · hoàn thành"
+    "taskDone": "Đã giao cho {{name}} · hoàn thành",
+    "edit": "Sửa",
+    "save": "Lưu"
   },
   "references": {
     "captionTitle": "Chèn tiêu đề hình/bảng",
@@ -10759,7 +10764,6 @@
     "tabColor": "Màu tab…",
     "spelling": "Gợi ý chính tả",
     "menu_tableInsert": "Chèn",
-    "menu_tableDelete": "Xoá",
     "menu_autoFit": "Tự động khít",
     "menu_front": "Đưa lên trước",
     "menu_back": "Đưa ra sau",
@@ -10785,7 +10789,26 @@
     "picture_adjust": "Định dạng ảnh…",
     "references_updateFields": "Cập nhật trường",
     "fields_toggleOne": "Bật/tắt mã trường",
-    "references_noteDialog": "Tuỳ chọn chú thích…"
+    "references_noteDialog": "Tuỳ chọn chú thích…",
+    "editHeader": "Sửa đầu trang",
+    "editFooter": "Sửa chân trang",
+    "format_defineList": "Chỉnh thụt lề danh sách…",
+    "format_continueNumbering": "Đánh số tiếp",
+    "format_setNumberingValue": "Đặt giá trị đánh số…",
+    "review_accept": "Chấp nhận thay đổi",
+    "review_reject": "Từ chối thay đổi",
+    "review_trackChanges": "Theo dõi thay đổi",
+    "review_readAloud": "Đọc to",
+    "review_editComment": "Sửa chú thích",
+    "review_replyComment": "Trả lời chú thích",
+    "review_deleteComment": "Xoá chú thích",
+    "review_resolveComment": "Đánh dấu chú thích đã xong",
+    "references_goToNote": "Đi tới cước chú",
+    "references_goToEndnote": "Đi tới chú thích cuối",
+    "insert_dropCap": "Chữ hoa đầu đoạn…",
+    "table_textDirection": "Hướng chữ",
+    "format_bordersDialog": "Viền và tô nền…",
+    "review_reopenComment": "Mở lại chú thích"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",

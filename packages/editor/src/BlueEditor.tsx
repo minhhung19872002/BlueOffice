@@ -25,6 +25,7 @@ import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
+  Pos,
   DocObject,
   CharFormat,
   DocSmartArtInfo,
@@ -122,6 +123,7 @@ import {
   type TaskPaneDef,
   type RibbonTab,
   type ThemeSetting,
+  DOC_COMMENT_LINES,
   DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,
@@ -304,7 +306,13 @@ import {
 import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
 import { goToPlace } from './goTo';
 import { focusBack } from './focusBack';
-import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
+import {
+  BorderSample,
+  DEFAULT_TABLE_PEN,
+  PRESET_LINES,
+  pointsText,
+  type TablePen,
+} from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { DrawGridDialog } from './DrawGridDialog';
 import {
@@ -651,7 +659,12 @@ const RECOVER_PARAM = 'recover';
 type Registry = CommandRegistry<EditorState>;
 
 /** An open BlueDoc context menu (CORE-UI-003). */
-type DocMenu = OpenContextMenu & { context: DocMenuContext; spell?: SpellInfo };
+type DocMenu = OpenContextMenu & {
+  context: DocMenuContext;
+  spell?: SpellInfo;
+  /** The closed header or footer under the pointer. */
+  area?: { page: number; header: boolean };
+};
 
 /** Right click on a page, from the document view. */
 interface DocContextEvent {
@@ -666,6 +679,10 @@ interface DocContextEvent {
 /** What the selection is in, for its context menu. */
 /** Menus with the synonyms of the word at the caret. */
 const TEXT_MENUS = new Set<DocMenuContext>(['text', 'list', 'field', 'note', 'table']);
+/** Menus of text with a comment: it can be answered from them. */
+const COMMENTED_MENUS = new Set<DocMenuContext>([...TEXT_MENUS, 'spelling', 'revision', 'cells']);
+/** Orders and groups: for objects beside the text only. */
+const FLOATING_ONLY = new Set(['menu.group', 'menu.front', 'menu.back']);
 
 /** Asks what to update in the table of contents, or says that there is none. */
 async function askUpdateToc(c: DocController | null, store: EditorStore) {
@@ -674,12 +691,32 @@ async function askUpdateToc(c: DocController | null, store: EditorStore) {
   else store.setState({ status: { kind: 'info', key: 'status.noToc' } });
 }
 
-/** A text menu with the lines of the field at the caret, after the clipboard. */
-function withField(menu: readonly string[], onField: boolean): readonly string[] {
-  if (!onField) return menu;
+/** A text menu with more lines after the clipboard: of the field or the comment at the caret. */
+function withLines(menu: readonly string[], lines: readonly string[] | null): readonly string[] {
+  if (!lines) return menu;
   const at = menu.indexOf('-') + 1;
-  return [...menu.slice(0, at), ...DOC_FIELD_LINES, ...menu.slice(at)];
+  return [...menu.slice(0, at), ...lines, ...menu.slice(at)];
 }
+
+const notAfter = (a: Pos, b: Pos) => a.p < b.p || (a.p === b.p && a.o <= b.o);
+
+/** The comment that starts a thread and whose text holds the caret. */
+const commentAtCaret = (s: EditorState) => {
+  const at = s.edit?.story ? null : s.edit?.selection.focus;
+  return s.review?.comments.find(
+    (c) =>
+      c.parent === null && at && c.start && c.end && notAfter(c.start, at) && notAfter(at, c.end),
+  );
+};
+
+/** The caret is in text that was changed while changes are tracked. */
+const atRevision = (s: EditorState) => {
+  const at = s.edit?.selection.focus;
+  const story = s.edit?.story?.kind;
+  return !!s.review?.revisions.some(
+    (r) => at && r.story?.kind === story && notAfter(r.start, at) && notAfter(at, r.end),
+  );
+};
 
 /** What a line of Insert › Drop Cap puts in: a letter three lines high, or none. */
 const dropCapOf = (
@@ -708,8 +745,14 @@ function docMenuContext(s: EditorState): DocMenuContext {
     return 'shape';
   // `picture` is the place of any floating object, so the shapes come first.
   if (f?.picture && isRange(s.edit?.selection)) return 'picture';
-  if (f?.table) return f.table.multiCell ? 'cells' : 'table';
-  if (story === 'header' || story === 'footer') return 'header';
+  if (f?.table?.part)
+    return ({ table: 'wholeTable', rows: 'tableRows', columns: 'tableColumns' } as const)[
+      f.table.part
+    ];
+  if (f?.table?.multiCell) return 'cells';
+  if (atRevision(s)) return 'revision';
+  if (f?.table) return 'table';
+  if (f?.dropCap) return 'dropCap';
   if (story === 'footnote' || story === 'endnote') return 'note';
   if (f?.reference) return 'field';
   return f?.numbering ? 'list' : 'text';
@@ -1035,6 +1078,8 @@ function EditorInner({
   const commentFocused = useCallback(() => store.setState({ writeComment: false }), [store]);
   /** The comment thread opened from its balloon. */
   const [balloon, setBalloon] = useState<BalloonAt | null>(null);
+  /** Where the last menu opened: the thread of a comment comes up there. */
+  const menuPoint = useRef<{ left: number; top: number } | null>(null);
   const closeBalloon = useCallback((focus: boolean) => {
     setBalloon(null);
     if (focus) view.current?.focus();
@@ -4692,6 +4737,15 @@ function EditorInner({
         if (c) await run({ cmd: 'deleteComment', id: c.id });
       },
     });
+    for (const edit of [false, true])
+      r.register({
+        id: edit ? 'review.editComment' : 'review.replyComment',
+        isEnabled: (s) => hasComments(s) && (!edit || current(s)?.author === rv(s)?.author),
+        run: (s) => {
+          const c = current(s);
+          if (c) setBalloon({ id: c.id, edit, ...(menuPoint.current ?? { left: 0, top: 0 }) });
+        },
+      });
     r.register({
       id: 'review.deleteAllComments',
       isEnabled: hasComments,
@@ -5093,6 +5147,20 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && (!!f(s)?.notes || s.panel === 'notes'),
       isChecked: (s) => s.panel === 'notes',
       run: (s) => store.setState({ panel: s.panel === 'notes' ? null : 'notes' }),
+    });
+    // From the text of a note back to its mark in the document.
+    r.register({
+      id: 'references.goToNote',
+      isEnabled: (s) => ['footnote', 'endnote'].includes(s.edit?.story?.kind ?? ''),
+      run: async (s) => {
+        const at = s.edit?.story;
+        const notes = (await controller.current?.query({ cmd: 'notes' }))?.notes;
+        const n = notes?.find((x) => x.id === at?.note && x.endnote === (at?.kind === 'endnote'));
+        await run({ cmd: 'closeHeaderFooter' });
+        if (typeof n?.para !== 'number') return;
+        const pos = { p: n.para, o: n.offset ?? 0 };
+        await run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+      },
     });
     // Tables (§17.4).
     const inTable = (s: EditorState) => hasDoc(s) && !!f(s)?.table;
@@ -7754,18 +7822,38 @@ function EditorInner({
         }),
       );
     }
+    if (m.context === 'header') {
+      const { page = 0, header = true } = m.area ?? {};
+      return [
+        {
+          id: 'hf.edit',
+          label: t(header ? 'contextMenu.editHeader' : 'contextMenu.editFooter'),
+          onSelect: () => void runFocus({ cmd: 'editHeaderFooter', page, header }),
+        },
+      ];
+    }
     // Open / remove a link only on a link; on one, "Link" edits it.
     const onLink = !!store.getState().edit?.format.link;
     // The object commands are for embedded objects; text for shapes only.
     const format = store.getState().edit?.format;
     const left = (id: string) =>
+      (FLOATING_ONLY.has(id) && !format?.drawing?.floating && !format?.groupTools) ||
       (!format?.ole && id.startsWith('object.')) ||
       (!format?.shapeTools &&
         ['shape.editText', 'shape.setDefault', 'shape.formatPane'].includes(id));
+    const endnote = store.getState().edit?.story?.kind === 'endnote';
+    const done = !!commentAtCaret(store.getState())?.done;
+    const noteName = (id: string) =>
+      endnote && id === 'references.goToNote'
+        ? 'references.goToEndnote'
+        : done && id === 'review.resolveComment'
+          ? 'review.reopenComment'
+          : null;
     /** A command under its name in a menu, where that says more than the one on the ribbon. */
     const named = (id: string) => {
       const e = menuLookup(id);
-      const key = `contextMenu.${id === 'insert.link' && onLink ? 'editLink' : id.replace(/\./g, '_')}`;
+      const other = (id === 'insert.link' && onLink && 'editLink') || (noteName(id) ?? id);
+      const key = `contextMenu.${other.replace(/\./g, '_')}`;
       if (!e) return e;
       const picture = e.iconName ?? id;
       return {
@@ -7775,11 +7863,35 @@ function EditorInner({
       };
     };
     const onField = !!store.getState().edit?.field && TEXT_MENUS.has(m.context);
+    const onComment = COMMENTED_MENUS.has(m.context) && !!commentAtCaret(store.getState());
+    const own = withLines(
+      withLines(DOC_MENUS[m.context], onField && m.context !== 'field' ? DOC_FIELD_LINES : null),
+      onComment ? DOC_COMMENT_LINES : null,
+    );
     const all = resolveMenu(
-      withField(DOC_MENUS[m.context], onField && m.context !== 'field').filter(
+      own.filter(
         (id) => !left(id) && (onLink || (id !== 'insert.openLink' && id !== 'insert.removeLink')),
       ),
       (id) => {
+        if (id === 'menu.borderStyles')
+          return {
+            id,
+            label: t('docRibbon.table.borderStyles'),
+            submenu: [
+              ...PRESET_LINES.map(([style, size]) => ({
+                id: `table.pen.${style}.${size}`,
+                label: [
+                  t(`paragraphBordersDialog.styles.${style}`),
+                  t('docRibbon.table.points', { n: pointsText(size / 8) }),
+                ].join(', '),
+                icon: <BorderSample style={style} size={size} width={16} />,
+                onSelect: () => pickPen({ style, size, color: null }),
+              })),
+              { separator: true } as const,
+              ...resolveMenu(['table.borderSampler'], named),
+            ],
+            onSelect: () => undefined,
+          };
         const sub = DOC_SUBMENUS[id];
         if (sub) {
           const submenu = resolveMenu(sub, named);
@@ -7856,6 +7968,7 @@ function EditorInner({
   const openMenuNow = docMenu.open;
   /** What the menu offers to paste is read first; a slow clipboard does not hold it up. */
   const openDocMenu = async (m: DocMenu) => {
+    menuPoint.current = { left: m.x, top: m.y };
     const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 150));
     const record = m.context === 'comment' ? null : controller.current?.clipboardRecord();
     setPasteOffer((await Promise.race([record, late]).catch(() => null)) ?? null);
@@ -7880,6 +7993,11 @@ function EditorInner({
         return;
       }
       const r = await c.query({ cmd: 'spellAt', page: e.page, x: e.x, y: e.y });
+      if (r?.zone) {
+        const area = { page: e.page, header: r.zone === 'header' };
+        await openDocMenu({ ...at, context: 'header', area });
+        return;
+      }
       if (r?.spell) {
         await openDocMenu({ ...at, context: 'spelling', spell: r.spell, testId: 'spell-menu' });
         return;

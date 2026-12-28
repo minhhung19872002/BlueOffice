@@ -1961,7 +1961,7 @@ mod tests {
                 &list,
                 &FontManager::new(),
                 &PdfMeta::default(),
-                &BTreeMap::new(),
+                &BTreeMap::<String, Vec<u8>>::new(),
             )
             .unwrap();
             String::from_utf8_lossy(&bytes).into_owned()

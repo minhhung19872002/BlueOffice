@@ -370,13 +370,16 @@ fn starts(e: &Engine, page: usize) -> Vec<(String, f64, f64)> {
     out
 }
 
+/// A text and where it starts.
+type Place = (&'static str, f64, f64);
+
 /// Read off a PDF export of PowerPoint of the charts of [`on_slides`]: where some of their texts
 /// start. Labels of shares, of flat bars over a second axis, of rings, along the spokes of a radar
 /// chart, of prices and of solids.
 #[test]
 fn texts_stand_where_powerpoint_puts_them() {
     #[rustfmt::skip]
-    let places: &[(&str, &[(&str, f64, f64)])] = &[
+    let places: &[(&str, &[Place])] = &[
         ("percentColumn", &[("S2; 1; 44", 257.6, 182.9), ("S3; 3; 57", 459.3, 145.6), ("S5; 5; 59", 660.9, 194.7), ("40%", 743.2, 212.1), ("90,0", 368.5, 250.5)]),
         ("stackedColumn", &[("S2; 1; 44", 251.4, 211.7), ("S4; 3; 39", 462.3, 141.5), ("90,0", 366.9, 261.5)]),
         ("bar", &[("S2; 1; 44", 353.3, 243.8), ("90,0", 499.5, 225.9), ("Y2", 487.6, 112.3), ("X", 174.9, 197.8)]),

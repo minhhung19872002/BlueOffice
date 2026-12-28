@@ -332,14 +332,6 @@ fn chart(kind: &ChartKind, three_d: bool, w: &str, v: f64) -> Chart {
                 ..group
             },
         ],
-        view3d: three_d.then(|| View3D {
-            rot_x: i,
-            rot_y: n,
-            depth_percent: n,
-            h_percent: Some(n),
-            r_ang_ax: false,
-            perspective: n,
-        }),
         format: ChartFormat {
             data_labels: Some(labels),
             gap_width: Some(n),
@@ -347,6 +339,14 @@ fn chart(kind: &ChartKind, three_d: bool, w: &str, v: f64) -> Chart {
         },
         ..Chart::default()
     };
+    c.axes.view3d = three_d.then(|| View3D {
+        rot_x: i,
+        rot_y: n,
+        depth_percent: n,
+        h_percent: Some(n),
+        r_ang_ax: false,
+        perspective: n,
+    });
     (c.axes.min, c.axes.max, c.axes.log_base) = (Some(v), Some(v), Some(v));
     (c.axes.cat, c.axes.val, c.axes.val2) = (axis.clone(), axis.clone(), axis);
     c

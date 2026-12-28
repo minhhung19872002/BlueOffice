@@ -11,7 +11,9 @@ fn book() -> SheetWindow {
     v.engine_mut().set_inputs(0, &cells).expect("cells");
     let mut wb = v.engine().workbook().expect("workbook").clone();
     if wb.sheets[0].views.is_empty() {
-        wb.sheets[0].views.push(Default::default());
+        wb.sheets[0]
+            .views
+            .push(bo_model::sheet::SheetView::default());
     }
     wb.sheets[0].views[0].right_to_left = true;
     let mut e = SheetEngine::with_bundled_fonts();

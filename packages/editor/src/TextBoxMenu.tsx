@@ -1,6 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { Alignment, DrawingInfo, EditCommand, EditResult } from '@blueoffice/platform';
 import { PenLine } from 'lucide-react';
+import type { ReactNode } from 'react';
 import styles from './Editor.module.css';
 
 /**
@@ -129,10 +130,15 @@ export function TextBoxMenu({
   close,
   onPick,
   onDraw,
+  blocks,
+  actions,
 }: {
   close: () => void;
   onPick: (preset: (typeof TEXT_BOX_PRESETS)[number]) => void;
   onDraw: () => void;
+  /** The designs of the Text Boxes gallery and one's own. */
+  blocks?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const label = t('commands.insert.textBox');
@@ -153,6 +159,7 @@ export function TextBoxMenu({
           {t(`textBoxes.${p.id}`)}
         </button>
       ))}
+      {blocks}
       <button
         type="button"
         role="menuitem"
@@ -166,6 +173,7 @@ export function TextBoxMenu({
         <PenLine size={16} aria-hidden="true" />
         {t('textBoxes.draw')}
       </button>
+      {actions}
     </div>
   );
 }

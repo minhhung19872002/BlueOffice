@@ -165,9 +165,11 @@ fn rows_grow_and_shrink_with_the_lines_of_their_cells() {
         let dy = || vec![("x14ac:dyDescent".to_owned(), "0.3".to_owned())];
         ws.format.attrs = dy();
         for (r, row) in [(0, None), (1, Some((43.2, false))), (2, Some((15.0, true)))] {
-            let mut cell = bo_model::sheet::Cell::default();
-            cell.value = bo_model::sheet::CellValue::Text("a\nb\nc".into());
-            cell.style = wrap;
+            let cell = bo_model::sheet::Cell {
+                value: bo_model::sheet::CellValue::Text("a\nb\nc".into()),
+                style: wrap,
+                ..bo_model::sheet::Cell::default()
+            };
             ws.cells.insert((r, 0), cell);
             if let Some((height, custom_height)) = row {
                 let info = RowInfo {

@@ -9,6 +9,8 @@ export const BUILTIN_BLOCK_KEYS: Readonly<Record<string, string>> = {
   'Bìa – Đường kẻ đậm': 'coverRule',
   'Bìa – Khung giữa': 'coverFrame',
   'Bìa – Tối giản': 'coverPlain',
+  'Đầu trang – Trống': 'headerBlank',
+  'Chân trang – Trống': 'footerBlank',
   'Đầu trang – Ba cột': 'headerThree',
   'Đầu trang – Tên tài liệu': 'headerTitle',
   'Đầu trang – Cơ quan và ngày': 'headerOrgDate',

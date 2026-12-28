@@ -5,7 +5,7 @@ const MENU_OF: Record<string, [string, string]> = {
   'design.themeFile': ['design.themes', 'documentFormatting'],
   'design.saveThemeFile': ['design.themes', 'documentFormatting'],
   'table.draw': ['insert.table', 'tables'],
-  'table.deleteCell': ['table.delete', 'rowsCols'],
+  'table.deleteCells': ['table.delete', 'rowsCols'],
   'object.insert': ['insert.objectMenu', 'text'],
   'equation.dialog': ['insert.equation', 'symbols'],
   'insert.screenshot': ['insert.screenshotMenu', 'illustrations'],
@@ -28,6 +28,8 @@ const MENU_OF: Record<string, [string, string]> = {
   'file.protect': ['review.protectMenu', 'protect'],
   'review.compare': ['review.compareMenu', 'compare'],
   'review.combine': ['review.compareMenu', 'compare'],
+  'review.sources.both': ['review.compareMenu', 'compare'],
+  'review.language': ['review.languageMenu', 'language'],
   'script.viewMacros': ['script.editor', 'macros'],
   'script.convertVba': ['script.editor', 'macros'],
 };

@@ -70,6 +70,8 @@ export interface ObjectToolsLabels {
 /** Registry command ids of the object tools. */
 export const OBJECT_COMMANDS = [
   'object.insert',
+  /** A new workbook, its cells open at once (Insert › Table › Spreadsheet). */
+  'object.newSheet',
   'object.edit',
   'object.updateLinks',
   'object.saveCopy',
@@ -423,6 +425,11 @@ export function useObjectTools(host: ObjectToolsHost): {
 
   const actions: ObjectActions = {
     'object.insert': () => setOpen({ kind: 'insert' }),
+    'object.newSheet': () => {
+      void send({ cmd: 'oleInsert' }).then((r) => {
+        if (r && !r.error) void activate();
+      });
+    },
     'object.edit': () => {
       void activate().then((found) => {
         if (!found) hostRef.current.onError?.('noObject');

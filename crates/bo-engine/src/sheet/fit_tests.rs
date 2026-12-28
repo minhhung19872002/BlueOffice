@@ -288,3 +288,74 @@ fn fitted_lines_are_those_drawn_on_the_screen_and_in_print() {
     }
     assert!(seen.len() > 3, "{seen:?}");
 }
+
+/// A sheet with many wrapped cells is fitted down to the end of the window first and the rest
+/// step by step; the heights are those of a sheet fitted at once.
+#[test]
+fn rows_are_fitted_slice_by_slice_below_the_window() {
+    use bo_model::sheet::{Cell, CellValue, CellXf, Workbook};
+    const ROWS: u32 = 12_000;
+    let mut wb = Workbook::new();
+    wb.styles = bo_model::sheet::Stylesheet::default_styles();
+    let mut xf = CellXf::default();
+    xf.alignment.get_or_insert_with(Default::default).wrap_text = true;
+    let wrap = wb.styles.add_xf(xf);
+    for r in 0..ROWS {
+        let lines = vec![format!("row {r}"); (r % 4 + 1) as usize];
+        let mut cell = Cell::new(CellValue::Text(lines.join("\n")));
+        cell.style = wrap;
+        wb.sheets[0].set_cell(r, 0, cell);
+    }
+    let engine = || {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.load(wb.clone(), "Book1.xlsx").unwrap();
+        e.set_screen_scale(Some(120.0 / 72.0));
+        e
+    };
+    let heights =
+        |g: &SheetGeometry| -> Vec<f64> { (0..ROWS + 2).map(|r| g.row_height(r)).collect() };
+    let whole = heights(engine().geometry(0).unwrap());
+    assert!((whole[3] / whole[0] - 4.0).abs() < 1e-9);
+
+    let mut e = engine();
+    let view = |y: f64| ViewRequest {
+        sheet: 0,
+        scroll_x: 0.0,
+        scroll_y: y,
+        width: 600.0,
+        height: 600.0,
+    };
+    e.render(&view(0.0)).unwrap();
+    let first = e
+        .known_geometry(0)
+        .unwrap()
+        .unfitted()
+        .expect("rows are left");
+    assert!((20..ROWS).contains(&first), "{first}");
+    // Deeper down: all above the end of the window is fitted, so nothing moves later.
+    let y = 250_000.0;
+    e.render(&view(y)).unwrap();
+    let g = e.known_geometry(0).unwrap();
+    assert!(g.unfitted().is_none_or(|r| g.row_y(r) > y + 600.0));
+    // A changed row far below stays right when its slice comes.
+    let mut e = engine();
+    e.render(&view(0.0)).unwrap();
+    e.set_input(0, ROWS - 1, 0, "one").unwrap();
+    e.render(&view(0.0)).unwrap();
+    let (mut steps, mut last) = (0, 0.0);
+    loop {
+        let (_, h, more) = e.content_step(0).unwrap();
+        assert!(h >= last - 100.0, "the scroll bar only grows: {last} {h}");
+        last = h;
+        steps += 1;
+        if !more {
+            break;
+        }
+    }
+    assert!(steps > 1 && steps < 20, "{steps}");
+    let mut sliced = heights(e.known_geometry(0).unwrap());
+    let (n, one) = (ROWS as usize - 1, whole[0]);
+    assert!((sliced[n] - one).abs() < 1e-9, "{}", sliced[n]);
+    sliced[n] = whole[n];
+    assert_eq!(sliced, whole);
+}

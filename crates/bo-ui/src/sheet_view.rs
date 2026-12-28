@@ -436,6 +436,8 @@ pub struct SheetView {
     /// The sheet's content size (points) for (sheet, content generation): scanning every
     /// cell is the costly part of the scroll bars, and scrolling does not change it.
     content_cache: Option<((usize, u64), (f64, f64))>,
+    /// Rows below are not fitted to their text yet.
+    content_more: bool,
     /// Counts edits that may change the content size or row / column geometry.
     content_gen: u64,
     /// Scroll of the last drawn grid image.
@@ -565,6 +567,7 @@ impl SheetView {
             band_lists: true,
             bar_cache: None,
             content_cache: None,
+            content_more: false,
             content_gen: 0,
             drawn: None,
             drag: None,
@@ -1541,15 +1544,28 @@ impl SheetView {
         both[usize::from(!vertical)]
     }
 
+    /// Fits some more rows below the window to their text while nothing else is to do; `true`
+    /// when the scroll bar has to be drawn again.
+    pub(crate) fn fit_idle(&mut self) -> bool {
+        if !self.content_more {
+            return false;
+        }
+        self.content_cache = None;
+        self.bar_cache = None;
+        true
+    }
+
     fn scroll_info_now(&mut self, vertical: bool) -> (f64, f64, f64) {
         let vp = self.viewport();
         let key = (self.sheet, self.content_gen);
         let (content_w, content_h) = match self.content_cache {
             Some((k, v)) if k == key => v,
             _ => {
-                let v = self.engine.content_size(self.sheet).unwrap_or((0.0, 0.0));
-                self.content_cache = Some((key, v));
-                v
+                let step = self.engine.content_step(self.sheet);
+                let (w, h, more) = step.unwrap_or((0.0, 0.0, false));
+                self.content_more = more;
+                self.content_cache = Some((key, (w, h)));
+                (w, h)
             }
         };
         let Ok((layout, geom)) = self.engine.view_layout(self.sheet, &vp) else {

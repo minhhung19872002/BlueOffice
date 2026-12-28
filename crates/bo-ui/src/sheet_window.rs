@@ -2216,7 +2216,8 @@ impl SheetWindow {
             }
             Input::Tick => {
                 let scrolled = self.view.drag_tick(text);
-                self.tick(text) || scrolled
+                let fitted = self.view.fit_idle();
+                self.tick(text) || scrolled || fitted
             }
             Input::Zoom(_) | Input::Context { .. } | Input::Blink => false,
             Input::Maximized(m) => self.title.set_maximized(m),

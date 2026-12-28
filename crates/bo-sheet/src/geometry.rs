@@ -189,11 +189,25 @@ pub fn follow_content(row: &mut bo_model::sheet::RowInfo) {
 pub struct RowFits {
     lines: HashMap<u64, usize>,
     words: WordWidths,
+    /// Work left in this slice; `None`: everything at once.
+    left: Option<usize>,
 }
 
 impl RowFits {
     /// Texts remembered; then it starts anew.
     const MAX: usize = 1 << 20;
+    /// Work of a slice: cells looked at, those measured count [`Self::MEASURED`] times.
+    const SLICE: usize = 100_000;
+    const MEASURED: usize = 20;
+
+    /// From now on a sheet is fitted slice by slice (`true`) or whole.
+    pub fn in_slices(&mut self, slices: bool) {
+        self.left = slices.then_some(Self::SLICE);
+    }
+
+    fn work(&mut self, n: usize) {
+        self.left = self.left.map(|l| l.saturating_sub(n));
+    }
 
     fn lines(&mut self, fit: &FitFont, fonts: &mut FontManager, room: f64, text: &str) -> usize {
         let mut key = DefaultHasher::new();
@@ -203,8 +217,14 @@ impl RowFits {
         if self.lines.len() >= Self::MAX {
             self.lines.clear();
         }
-        let words = &mut self.words;
-        *(self.lines.entry(key.finish())).or_insert_with(|| fit.lines(fonts, words, room, text))
+        let key = key.finish();
+        if let Some(n) = self.lines.get(&key) {
+            return *n;
+        }
+        self.work(Self::MEASURED);
+        let n = fit.lines(fonts, &mut self.words, room, text);
+        self.lines.insert(key, n);
+        n
     }
 }
 
@@ -521,6 +541,8 @@ pub struct SheetGeometry {
     merges: Vec<CellRange>,
     /// Device pixels a point rows are fitted to their content at; `None`: they are not.
     fitted_at: Option<f64>,
+    /// The first row not fitted yet.
+    unfitted: Option<u32>,
     /// Columns and rows of the screen where `cols` and `rows` are those of a page
     /// ([`SheetGeometry::for_print`]).
     unprinted: Option<(Axis, Axis)>,
@@ -592,6 +614,7 @@ impl SheetGeometry {
             merges: ws.merges.clone(),
             unprinted: None,
             fitted_at: None,
+            unfitted: None,
         }
     }
 
@@ -633,11 +656,47 @@ impl SheetGeometry {
         fits: &mut RowFits,
     ) {
         let mut rows = screen_rows(ws, &self.metrics, ppp, default, None);
-        rows.extend(Self::fit_rows(
-            ws, styles, fonts, self, ppp, default, text_of, fits, None,
-        ));
+        let (fitted, rest) = Self::fit_rows(
+            ws, styles, fonts, self, ppp, default, text_of, fits, None, 0,
+        );
+        rows.extend(fitted);
         self.rows = Axis::new(default, MAX_ROWS, rows);
         self.fitted_at = Some(ppp);
+        self.unfitted = rest;
+    }
+
+    /// The first row not fitted to its content yet: it and those below have the heights of the
+    /// file or of an empty row until [`Self::fit_more`] comes to them.
+    #[must_use]
+    pub fn unfitted(&self) -> Option<u32> {
+        self.unfitted
+    }
+
+    /// Fits the next rows of a sheet fitted slice by slice ([`RowFits::in_slices`]).
+    pub fn fit_more(
+        &mut self,
+        ws: &Worksheet,
+        styles: &Stylesheet,
+        fonts: &mut FontManager,
+        text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        fits: &mut RowFits,
+    ) {
+        let (Some(ppp), Some(from)) = (self.fitted_at, self.unfitted) else {
+            return;
+        };
+        let default = self.rows.default;
+        let (new, rest) = Self::fit_rows(
+            ws, styles, fonts, self, ppp, default, text_of, fits, None, from,
+        );
+        self.unfitted = rest;
+        if new.is_empty() {
+            return;
+        }
+        let fitted: std::collections::HashSet<u32> = new.iter().map(|r| r.0).collect();
+        let mut all = std::mem::take(&mut self.rows.overrides);
+        all.retain(|(r, _, _)| !fitted.contains(r));
+        all.extend(new);
+        self.rows = Axis::new(default, MAX_ROWS, all);
     }
 
     /// Fits `rows` again after their cells changed.
@@ -653,7 +712,7 @@ impl SheetGeometry {
         let Some(ppp) = self.fitted_at else { return };
         let default = self.rows.default;
         let mut new = screen_rows(ws, &self.metrics, ppp, default, Some(rows));
-        new.extend(Self::fit_rows(
+        let fitted = Self::fit_rows(
             ws,
             styles,
             fonts,
@@ -663,7 +722,9 @@ impl SheetGeometry {
             text_of,
             fits,
             Some(rows),
-        ));
+            0,
+        );
+        new.extend(fitted.0);
         let new = Axis::new(default, MAX_ROWS, new);
         if rows
             .iter()
@@ -856,7 +917,8 @@ impl SheetGeometry {
         self
     }
 
-    /// Heights of rows without a stored height (of `only`) whose cells need more than `default`.
+    /// Heights of rows without a stored height (of `only`, or all from `from` on) whose cells
+    /// need more than `default`, and the row the next slice starts at.
     #[allow(clippy::too_many_arguments)]
     fn fit_rows(
         ws: &Worksheet,
@@ -868,7 +930,8 @@ impl SheetGeometry {
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
         fits: &mut RowFits,
         only: Option<&BTreeSet<u32>>,
-    ) -> Vec<(u32, u32, f64)> {
+        from: u32,
+    ) -> (Vec<(u32, u32, f64)>, Option<u32>) {
         let default_size = styles.fonts.first().and_then(|f| f.size).unwrap_or(11.0);
         // Styles that can make a row taller; without any, nothing is scanned.
         let tall: Vec<bool> = (0..styles.cell_xfs.len())
@@ -887,7 +950,7 @@ impl SheetGeometry {
             })
         };
         if only.is_none() && !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let mut out: Vec<(u32, u32, f64)> = Vec::new();
         let pad = 2.0 * PT_PER_PX;
@@ -896,11 +959,20 @@ impl SheetGeometry {
                 rows.iter()
                     .flat_map(|r| ws.cells.range((*r, 0)..=(*r, u32::MAX))),
             ),
-            None => Box::new(ws.cells.iter()),
+            None => Box::new(ws.cells.range((from, 0)..)),
         };
         let mut formats: HashMap<u32, Option<TallFormat>> = HashMap::new();
         let plain = bo_model::sheet::Font::default();
+        let mut row = None;
         for (&(r, c), cell) in cells {
+            // A slice ends between two rows.
+            if row != Some(r) {
+                if row.is_some() && only.is_none() && fits.left == Some(0) {
+                    return (out, Some(r));
+                }
+                row = Some(r);
+            }
+            fits.work(1);
             if !(tall.get(cell.style as usize).copied().unwrap_or(false) || rich(cell))
                 || ws
                     .rows
@@ -960,6 +1032,7 @@ impl SheetGeometry {
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
                     let screen = g.screen.unwrap_or(ppp);
                     // Widths matter only where lines are broken.
+                    fits.work(RowFits::MEASURED);
                     let parts = if align.wrap_text {
                         FitFont::new(font, fonts, screen)
                             .zip(crate::rich::RichFit::new(&runs, fonts, screen))
@@ -1023,7 +1096,7 @@ impl SheetGeometry {
                 }
             }
         }
-        out
+        (out, None)
     }
 
     /// Column width in points (0 if hidden).

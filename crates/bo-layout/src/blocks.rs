@@ -98,6 +98,8 @@ pub(crate) struct Band {
     /// A text line of a paragraph with widow control (§17.3.1.44 widowControl): a
     /// table row split keeps at least two of its lines on each side.
     pub widow_control: bool,
+    /// See [`RelLine::hyphenated`].
+    pub hyphenated: bool,
     /// Space after its paragraph below the last line in a table cell: a page takes that
     /// line only with it (measured, layout round 17: 216 rows split between two pages).
     pub after: f32,
@@ -113,6 +115,7 @@ impl Band {
             notes: Vec::new(),
             brk: Brk::None,
             widow_control: false,
+            hyphenated: false,
             after: 0.0,
         }
     }
@@ -385,6 +388,7 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
             Brk::None
         },
         widow_control: false,
+        hyphenated: rl.hyphenated,
         after: 0.0,
     }
 }

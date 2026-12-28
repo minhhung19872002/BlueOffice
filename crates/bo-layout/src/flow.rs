@@ -3119,6 +3119,12 @@ impl Flow {
                 }
             }
             if take < remaining && !breaks_inside {
+                // From compatibility mode 15 on the last line of a page or column that ends
+                // inside a word goes to the next one, once: the line above may end so
+                // (measured, layout round 20: 24 of 24 columns; mode 14 has no such rule).
+                if modern && take >= 2 && pb.lines[i + take - 1].hyphenated {
+                    take -= 1;
+                }
                 if pb.widow_control && remaining >= 2 {
                     if remaining - take == 1 && take >= 1 {
                         take -= 1; // widow: never leave the last line alone

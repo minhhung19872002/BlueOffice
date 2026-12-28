@@ -583,6 +583,8 @@ pub(crate) struct RelLine {
     pub end: u32,
     pub page_break_after: bool,
     pub column_break_after: bool,
+    /// Automatic hyphenation (§17.15.1.10) ended the line inside a word.
+    pub hyphenated: bool,
     /// Notes referenced on this line.
     pub notes: Vec<NoteKey>,
 }
@@ -2701,6 +2703,7 @@ fn layout_uncached(
             end,
             page_break_after: brk == Some(Kind::PageBreak),
             column_break_after: brk == Some(Kind::ColumnBreak),
+            hyphenated: hyph_lines.contains(&li),
             notes,
         });
     }

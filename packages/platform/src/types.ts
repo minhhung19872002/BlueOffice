@@ -1259,8 +1259,16 @@ export type EditCommand =
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
   /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
    * `html` of the same copy with the pictures it only names filled in; the `document` (base64)
-   * of a copy as `internal`, whose `html` says where it ends. */
-  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string; document?: string }
+   * of a copy as `internal`, whose `html` says where it ends; the `drawing` (base64) office
+   * programs share as `internal`. */
+  | {
+      cmd: 'clipForms';
+      internal?: string;
+      rtf?: string;
+      html?: string;
+      document?: string;
+      drawing?: string;
+    }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -1890,6 +1898,9 @@ export interface ClipPayload {
   png?: string;
   /** Rich Text Format, base64 (`clipForms`). */
   rtf?: string;
+  /** The drawing office programs share, base64 (`clipForms`): of a copy that is only pictures,
+   * charts and diagrams. */
+  drawing?: string;
 }
 
 /**

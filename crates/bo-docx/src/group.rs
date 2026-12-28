@@ -338,6 +338,10 @@ pub(crate) fn w_node(
                 out.push_str(&xml_of(&renamed(s, "wps:style", blip)));
             }
             let body = kid(el, "txBody");
+            // Text that is WordprocessingML already.
+            if let Some(t) = kid(el, "txbxContent") {
+                let _ = write!(out, "<wps:txbx>{}</wps:txbx>", xml_of(t));
+            }
             let paras: Vec<&XmlElement> = body
                 .map(|b| b.elements().filter(|c| c.local() == "p").collect())
                 .unwrap_or_default();

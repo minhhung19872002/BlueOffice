@@ -84,6 +84,7 @@ function context(section: object = {}) {
     exec,
     onStyleSet: vi.fn(),
     onNoteStep: vi.fn(),
+    liveCheck: { on: true, toggle: vi.fn() },
     windows: { title: 'a.docx', peers: [{ id: 'p', title: 'b.docx' }], switchTo: exec },
     density: 'normal',
   };

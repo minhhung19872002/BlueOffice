@@ -189,8 +189,8 @@ fn picture_watermark_is_washed_out() {
 fn theme_and_style_set_from_the_gallery() {
     let mut e = engine();
     let r = cmd(&mut e, r#"{"cmd":"design"}"#);
-    assert_eq!(r["design"]["themes"].as_array().unwrap().len(), 4);
-    assert_eq!(r["design"]["styleSets"].as_array().unwrap().len(), 4);
+    assert_eq!(r["design"]["themes"].as_array().unwrap().len(), 21);
+    assert_eq!(r["design"]["styleSets"].as_array().unwrap().len(), 6);
     assert!(r["design"]["artStyles"]
         .as_array()
         .unwrap()
@@ -207,6 +207,24 @@ fn theme_and_style_set_from_the_gallery() {
     cmd(&mut e, r#"{"cmd":"undo"}"#);
     let r = cmd(&mut e, r#"{"cmd":"design"}"#);
     assert!(r["design"]["theme"].is_null());
+}
+
+/// Save as a New Style Set: the looks one document reports restyle another one.
+#[test]
+fn an_own_style_set_goes_from_one_document_to_another() {
+    let mut a = engine();
+    let r = cmd(&mut a, r#"{"cmd":"applyDocumentStyleSet","id":"harbor"}"#);
+    let heads = r["design"]["headLooks"].clone();
+    assert_eq!(heads[0]["size"], 60);
+    let mut b = engine();
+    let r = cmd(
+        &mut b,
+        &serde_json::json!({"cmd":"applyHeadLooks","heads":heads.clone()}).to_string(),
+    );
+    assert_eq!(r["design"]["headLooks"], heads);
+    cmd(&mut b, r#"{"cmd":"undo"}"#);
+    let r = cmd(&mut b, r#"{"cmd":"design"}"#);
+    assert_ne!(r["design"]["headLooks"], heads);
 }
 
 #[test]
@@ -395,7 +413,7 @@ fn theme_colours_of_runs_follow_the_theme() {
         "{light:?}"
     );
     cmd(&mut e, r#"{"cmd":"applyTheme","id":"bamboo"}"#);
-    assert_eq!(colours(&e)[0], "3C7D3A");
+    assert_eq!(colours(&e)[0], "2E7D32");
     cmd(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(colours(&e), ocean);
     // Saved with the theme part and the attributes; reopened in the same colours.

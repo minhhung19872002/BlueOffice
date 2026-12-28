@@ -888,25 +888,31 @@ function LayoutGallery({
   );
 }
 
-/** One layout of the library in every colouring (`colors`) or look (`styles`). */
+/** Blocks of the pictures: enough for the way of the colours, few and large for the looks. */
+const blocks = (n: number): SlideSmartArtItem[] =>
+  Array.from({ length: n }, () => ({ text: '', level: 0 }));
+const SAMPLE = {
+  colors: { layout: 'list', of: 'colors', items: blocks(6), width: 100, height: 68 },
+  styles: { layout: 'list', of: 'styles', items: blocks(2), width: 100, height: 68 },
+} as const;
+
+/** Blocks in every colouring (`colors`) or look (`styles`). */
 function useVariants(api: SmartArtToolsApi, of: 'colors' | 'styles'): Map<string, string> {
   const [thumbs, setThumbs] = useState<Map<string, string>>(new Map());
   const load = api.loadPreviews;
   const st = api.state();
-  // A picture layout says little about colours without its pictures.
-  const layout = st && !st.layout.startsWith('picture') ? st.layout : 'list';
   const colors = !st || st.colors === 'file' ? 'colorful' : st.colors;
   const style = !st || st.style === 'file' ? 'fill' : st.style;
   useEffect(() => {
     let live = true;
-    load?.(colors, style, { layout, of }).then(
+    load?.(colors, style, SAMPLE[of]).then(
       (list) => live && setThumbs(new Map(list.map((p) => [p.layout, p.svg]))),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [load, colors, style, layout, of]);
+  }, [load, colors, style, of]);
   return thumbs;
 }
 
@@ -936,7 +942,12 @@ function VariantGallery<Id extends string>({
   useEndPreview(api);
   const field = of === 'colors' ? 'colors' : 'style';
   return (
-    <div className={styles.gallery} role="listbox" aria-label={label} data-testid={testId}>
+    <div
+      className={`${styles.gallery} ${styles.variants}`}
+      role="listbox"
+      aria-label={label}
+      data-testid={testId}
+    >
       {groups.map((g) => (
         <div key={g.title + (g.n ?? '')} role="group" aria-label={groupName(g)}>
           <div className={styles.galleryHead} aria-hidden="true">

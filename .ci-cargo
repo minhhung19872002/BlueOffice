@@ -1,1 +1,1 @@
-linux: clippy -p bo-formula -p bo-sheet -p bo-engine -p bo-ui -p bo-script --all-targets -- -D warnings
+linux: test -p bo-engine -p bo-xlsx -p bo-sheet --no-fail-fast

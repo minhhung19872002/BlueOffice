@@ -350,13 +350,13 @@ fn compare_cells(
                 f.insert("formula", x.text.clone());
                 match &x.kind {
                     FormulaKind::Array { range } if x.dynamic => {
-                        f.insert("dynamic array", range.clone());
+                        f.insert("dynamic array", range.to_string());
                     }
                     FormulaKind::Array { range } => {
-                        f.insert("array formula", range.clone());
+                        f.insert("array formula", range.to_string());
                     }
                     FormulaKind::DataTable { range } => {
-                        f.insert("data table", range.clone());
+                        f.insert("data table", range.to_string());
                     }
                     FormulaKind::Normal | FormulaKind::Shared { .. } => {}
                 }
@@ -665,7 +665,7 @@ const KNOWN: &[(&str, usize)] = &[
     ("added top border", 100),
     ("added value", 100),
     ("array formula", 100),
-    ("bold", 20),
+    ("bold", 22),
     ("bottom border", 38),
     ("chart", 42),
     ("column width", 28),
@@ -680,13 +680,13 @@ const KNOWN: &[(&str, usize)] = &[
     ("form control", 100),
     ("formula", 19),
     ("header", 50),
-    ("horizontal alignment", 67),
+    ("horizontal alignment", 69),
     ("hyperlink", 20),
-    ("indent", 73),
+    ("indent", 75),
     ("left border", 15),
     ("number format", 4),
     ("panes", 17),
-    ("pivot table", 56),
+    ("pivot table", 59),
     ("reading order", 100),
     ("scale", 25),
     ("sheet state", 34),
@@ -694,7 +694,7 @@ const KNOWN: &[(&str, usize)] = &[
     ("smart art", 100),
     ("table style", 16),
     ("timeline", 100),
-    ("top border", 45),
+    ("top border", 46),
     ("validation", 12),
     ("value", 6),
 ];

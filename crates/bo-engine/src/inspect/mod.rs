@@ -383,6 +383,14 @@ pub enum Feature {
     Sections,
     /// 3D models.
     Models3d,
+    /// Form controls of a sheet.
+    FormControls,
+    /// Get & Transform queries.
+    Queries,
+    /// Scenarios.
+    Scenarios,
+    /// Macros (VBA project).
+    Macros,
 }
 
 /// One row of the compatibility checker.

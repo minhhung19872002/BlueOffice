@@ -80,6 +80,14 @@
 .bo-story-tag[data-edge='bottom'] {
   bottom: 0;
 }
+/* What a dragged object is aligned with. */
+.bo-guide {
+  position: absolute;
+  border: 0 solid #2e8b57;
+  border-left-width: 1px;
+  border-top-width: 1px;
+  pointer-events: none;
+}
 .bo-object-handles {
   position: absolute;
   box-sizing: border-box;
@@ -97,17 +105,16 @@
   background: #fff;
   pointer-events: auto;
 }
-/* The turning handle: a ring on a stem above (or below) the object. */
+/* The turning handle: a turning arrow above (or below) the object. */
 .bo-object-knob {
   position: absolute;
   left: 50%;
   box-sizing: border-box;
-  width: 13px;
-  height: 13px;
-  margin: -7px 0 0 -7px;
-  border: 2px solid #767676;
-  border-radius: 50%;
-  background: #fff;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  background: center / 18px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke='%23fff' stroke-width='4.5' d='M14.6 9.6a5.7 5.7 0 1 1-1.8-4.8M13.6 1.8v3.6H10'/%3E%3Cpath stroke='%23606060' stroke-width='1.8' d='M14.6 9.6a5.7 5.7 0 1 1-1.8-4.8M13.6 1.8v3.6H10'/%3E%3C/svg%3E");
   pointer-events: auto;
   cursor: grab;
 }
@@ -116,20 +123,6 @@
 }
 .bo-object-knob[data-side='bottom'] {
   top: calc(100% + var(--bo-knob-gap));
-}
-.bo-object-knob::after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  width: 1px;
-  height: calc(var(--bo-knob-gap) - 7px);
-  background: #767676;
-}
-.bo-object-knob[data-side='top']::after {
-  top: 11px;
-}
-.bo-object-knob[data-side='bottom']::after {
-  bottom: 11px;
 }
 .bo-cc-frame {
   position: absolute;
@@ -166,6 +159,20 @@
     sans-serif;
   white-space: nowrap;
 }
+.bo-cc-action {
+  margin: 0 -6px 0 6px;
+  padding: 0 6px;
+  border: 0;
+  border-left: 1px solid rgba(80, 120, 190, 0.75);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.bo-cc-action:hover {
+  background: #d9e5f7;
+}
 .bo-speech-para {
   position: absolute;
   background: rgba(51, 120, 220, 0.08);
@@ -185,8 +192,10 @@
 }
 .bo-math-zone {
   position: absolute;
+  /* As high as the line; a little room beside the equation. */
+  margin-inline: -2px;
+  padding-inline: 2px;
   outline: 1px solid #8a8a8a;
-  outline-offset: 2px;
   pointer-events: none;
 }
 .bo-math-slot {

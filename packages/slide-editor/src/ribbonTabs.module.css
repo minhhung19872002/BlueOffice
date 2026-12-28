@@ -74,7 +74,7 @@
 }
 
 .galleryAll {
-  max-width: min(560px, 90vw);
+  width: min(640px, 90vw);
 }
 
 .heading {
@@ -137,6 +137,11 @@
 
 .themeColors > span {
   flex: 1;
+}
+
+.tile:has(> .themeFile) {
+  grid-column: span 2;
+  max-width: none;
 }
 
 .themeFile {
@@ -225,12 +230,33 @@
   height: 18px;
 }
 
+/* Home. */
+.shapeRows.six {
+  grid-template-columns: repeat(6, 22px);
+}
+
+.shapeRows.six .tile {
+  min-width: 22px;
+}
+
+:global([data-level='compact']) .shapeRows.six {
+  grid-template-columns: repeat(2, 24px);
+}
+
+:global([data-level='compact']) .shapeRows.six .tile:nth-of-type(n + 4) {
+  display: block;
+}
+
+:global([data-level='compact']) .shapeRows.six .tile:nth-of-type(n + 7) {
+  display: none;
+}
+
 /* A group short of room keeps one column. */
-:global([data-level='compact']) .shapeRows {
+:global([data-level='compact']) .shapeRows:not(.six) {
   grid-template-columns: 24px;
 }
 
-:global([data-level='compact']) .shapeRows .tile:nth-of-type(n + 4) {
+:global([data-level='compact']) .shapeRows:not(.six) .tile:nth-of-type(n + 4) {
   display: none;
 }
 
@@ -383,4 +409,34 @@
   display: grid;
   grid-template-columns: repeat(2, auto);
   gap: 4px;
+}
+
+/* Line weights below the colours of a chart's Shape Outline. */
+.weights {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.weights strong {
+  padding: 4px 6px;
+}
+
+.weights button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 24px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.weights button:hover,
+.weights button:focus-visible,
+.weights button[aria-checked='true'] {
+  background: var(--bo-hover, #e6ebf1);
 }

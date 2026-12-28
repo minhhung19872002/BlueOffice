@@ -9,10 +9,14 @@ import type { PictureCommand } from './picture';
 import type { SparklineCommand } from './sparkline';
 import type { TableCommand } from './sheetTable';
 import type {
+  EquationInfo,
+  EquationTemplate,
   GlyphOutline,
+  MathSection,
   PageDisplayList,
   SheetPeer,
   SlideCommand,
+  SlideMathState,
   SlideSmartArtColors,
   SlideSmartArtItem,
   SlideSmartArtLayout,
@@ -149,6 +153,8 @@ export interface WorkbookInfo {
   vbaSignatureDropped?: boolean;
   /** Number of links to other workbooks (absent: none). */
   links?: number;
+  /** Number of defined names people see (absent: none). */
+  names?: number;
   /** Number of cells with a comment thread in the workbook (absent: none). */
   threads?: number;
   /** There is an edit to undo / an undone one to redo (absent: not known). */
@@ -188,6 +194,8 @@ export interface RangeStats {
   /** Smallest / largest number (`null` without numbers; absent from older engines). */
   min?: number | null;
   max?: number | null;
+  /** The figures in the number format of the active cell (when it was named). */
+  texts?: { sum?: string; average?: string; min?: string; max?: string };
 }
 
 /** Result of the `flashFill` command. */
@@ -319,6 +327,8 @@ export interface SheetRange {
 export interface StylePatch {
   numFmt?: string;
   fontName?: string;
+  /** With `fontName`: the font follows the headings (`major`) or the text of the theme. */
+  fontScheme?: 'major' | 'minor';
   fontSize?: number;
   bold?: boolean;
   italic?: boolean;
@@ -786,6 +796,8 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
+  /** Collapsed item indices. */
+  collapsed?: number[];
 }
 
 /** ECMA-376 `ST_PivotFilterType` values used by label, value and top-N filters. */
@@ -885,7 +897,37 @@ export interface PivotStyle {
   lastColumn: boolean;
 }
 
-/** Report settings sent with `pivotUpdate` (omitted = unchanged). */
+/** Options of the whole report (`PivotOptions` of `bo-model`, §18.10.1.73). */
+export type PivotOptions = {
+  mergeItem: boolean;
+  indent: number;
+  pageOverThenDown: boolean;
+  pageWrap: number;
+  showError: boolean;
+  errorCaption: string;
+  showMissing: boolean;
+  missingCaption: string;
+  autofit: boolean;
+  preserveFormatting: boolean;
+  subtotalHiddenItems: boolean;
+  multipleFieldFilters: boolean;
+  customListSort: boolean;
+  showDrill: boolean;
+  showDataTips: boolean;
+  showHeaders: boolean;
+  gridDropZones: boolean;
+  fieldListSortAscending: boolean;
+  printDrill: boolean;
+  itemPrintTitles: boolean;
+  fieldPrintTitles: boolean;
+  altText: string;
+  altTextSummary: string;
+};
+
+/**
+ * Report settings sent with `pivotUpdate` (omitted = unchanged, also inside `fieldOptions`;
+ * `options` is sent whole).
+ */
 export type PivotSettings = {
   layout?: PivotLayout;
   rowGrandTotals?: boolean;
@@ -895,6 +937,9 @@ export type PivotSettings = {
   style?: PivotStyle;
   /** Several value fields listed down the rows (`dataOnRows`). */
   dataOnRows?: boolean;
+  /** New name of the PivotTable. */
+  name?: string;
+  options?: PivotOptions;
 };
 
 /** Grouping of a field as listed by `pivots`. */
@@ -969,6 +1014,11 @@ export interface PivotInfo {
   name: string;
   /** Other pivot tables on the same cache (shared groupings and calculated fields). */
   sharedWith?: { sheet: number; sheetName: string; name: string }[];
+  /**
+   * The + / − buttons in front of the outer items: row, column and the left edge of the button
+   * in points from the edge of the cell where the text starts.
+   */
+  drill?: [number, number, number][];
   /** The value cells of the report (`null` without value fields). */
   dataArea?: SheetRange | null;
   location: SheetRange;
@@ -992,6 +1042,8 @@ export interface PivotInfo {
     derived: boolean;
     /** Dates (date number format or date grouping). */
     date: boolean;
+    /** Every item is a number (a date counts as one). */
+    numbers?: boolean;
     group: PivotGroupInfo | null;
   }[];
   rows: number[];
@@ -1014,6 +1066,7 @@ export interface PivotInfo {
   fieldFilters: PivotFieldFilter[];
   style: PivotStyle | null;
   dataOnRows: boolean;
+  options?: PivotOptions;
   /** Calculated items (`calculatedItems`). */
   calcItems: { field: number; name: string; formula: string }[];
 }
@@ -1066,6 +1119,13 @@ export interface SolverResult {
 export type SheetDrawingKind = 'shapeGroup' | 'smartArt' | 'chart' | 'slicer' | 'timeline';
 
 /** An object over the cells: its place in the list of its kind and its anchor cells. */
+/** The hyperlink of an object: an address or a place of the workbook. */
+export interface SheetObjectLink {
+  target: string | null;
+  location: string | null;
+  tooltip: string | null;
+}
+
 export interface SheetDrawing {
   kind: SheetDrawingKind;
   index: number;
@@ -1086,6 +1146,13 @@ export interface SheetDrawing {
   turns?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
+  link?: SheetObjectLink | null;
+  /** The macro assigned to it; it is never run. */
+  macro?: string | null;
+  /** A shape with an equation: a double click edits it. */
+  equation?: boolean;
+  /** Hand drawing. */
+  ink?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
@@ -1103,6 +1170,39 @@ export type SheetObjects = {
 export type SheetShapeAlign =
   'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
 
+/** Equations of a shape (`equation`): `null` is one the linear format cannot hold. */
+/** The caret in an equation as the engine takes it back. */
+export interface MathCaret {
+  /** Which equation of the object. */
+  index: number;
+  path: [number, number][];
+  offset: number;
+  selected?: boolean;
+  text?: boolean | null;
+}
+
+/** Answer of `shapeMath`. */
+export interface SheetMathResult {
+  /** Points of the sheet; `null` when the caret is in no equation. */
+  math: SlideMathState | null;
+  /** The object `[x, y, width, height]`, points of the sheet. */
+  frame: [number, number, number, number];
+  caret: MathCaret | null;
+  changed: boolean;
+  /** It typed or took back one character. */
+  typed: boolean;
+  /** The equation was empty and its object went. */
+  gone: boolean;
+  /** `mathUnsupported`: markup the caret cannot go into. */
+  error?: string | null;
+  structures?: MathSection[] | null;
+}
+
+export interface SheetEquations {
+  items: (EquationInfo | null)[];
+  templates: EquationTemplate[];
+}
+
 /** Text of a shape and how it is drawn (`shapeText`); points. */
 export interface SheetShapeText {
   text: string;
@@ -1119,6 +1219,14 @@ export interface SheetShapeText {
   wrap: boolean;
   /** Degrees. */
   rotation: number;
+}
+
+/** Copied cells as they go to other windows (`data`) and programs (`html`). */
+export interface SheetClipData {
+  data?: string;
+  html?: string;
+  /** Too much of it for more than text, or without its pictures. */
+  left: boolean;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1140,6 +1248,8 @@ export type SheetCommand =
   /** Workbook views (SHEET-VIEW-001). */
   | import('./sheetViews').SheetViewCommand
   | import('./sheetLooks').SheetLookCommand
+  /** Hand drawing over the cells (CORE-INK-001). */
+  | import('./sheetInk').SheetInkCommand
   | { cmd: 'presets' }
   /** File › Info document properties (CORE-UI-002) → `DocProperties`. */
   | import('./docProperties').DocPropertiesCommand
@@ -1231,7 +1341,15 @@ export type SheetCommand =
     }
   /** Row height in points or column width in characters → `{ size }`. */
   | { cmd: 'sizeOf'; sheet: number; rows: boolean; index: number }
-  | { cmd: 'autofit'; sheet: number; rows: boolean; first: number; last: number }
+  | {
+      cmd: 'autofit';
+      sheet: number;
+      rows: boolean;
+      first: number;
+      last: number;
+      /** Columns: only the cells of these rows (first, last) count. */
+      within?: [number, number];
+    }
   | { cmd: 'hide'; sheet: number; rows: boolean; first: number; last: number; hidden: boolean }
   | { cmd: 'freeze'; sheet: number; rows: number; cols: number }
   | { cmd: 'merge'; sheet: number; range: SheetRange; across?: boolean; center?: boolean }
@@ -1248,7 +1366,15 @@ export type SheetCommand =
       hasHeader?: boolean;
       leftToRight?: boolean;
     }
-  | { cmd: 'sortColors'; sheet: number; range: SheetRange; key: number; leftToRight?: boolean }
+  /** `exact`: only these cells, not the table around them. */
+  | {
+      cmd: 'sortColors';
+      sheet: number;
+      range: SheetRange;
+      key: number;
+      leftToRight?: boolean;
+      exact?: boolean;
+    }
   | { cmd: 'sortLists' }
   | {
       cmd: 'advancedFilter';
@@ -1298,6 +1424,18 @@ export type SheetCommand =
       left?: boolean;
       bottom?: boolean;
       right?: boolean;
+    }
+  /** References of `range` (one cell: the sheet) become names → `{ changed }`. */
+  | {
+      cmd: 'applyNames';
+      sheet: number;
+      range?: SheetRange | null;
+      names: { name: string; scope: number | null }[];
+      ignoreAbsolute?: boolean;
+      useRowColumn?: boolean;
+      omitColumn?: boolean;
+      omitRow?: boolean;
+      columnFirst?: boolean;
     }
   | { cmd: 'toggleFilter'; sheet: number; range: SheetRange }
   /** `row`: a header or data row of a table with filter buttons filters that table (§18.5.1.2 table/autoFilter). */
@@ -1450,6 +1588,8 @@ export type SheetCommand =
       cells: [number, number, string][];
       validate?: boolean;
       pasted?: boolean;
+      /** The text of the cell was opened and changed (F2): its parts keep their fonts. */
+      edited?: boolean;
     }
   /** Review › Workbook Statistics → `SheetStats`. */
   | { cmd: 'workbookStats'; sheet: number }
@@ -1516,6 +1656,8 @@ export type SheetCommand =
   /** The registered map datasets (answer: `{ id, country, regions }[]`). */
   | { cmd: 'mapDatasets' }
   | { cmd: 'deleteChart'; sheet: number; index: number }
+  /** Alternative text of a chart (`''`: none). */
+  | { cmd: 'chartAltText'; sheet: number; index: number; descr: string }
   | SheetSmartArtCommand
   /** The objects over the cells, back to front (answer: `SheetDrawing[]`). */
   | { cmd: 'drawings'; sheet: number; view?: Omit<SheetView, 'sheet'> }
@@ -1544,6 +1686,41 @@ export type SheetCommand =
   | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
+  /** Answer: `SheetEquations`; without `index` the ready-made ones only. */
+  | { cmd: 'equation'; sheet: number; index?: number }
+  /** A text box with an equation at the corner of a cell: `{ index }`. */
+  | {
+      cmd: 'insertEquation';
+      sheet: number;
+      cell: [number, number];
+      text: string;
+      latex?: boolean;
+      /** An empty one, then typed in place. */
+      blank?: boolean;
+      /** Name without its number. */
+      name: string;
+    }
+  /** A command of the caret in an equation of an object; answer: `SheetMathResult`. */
+  | {
+      cmd: 'shapeMath';
+      sheet: number;
+      index: number;
+      /** `mathEnter` counts `at` from the corner of the object. */
+      command: SlideCommand;
+      caret?: MathCaret;
+      latex?: boolean;
+      /** One undo step with the command before it. */
+      join?: boolean;
+    }
+  | {
+      cmd: 'setEquation';
+      sheet: number;
+      index: number;
+      /** Place among the equations of the shape. */
+      item?: number;
+      text: string;
+      latex?: boolean;
+    }
   /** Answer: `SheetShapeText`, `null` for an object without text. */
   | { cmd: 'shapeText'; sheet: number; index: number }
   | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
@@ -1567,6 +1744,21 @@ export type SheetCommand =
       descr?: string;
       hidden?: boolean;
     }
+  /** The hyperlink of objects; without `target` and `location` it is taken away. */
+  | {
+      cmd: 'setShapeLink';
+      sheet: number;
+      indexes: readonly number[];
+      target?: string | null;
+      location?: string | null;
+      tooltip?: string | null;
+    }
+  /** Names of the macros of the workbook that can be assigned: `string[]`. */
+  | { cmd: 'macroNames' }
+  /** Assigns a macro to objects (`name` empty: none). */
+  | ({ cmd: 'assignMacro'; sheet: number; name: string } & SheetObjects)
+  /** The look of an object becomes that of new ones of its kind. */
+  | { cmd: 'setShapeDefault'; sheet: number; index: number }
   /** A command for the shapes of a slide (or `changeShape`) on objects: `{ result, changed }`. */
   | {
       cmd: 'formatShapes';
@@ -1650,7 +1842,14 @@ export type SheetCommand =
   | { cmd: 'resolve'; sheet: number; text: string }
   /** What a text of the name box or of Go To stands for (`SheetTarget`). */
   | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
-  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
+  /** `areas`: the other selected ranges, copied as one block with `range`. */
+  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
+  /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
+  | { cmd: 'clipData'; name: string; cut?: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken, cut? }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string; copy?: boolean }
+  /** The cells cut here are in another workbook now: they leave this one, `{ removed }`. */
+  | { cmd: 'cutTaken'; book: string; to: string; row: number; col: number }
   | {
       cmd: 'paste';
       sheet: number;
@@ -1667,6 +1866,8 @@ export type SheetCommand =
       noBorders?: boolean;
       /** The conditional formats of the target stay beside those of the copied cells. */
       mergeRules?: boolean;
+      /** Pictures, charts and shapes over the copied cells stay behind. */
+      cellsOnly?: boolean;
       /** Paste Special › Operation with the destination cells. */
       operation?: 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
     }
@@ -1690,6 +1891,8 @@ export type SheetCommand =
       dest?: CellAt | null;
       labels?: PivotLabels;
     } & Partial<PivotAreas>)
+  /** Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom → `{ changed }`. */
+  | { cmd: 'displayScale'; ppp?: number }
   | { cmd: 'pivots'; sheet: number }
   /** Styles of the PivotTable gallery with preview colours → `TableStyleEntry[]`. */
   | { cmd: 'pivotStyles' }
@@ -1751,6 +1954,14 @@ export type SheetCommand =
     }
   | { cmd: 'pivotChart'; sheet: number; index: number; kind?: string }
   | { cmd: 'pivotDelete'; sheet: number; index: number }
+  /** The report on a new sheet for every item of a report filter → `{ sheets }`. */
+  | {
+      cmd: 'pivotShowPages';
+      sheet: number;
+      index: number;
+      field: number;
+      labels?: PivotLabels;
+    }
   | { cmd: 'pivotMove'; sheet: number; index: number; dest: CellAt; labels?: PivotLabels }
   | {
       cmd: 'pivotChangeSource';
@@ -1792,13 +2003,23 @@ export type SheetCommand =
   | { cmd: 'moveSheet'; from: number; to: number }
   /** Copy of a sheet at `to` (the end when left out) → `{ sheet }`. */
   | { cmd: 'copySheet'; sheet: number; to?: number }
+  /** Several sheets, or copies of them, before `before`; answer: `{ sheets }`, their places. */
+  | { cmd: 'arrangeSheets'; sheets: number[]; before: number; copy?: boolean }
   | { cmd: 'setTabColor'; sheet: number; color?: string | null }
   | { cmd: 'setSheetHidden'; sheet: number; hidden: boolean }
   | { cmd: 'batch'; cmds: SheetCommand[] }
   /** Undo history length → `{ history }`; join the steps after `since` into one (BlueScript, CORE-SCRIPT-001). */
+  /** A workbook of File › New in the language `lang`, made on day `today` (serial) → `{ file }` (base64). */
+  | { cmd: 'template'; id: string; lang: string; today: number }
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
-  | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
+  | {
+      cmd: 'rangeStats';
+      sheet: number;
+      ranges: SheetRange[];
+      /** Row and column of the active cell: asks for `texts` in its number format. */
+      active?: [number, number];
+    }
   /**
    * Flash Fill: learn a pattern from the filled cells of column `col` (the other columns of
    * the block around the cell are the sources) and fill its empty cells below the examples; or
@@ -1937,6 +2158,16 @@ export type SheetCommand =
       col: number;
       /** Base name of the new sheet. */
       name?: string;
+      labels?: PivotLabels;
+    }
+  /** Expand or collapse the outer pivot item with its label in a cell, or a whole `field`. */
+  | {
+      cmd: 'pivotDrill';
+      sheet: number;
+      row: number;
+      col: number;
+      field?: number;
+      state?: 'expand' | 'collapse' | 'toggle';
       labels?: PivotLabels;
     }
   /** Hide items of a pivot field (a report filter: show the others), by item index. */
@@ -2387,7 +2618,31 @@ export interface SlicerInfo {
   /** Anchor cells [row, col]: top-left and bottom-right. */
   from: [number, number];
   to: [number, number];
-  items: { label: string; selected: boolean }[];
+  /** In the order shown; `noData`: no row has the item under the other filters. */
+  items: { label: string; selected: boolean; noData?: boolean }[];
+  /** The colours the page is drawn with (`bo_sheet::slicer::SlicerColors`). */
+  look?: SlicerLook;
+}
+
+/** A slicer button in one state; `fillEnd`: the bottom of a shaded fill. */
+export interface SlicerButtonColors {
+  fill: string;
+  fillEnd?: string;
+  line?: string;
+  text: string;
+}
+
+/** The colours of a slicer in every state of its buttons. */
+export interface SlicerLook {
+  back: string;
+  header?: string;
+  caption: string;
+  border: string;
+  rule: string;
+  on: SlicerButtonColors;
+  off: SlicerButtonColors;
+  onEmpty: SlicerButtonColors;
+  offEmpty: SlicerButtonColors;
 }
 
 /**
@@ -2451,6 +2706,10 @@ export type SheetSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** A SmartArt diagram of a sheet (result of `smartArtInfo`). */
@@ -2478,6 +2737,8 @@ export interface ChartInfo {
   /** Cell holding the bottom-right corner. */
   to: [number, number];
   series: number;
+  /** Alternative text. */
+  descr?: string | null;
   /** `c:pivotSource` name of a pivot chart (`Sheet!Pivot`). */
   pivot?: string | null;
   /** Sheet and index of the pivot table a pivot chart plots (`null` when it is gone). */

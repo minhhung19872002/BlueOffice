@@ -10,11 +10,11 @@ path n=5 [108.8 116.8 339.2 219.4] stroke=#c2571aff w2.00
 path n=9 [108.8 227.3 339.2 274.7] fill=#c2571aff
 path n=9 [108.8 227.3 339.2 274.7] stroke=#ffffffff w1.00
 transform [1.000 0.000 0.000 1.000 108.8 227.3]
-  text 8.0pt 104.3,22.5 #ffffffff "Hà "
-  text 8.0pt 114.9,22.5 #ffffffff "Nội"
-  text 6.4pt 103.8,30.8 #ffffffff "• "
-  text 6.4pt 108.4,30.8 #ffffffff "Thủ "
-  text 6.4pt 119.7,30.8 #ffffffff "đô"
+  text 9.0pt 102.9,22.4 #ffffffff "Hà "
+  text 9.0pt 114.8,22.4 #ffffffff "Nội"
+  text 7.2pt 102.4,31.5 #ffffffff "• "
+  text 7.2pt 107.6,31.5 #ffffffff "Thủ "
+  text 7.2pt 120.3,31.5 #ffffffff "đô"
 pop transform
 clip path n=5 [364.8 116.8 595.2 219.4]
   image /ppt/media/image14.png 364.8,116.8 230.4x102.7 crop=Some([0.0, 0.3886, 0.0, 0.3886])
@@ -23,7 +23,7 @@ path n=5 [364.8 116.8 595.2 219.4] stroke=#c2571aff w2.00
 path n=9 [364.8 227.3 595.2 274.7] fill=#c2571aff
 path n=9 [364.8 227.3 595.2 274.7] stroke=#ffffffff w1.00
 transform [1.000 0.000 0.000 1.000 364.8 227.3]
-  text 11.0pt 106.1,27.5 #ffffffff "Huế"
+  text 11.0pt 106.1,27.4 #ffffffff "Huế"
 pop transform
 clip path n=5 [620.8 116.8 851.2 219.4]
   image /ppt/media/image15.png 620.8,116.8 230.4x102.7 crop=Some([0.0, 0.2772, 0.0, 0.2772])
@@ -32,8 +32,8 @@ path n=5 [620.8 116.8 851.2 219.4] stroke=#c2571aff w2.00
 path n=9 [620.8 227.3 851.2 274.7] fill=#c2571aff
 path n=9 [620.8 227.3 851.2 274.7] stroke=#ffffffff w1.00
 transform [1.000 0.000 0.000 1.000 620.8 227.3]
-  text 11.0pt 96.2,27.5 #ffffffff "Đà "
-  text 11.0pt 110.8,27.5 #ffffffff "Nẵng"
+  text 11.0pt 96.3,27.4 #ffffffff "Đà "
+  text 11.0pt 110.9,27.4 #ffffffff "Nẵng"
 pop transform
 path n=5 [108.8 292.3 339.2 394.9] fill=#e7ecf2ff
 path n=5 [108.8 292.3 339.2 394.9] stroke=#c2571aff w2.00
@@ -44,6 +44,6 @@ path n=6 [234.3 317.9 247.1 330.8] stroke=#ffffffff w1.00
 path n=9 [108.8 402.8 339.2 450.2] fill=#c2571aff
 path n=9 [108.8 402.8 339.2 450.2] stroke=#ffffffff w1.00
 transform [1.000 0.000 0.000 1.000 108.8 402.8]
-  text 11.0pt 96.8,27.5 #ffffffff "Cần "
-  text 11.0pt 116.2,27.5 #ffffffff "Thơ"
+  text 11.0pt 96.8,27.4 #ffffffff "Cần "
+  text 11.0pt 116.1,27.4 #ffffffff "Thơ"
 pop transform

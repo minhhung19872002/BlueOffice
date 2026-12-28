@@ -9,7 +9,7 @@
 use super::cmd::{Recalc, Rng};
 use super::{SheetEngine, UndoEntry};
 use crate::{EngineError, Result};
-use bo_model::sheet::{Table, Workbook};
+use bo_model::sheet::{CellValue, Table, Workbook};
 use bo_sheet::table::{self as tb, TableStylePatch};
 use serde_json::{json, Value};
 
@@ -56,6 +56,12 @@ pub struct TableUpdate {
     /// Label written in the first column when the totals row is first shown.
     #[serde(default)]
     pub totals_label: Option<String>,
+    /// Alternative text: title.
+    #[serde(default)]
+    pub alt_title: Option<String>,
+    /// Alternative text: description.
+    #[serde(default)]
+    pub alt_text: Option<String>,
     /// Style name and options.
     #[serde(flatten)]
     pub style: TableStylePatch,
@@ -63,6 +69,7 @@ pub struct TableUpdate {
 
 fn table_json(index: usize, t: &Table) -> Value {
     let s = t.style.clone().unwrap_or_default();
+    let (alt_title, alt_text) = bo_xlsx::table_alt::table_alt_text(t);
     json!({
         "index": index,
         "id": t.id,
@@ -72,6 +79,8 @@ fn table_json(index: usize, t: &Table) -> Value {
         "totalsRow": tb::has_totals(t),
         "filterButton": t.auto_filter.is_some(),
         "style": s.name,
+        "altTitle": alt_title,
+        "altText": alt_text,
         "bandedRows": s.show_row_stripes,
         "bandedColumns": s.show_column_stripes,
         "firstColumn": s.show_first_column,
@@ -84,6 +93,63 @@ fn table_json(index: usize, t: &Table) -> Value {
             "calculated": c.calculated_formula,
         })).collect::<Vec<_>>(),
     })
+}
+
+/// [`tb::sync_headers`], and the queries follow the new column names.
+fn sync_headers(
+    wb: &mut Workbook,
+    sheet: usize,
+    cells: &[(u32, u32)],
+    locale: &bo_sheet::numfmt::Locale,
+) -> bool {
+    let names = |wb: &Workbook| -> Vec<(String, Vec<String>)> {
+        (wb.sheets[sheet].tables.iter())
+            .map(|t| {
+                let columns = t.columns.iter().map(|c| c.name.clone()).collect();
+                (t.name.clone(), columns)
+            })
+            .collect()
+    };
+    let before = names(wb);
+    if !tb::sync_headers(wb, sheet, cells, locale) {
+        return false;
+    }
+    for ((table, old), (_, new)) in before.iter().zip(names(wb)) {
+        for (o, n) in old.iter().zip(&new).filter(|(o, n)| o != n) {
+            super::query_cmd::follow_column_name(wb, table, o, n);
+        }
+    }
+    true
+}
+
+/// Header cells an edit wrote (fill, paste, replace, clear) become unique texts and name their
+/// columns, as typed ones do: a file whose header cells differ from the names of the columns
+/// (§18.5.1.3 `tableColumn`) is refused. Returns whether anything changed.
+pub(super) fn settle_headers(
+    before: &Workbook,
+    wb: &mut Workbook,
+    locale: &bo_sheet::numfmt::Locale,
+) -> bool {
+    let mut changed = false;
+    for s in 0..wb.sheets.len() {
+        let ws = &wb.sheets[s];
+        let was = before.sheets.get(s);
+        let mut cells = Vec::new();
+        for t in ws.tables.iter().filter(|t| tb::has_header(t)) {
+            for (c, col) in (t.range.first.col..=t.range.last.col).zip(&t.columns) {
+                let at = (t.range.first.row, c);
+                let now = ws.cells.get(&at);
+                let named = now.is_some_and(|x| {
+                    x.formula.is_none() && matches!(&x.value, CellValue::Text(v) if *v == col.name)
+                });
+                if !named && now != was.and_then(|w| w.cells.get(&at)) {
+                    cells.push(at);
+                }
+            }
+        }
+        changed |= !cells.is_empty() && sync_headers(wb, s, &cells, locale);
+    }
+    changed
 }
 
 impl SheetEngine {
@@ -148,6 +214,13 @@ impl SheetEngine {
                 tb::set_totals_row(wb, sheet, table, t, label).map_err(bad)?;
             }
             tb::set_style(wb, sheet, table, &u.style).map_err(bad)?;
+            if u.alt_title.is_some() || u.alt_text.is_some() {
+                let t = &mut wb.sheets[sheet].tables[table];
+                let now = bo_xlsx::table_alt::table_alt_text(t);
+                let title = u.alt_title.as_deref().unwrap_or(&now.0);
+                let text = u.alt_text.as_deref().unwrap_or(&now.1);
+                bo_xlsx::table_alt::set_table_alt_text(t, title.trim(), text.trim());
+            }
             Ok(json!({ "ok": true }))
         })
     }
@@ -240,27 +313,8 @@ impl SheetEngine {
             })
         });
         let mut renamed = false;
-        let names = |wb: &Workbook| -> Vec<(String, Vec<String>)> {
-            (wb.sheets[sheet].tables.iter())
-                .map(|t| {
-                    let columns = t.columns.iter().map(|c| c.name.clone()).collect();
-                    (t.name.clone(), columns)
-                })
-                .collect()
-        };
         // Typed headers: formulas and the data model follow, then the queries.
-        let sync = |wb: &mut Workbook| {
-            let before = names(wb);
-            if !tb::sync_headers(wb, sheet, cells, &locale) {
-                return false;
-            }
-            for ((table, old), (_, new)) in before.iter().zip(names(wb)) {
-                for (o, n) in old.iter().zip(&new).filter(|(o, n)| o != n) {
-                    super::query_cmd::follow_column_name(wb, table, o, n);
-                }
-            }
-            true
-        };
+        let sync = |wb: &mut Workbook| sync_headers(wb, sheet, cells, &locale);
         if in_header {
             match self.undo.last() {
                 // A whole-workbook step (paste) already holds the state before: rename in place.

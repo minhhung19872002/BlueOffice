@@ -3,10 +3,12 @@
  * (`apps/desktop/src-tauri`), exposing the same {@link EngineHost} API as the
  * WASM worker. Binary payloads use Tauri's raw IPC bodies (no JSON arrays).
  */
+import { screenColorPicker } from '../web/eyeDropper';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { BrowserClipboard, FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
+import { DesktopClipboard } from '../clipboard';
+import { FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
 import type { ReplaceResult } from '../saveTarget';
 import { DesktopDisplays } from './displays';
 import type {
@@ -23,6 +25,7 @@ import type {
   MessageBus,
   NativePageRaster,
   OfflineCache,
+  TakenCopy,
   OpenedFile,
   PageDisplayList,
   PeerRects,
@@ -31,7 +34,11 @@ import type {
   SlideBox,
   TimedCommand,
   Platform,
+  PrinterInfo,
   PrintService,
+  PrintTarget,
+  FileTimes,
+  FolderContents,
   RecentFile,
   ShellIntegration,
   SignatureReport,
@@ -367,6 +374,13 @@ export class DesktopDiskCache implements OfflineCache {
   async delete(key: string): Promise<void> {
     await this.call('cache_delete', { key });
   }
+  async take(kind: 'docx' | 'xlsx' | 'pptx'): Promise<TakenCopy> {
+    const id = await this.call<number>('copy_take', { kind });
+    return {
+      store: (key) => this.call<void>('copy_store', { id, key }),
+      forget: () => this.call<void>('copy_forget', { id }),
+    };
+  }
 }
 
 /** Desktop uses the fonts compiled into the native engine (same list/order as the web). */
@@ -393,6 +407,22 @@ export class DesktopPrint implements PrintService {
   async printPdf(pdf: Uint8Array, title: string): Promise<void> {
     this.lastWindow = await this.call<string | null>('print_pdf', pdf, {
       headers: { 'x-file-name': encodeURIComponent(title) },
+    });
+  }
+  printers(): Promise<PrinterInfo[]> {
+    return this.call<PrinterInfo[]>('printers');
+  }
+  printerProperties(printer: string): Promise<boolean> {
+    return this.call<boolean>('printer_properties', { printer });
+  }
+  async printTo(
+    app: 'doc' | 'slide' | 'sheet',
+    options: PrintOptions,
+    to: PrintTarget,
+  ): Promise<void> {
+    await this.call<null>(app === 'sheet' ? 'sheet_print_to' : 'engine_print_to', {
+      json: JSON.stringify(options),
+      to,
     });
   }
 }
@@ -491,6 +521,7 @@ class DesktopShell implements ShellIntegration {
   /** Insert › Screenshot (getDisplayMedia; see `web/screenCapture.ts`). */
   captureScreen = canCaptureScreen() ? captureScreenPng : undefined;
   recordScreen = canRecordScreen() ? recordScreenVideo : undefined;
+  pickScreenColor = screenColorPicker();
   private recent = new LocalRecentFiles('blueoffice.desktop.recent');
   constructor(private readonly call: Invoke) {}
   inputLanguage(): Promise<string | null> {
@@ -501,6 +532,15 @@ class DesktopShell implements ShellIntegration {
   }
   async addRecentFile(file: RecentFile): Promise<void> {
     this.recent.add(file);
+  }
+  fileTimes(path: string): Promise<FileTimes> {
+    return this.call<FileTimes>('file_times', { path });
+  }
+  listFolder(path: string, extensions: readonly string[]): Promise<FolderContents> {
+    return this.call<FolderContents>('list_folder', { path, extensions });
+  }
+  async revealFile(path: string): Promise<void> {
+    await this.call<null>('reveal_file', { path });
   }
   onOpenLink(handler: (link: HostFileLink) => void): () => void {
     let disposed = false;
@@ -715,7 +755,7 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
     },
     files,
     storage: opts.storage ? opts.storage(files) : new FileAccessStorage(files),
-    clipboard: new BrowserClipboard(),
+    clipboard: new DesktopClipboard(call),
     fonts: new NativeFontSource(call),
     print: new DesktopPrint(call),
     engine,

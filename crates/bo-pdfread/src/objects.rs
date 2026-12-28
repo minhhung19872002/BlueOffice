@@ -54,6 +54,8 @@ pub(crate) struct Recorded {
     pub text: Option<TextState>,
     /// Number of the innermost `/BOLine` marked-content sequence around it (split text).
     pub mark: Option<i64>,
+    /// Where the `BDC` of the `/Suspect` around it stands: recognised text to look over.
+    pub suspect: Option<(usize, usize)>,
 }
 
 /// A page object with its box in page points (origin top-left, y down).
@@ -435,6 +437,7 @@ impl PdfDocument {
                 &own
             }
         };
+        self.images.scale = 0.0;
         let mut shared = Shared {
             doc,
             fonts: &mut self.fonts,

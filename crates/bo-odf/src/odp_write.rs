@@ -15,17 +15,18 @@
 
 use crate::dom::escape;
 use crate::odp_shapes::{
-    number_format, OdpAutofit, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker,
-    OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable, Paint,
+    number_format, OdpAutofit, OdpCell, OdpComment, OdpDash, OdpDeck, OdpField, OdpFillPicture,
+    OdpGradient, OdpHatch, OdpMarker, OdpMaster, OdpParagraph, OdpRun, OdpShape, OdpSlide,
+    OdpSpacing, OdpTable, Paint,
 };
 use crate::ods::write_text;
-use crate::package::{meta_xml, OdfPackage};
+use crate::package::{link_from_package, meta_xml, OdfPackage};
 use crate::units::fmt_num;
 use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-const NS_PRESENTATION: &str = r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0""#;
+const NS_PRESENTATION: &str = r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" xmlns:officeooo="http://openoffice.org/2009/office""#;
 
 /// An ODF length in points of `emu` (1 pt = 12 700 EMU).
 fn pt(emu: i64) -> String {
@@ -54,17 +55,30 @@ struct Styles {
     dashes: Vec<OdpDash>,
     /// Named markers (§16.37) by shape and length / width in percent.
     markers: Vec<(String, i64)>,
+    /// Pictures of fills (§16.42 `draw:fill-image`) by their path, in first-use order.
+    images: Vec<String>,
     /// Automatic list styles (`L1`, …), in first-use order.
     lists: Vec<ListKind>,
+    /// How many of them `styles.xml` has.
+    lists_out: usize,
 }
 
 /// What a list marks its items with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Mark {
     None,
-    Bullet,
+    Bullet(BulletLook),
     /// Scheme and first number.
     Number(String, i32),
+}
+
+/// Character, font, colour and size in percent of a bullet; `None`: as the text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct BulletLook {
+    char: Option<String>,
+    font: Option<String>,
+    color: Option<String>,
+    size: Option<i32>,
 }
 
 /// An automatic list style: every level has the same mark and, when given, the same margin of
@@ -99,6 +113,29 @@ fn marker_path(kind: &str, h: i64) -> String {
 }
 
 impl Styles {
+    /// The automatic styles so far, for `styles.xml`: the master pages do not see those of
+    /// `content.xml`, which goes on with names of its own.
+    fn take_automatic(&mut self) -> String {
+        let out = std::mem::take(&mut self.xml) + &self.lists_xml();
+        self.names.clear();
+        self.lists_out = self.lists.len();
+        out
+    }
+
+    /// `office:font-face-decls` (§3.14).
+    fn fonts_xml(&self) -> String {
+        let mut fonts = String::new();
+        for (i, f) in self.fonts.iter().enumerate() {
+            let _ = write!(
+                fonts,
+                r#"<style:font-face style:name="F{}" svg:font-family="{}"/>"#,
+                i + 1,
+                escape(&format!("'{f}'"))
+            );
+        }
+        format!("<office:font-face-decls>{fonts}</office:font-face-decls>")
+    }
+
     fn get(&mut self, family: &'static str, prefix: &str, props: String) -> String {
         if let Some(n) = self.names.get(&(family, props.clone())) {
             return n.clone();
@@ -254,8 +291,53 @@ impl Styles {
         out
     }
 
-    fn graphic(&mut self, s: &OdpShape) -> String {
+    /// `draw:fill="bitmap"` with the picture, registered on first use.
+    fn picture_fill(&mut self, pics: &mut Pictures, p: &OdpFillPicture) -> String {
+        let ((data, ext), tile) = p;
+        let path = pics.add(data, ext);
+        let i = self
+            .images
+            .iter()
+            .position(|x| *x == path)
+            .unwrap_or_else(|| {
+                self.images.push(path);
+                self.images.len() - 1
+            });
+        // §20.355 style:repeat.
+        let repeat = if *tile { "repeat" } else { "stretch" };
+        format!(
+            r#" draw:fill="bitmap" draw:fill-image-name="Picture_{}" style:repeat="{repeat}""#,
+            i + 1
+        )
+    }
+
+    /// The `office:styles` pictures of fills.
+    fn images_xml(&self) -> String {
+        let mut out = String::new();
+        for (i, path) in self.images.iter().enumerate() {
+            let _ = write!(
+                out,
+                r#"<draw:fill-image draw:name="Picture_{}" xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
+                i + 1,
+                escape(path)
+            );
+        }
+        out
+    }
+
+    fn graphic(&mut self, s: &OdpShape, pics: &mut Pictures) -> String {
         let mut g = String::new();
+        if let Some(p) = &s.fill_picture {
+            g.push_str(&self.picture_fill(pics, p));
+        }
+        if let Some(o) = s.fill_opacity {
+            // §20.110 draw:opacity.
+            let _ = write!(
+                g,
+                r#" draw:opacity="{}%""#,
+                fmt_num(f64::from(o.clamp(0, 100_000)) / 1000.0, 3)
+            );
+        }
         if let Some(h) = &s.hatch {
             let name = self.hatch(h);
             let _ = write!(g, r#" draw:fill="hatch" draw:fill-hatch-name="{name}""#);
@@ -277,7 +359,7 @@ impl Styles {
             );
         }
         match &s.fill {
-            _ if s.gradient.is_some() || s.hatch.is_some() => {}
+            _ if s.gradient.is_some() || s.hatch.is_some() || s.fill_picture.is_some() => {}
             Paint::Inherit => {}
             Paint::None => g.push_str(r#" draw:fill="none""#),
             Paint::Solid(c) => {
@@ -326,6 +408,24 @@ impl Styles {
         {
             let _ = write!(g, r#" svg:stroke-width="{}""#, pt(w));
         }
+        if let Some([l, t, r, b]) = s.insets {
+            // §20.217 fo:padding.
+            let _ = write!(
+                g,
+                r#" fo:padding-left="{}" fo:padding-top="{}" fo:padding-right="{}" fo:padding-bottom="{}""#,
+                pt(l),
+                pt(t),
+                pt(r),
+                pt(b)
+            );
+        }
+        if s.no_wrap {
+            // §20.230 fo:wrap-option.
+            g.push_str(r#" fo:wrap-option="no-wrap""#);
+        }
+        if let Some((data, _)) = &s.image {
+            g.push_str(&crate::picture::clip(s.crop, data).unwrap_or_default());
+        }
         if let Some(a) = &s.anchor {
             let v = match a.as_str() {
                 "ctr" => "middle",
@@ -360,7 +460,15 @@ impl Styles {
             // Applications grow a shape that says nothing; on its own, this reads as unsaid.
             g.push_str(r#" draw:auto-grow-height="false""#);
         }
-        self.get("graphic", "gr", format!("<style:graphic-properties{g}/>"))
+        let props = match s.columns {
+            // §17.12 style:columns.
+            Some((n, gap)) => format!(
+                r#"<style:graphic-properties{g}><style:columns fo:column-count="{n}" fo:column-gap="{}"/></style:graphic-properties>"#,
+                pt(gap)
+            ),
+            None => format!("<style:graphic-properties{g}/>"),
+        };
+        self.get("graphic", "gr", props)
     }
 
     /// A cell style (§17.18): background, borders, padding and vertical alignment.
@@ -403,9 +511,23 @@ impl Styles {
         )
     }
 
-    /// A paragraph style: alignment, margin and first-line indent (§20.207, §20.225).
-    fn paragraph(&mut self, align: Option<&str>, indents: Option<(i64, i64)>) -> Option<String> {
+    /// A paragraph style: alignment, margin and first-line indent (§20.207, §20.225), height of
+    /// the lines (§20.204 fo:line-height) and the space around it (§20.209 fo:margin-top).
+    fn paragraph(&mut self, q: &OdpParagraph, indents: Option<(i64, i64)>) -> Option<String> {
+        let align = q.align.as_deref();
         let mut p = String::new();
+        for (name, gap) in [
+            ("line-height", q.line_spacing),
+            ("margin-top", q.space_before),
+            ("margin-bottom", q.space_after),
+        ] {
+            let gap = match gap {
+                None => continue,
+                Some(OdpSpacing::Percent(v)) => fmt_num(f64::from(v) / 1000.0, 3) + "%",
+                Some(OdpSpacing::Points(v)) => fmt_num(f64::from(v) / 100.0, 2) + "pt",
+            };
+            let _ = write!(p, r#" fo:{name}="{gap}""#);
+        }
         if let Some((margin, first)) = indents {
             let _ = write!(
                 p,
@@ -437,11 +559,15 @@ impl Styles {
         let i = self
             .lists
             .iter()
+            .skip(self.lists_out)
             .position(|k| *k == kind)
-            .unwrap_or_else(|| {
-                self.lists.push(kind);
-                self.lists.len() - 1
-            });
+            .map_or_else(
+                || {
+                    self.lists.push(kind);
+                    self.lists.len() - 1
+                },
+                |i| i + self.lists_out,
+            );
         format!("L{}", i + 1)
     }
 
@@ -449,7 +575,7 @@ impl Styles {
     /// `text:list-level-style-bullet`) or numbers (§16.34 `text:list-level-style-number`).
     fn lists_xml(&self) -> String {
         let mut out = String::new();
-        for (i, k) in self.lists.iter().enumerate() {
+        for (i, k) in self.lists.iter().enumerate().skip(self.lists_out) {
             let _ = write!(out, r#"<text:list-style style:name="L{}">"#, i + 1);
             for l in 1..=10i64 {
                 // §20.435 text:space-before, §20.433 text:min-label-width.
@@ -466,10 +592,27 @@ impl Styles {
                     }
                 );
                 let _ = match &k.mark {
-                    Mark::Bullet => write!(
-                        out,
-                        r#"<text:list-level-style-bullet text:level="{l}" text:bullet-char="•">{indent}</text:list-level-style-bullet>"#
-                    ),
+                    Mark::Bullet(b) => {
+                        // §19.766 text:bullet-relative-size, §17.7 style:text-properties.
+                        let size = b.size.map_or_else(String::new, |v| {
+                            format!(r#" text:bullet-relative-size="{v}%""#)
+                        });
+                        let mut look = String::new();
+                        if let Some(f) = &b.font {
+                            let _ = write!(look, r#" fo:font-family="{}""#, escape(f));
+                        }
+                        if let Some(c) = &b.color {
+                            let _ = write!(look, r##" fo:color="#{c}""##);
+                        }
+                        if !look.is_empty() {
+                            look = format!("<style:text-properties{look}/>");
+                        }
+                        write!(
+                            out,
+                            r#"<text:list-level-style-bullet text:level="{l}" text:bullet-char="{}"{size}>{indent}{look}</text:list-level-style-bullet>"#,
+                            escape(b.char.as_deref().unwrap_or("•"))
+                        )
+                    }
                     // §19.504: an empty format shows no number.
                     Mark::None => write!(
                         out,
@@ -501,6 +644,33 @@ impl Styles {
         if r.underline {
             t.push_str(r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#);
         }
+        if let Some(s) = &r.strike {
+            // §20.367 style:text-line-through-style, §20.369 style:text-line-through-type.
+            let kind = if s == "double" { "double" } else { "single" };
+            let _ = write!(
+                t,
+                r#" style:text-line-through-style="solid" style:text-line-through-type="{kind}""#
+            );
+        }
+        match r.caps.as_deref() {
+            Some("small") => t.push_str(r#" fo:font-variant="small-caps""#),
+            Some(_) => t.push_str(r#" fo:text-transform="uppercase""#),
+            None => {}
+        }
+        if r.spacing != 0 {
+            let _ = write!(
+                t,
+                r#" fo:letter-spacing="{}pt""#,
+                fmt_num(f64::from(r.spacing) / 100.0, 2)
+            );
+        }
+        if let Some(c) = &r.highlight {
+            let _ = write!(t, r##" fo:background-color="#{c}""##);
+        }
+        if r.position != 0 {
+            // §20.384 style:text-position: how far, then the size of the characters.
+            let _ = write!(t, r#" style:text-position="{}% 66%""#, r.position);
+        }
         if let Some(sz) = r.size {
             // Hundredths of a point; the reader keeps whole twips (1/20 pt).
             let _ = write!(
@@ -525,28 +695,46 @@ impl Styles {
 fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
     for r in runs {
         let style = styles.text(r);
-        if let Some(s) = &style {
-            let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
+        let math = r
+            .omml
+            .as_deref()
+            .map(|m| format!(r#" bo:omml="{}""#, escape(m)))
+            .unwrap_or_default();
+        let spanned = style.is_some() || !math.is_empty();
+        if spanned {
+            let style = style
+                .map(|s| format!(r#" text:style-name="{s}""#))
+                .unwrap_or_default();
+            let _ = write!(out, "<text:span{style}{math}>");
         }
         let mut inner = String::new();
+        // §7.3.4 text:page-number.
+        let number = r.field == Some(OdpField::PageNumber);
+        if number {
+            inner.push_str("<text:page-number>");
+        }
         for (i, part) in r.text.split('\u{2028}').enumerate() {
             if i > 0 {
                 inner.push_str("<text:line-break/>");
             }
             write_text(&mut inner, part);
         }
-        if let Some(href) = r.link.as_deref().map(escape) {
+        if number {
+            inner.push_str("</text:page-number>");
+        }
+        if let Some(link) = r.link.as_deref() {
+            let (href, own) = (escape(&link_from_package(link)), escape(link));
             // Spaces and breaks say themselves that they are the link's.
             crate::ods::write_links(
                 out,
                 &inner,
                 &format!(r#"xlink:type="simple" xlink:href="{href}""#),
-                &format!(r#" bo:href="{href}""#),
+                &format!(r#" bo:href="{own}""#),
             );
         } else {
             out.push_str(&inner);
         }
-        if style.is_some() {
+        if spanned {
             out.push_str("</text:span>");
         }
     }
@@ -571,7 +759,12 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
             let scheme = p.number_scheme.as_deref().unwrap_or("arabicPeriod");
             Mark::Number(scheme.to_owned(), p.number_start.unwrap_or(1).max(1))
         } else {
-            Mark::Bullet
+            Mark::Bullet(BulletLook {
+                char: p.bullet_char.clone(),
+                font: p.bullet_font.clone(),
+                color: p.bullet_color.clone(),
+                size: p.bullet_size,
+            })
         };
         let depth = if p.bullet || p.level > 0 {
             usize::from(p.level) + 1
@@ -614,7 +807,7 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
                 mark: if indents.is_some() {
                     Mark::None
                 } else {
-                    Mark::Bullet
+                    Mark::Bullet(BulletLook::default())
                 },
                 indents: indents.map(|_| (0, 0)),
             });
@@ -625,7 +818,7 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
                 );
             }
         }
-        match styles.paragraph(p.align.as_deref(), own) {
+        match styles.paragraph(p, own) {
             Some(s) => {
                 let _ = write!(out, r#"<text:p text:style-name="{s}"{id}>"#);
             }
@@ -650,6 +843,8 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
 #[derive(Default)]
 struct Pictures {
     files: Vec<(String, &'static str, Vec<u8>)>,
+    formulas: usize,
+    charts: usize,
 }
 
 impl Pictures {
@@ -661,11 +856,41 @@ impl Pictures {
             "png" => ("png", "image/png"),
             "gif" => ("gif", "image/gif"),
             "bmp" => ("bmp", "image/bmp"),
+            "tiff" | "tif" => ("tiff", "image/tiff"),
+            "emf" => ("emf", "image/x-emf"),
+            "wmf" => ("wmf", "image/x-wmf"),
             _ => ("jpeg", "image/jpeg"),
         };
         let path = format!("Pictures/image{}.{ext}", self.files.len() + 1);
         self.files.push((path.clone(), mime, data.to_vec()));
         path
+    }
+
+    /// A formula as a document of its own (ODF 1.3 Part 2, §3.4 sub-documents): its folder.
+    fn add_formula(&mut self, mathml: &str) -> String {
+        const MIME: &str = "application/vnd.oasis.opendocument.formula";
+        self.formulas += 1;
+        let dir = format!("Formula {}", self.formulas);
+        self.add_object(dir, MIME, mathml)
+    }
+
+    /// A chart as an object of the package (§11); its folder.
+    fn add_chart(&mut self, c: &crate::OdpChart) -> String {
+        self.charts += 1;
+        let dir = format!("Chart {}", self.charts);
+        let xml = crate::ods_chart::own_chart_xml(c);
+        (self.files).extend(crate::ods_chart::object_files(&dir, xml));
+        dir
+    }
+
+    fn add_object(&mut self, dir: String, mime: &'static str, content: &str) -> String {
+        self.files.push((format!("{dir}/"), mime, Vec::new()));
+        self.files.push((
+            format!("{dir}/content.xml"),
+            "text/xml",
+            content.as_bytes().to_vec(),
+        ));
+        dir
     }
 
     /// A video or audio clip stored as `Media/clipN.ext`, with its media type; `None` for an
@@ -773,25 +998,35 @@ fn write_table(out: &mut String, styles: &mut Styles, t: &OdpTable) {
 /// The shape with its click listener (§10.3.19 `office:event-listeners`): the last child but the
 /// text of a drawn shape, after the content of a frame.
 fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &OdpShape, z: usize) {
-    let listener = match (&s.link, &s.action) {
-        (Some(href), _) => format!(
+    let action = match (&s.link, &s.action) {
+        (Some(href), _) => Some(format!(
             r#"show" xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onRequest"#,
-            escape(href)
-        ),
-        (None, Some(action)) => escape(action),
-        (None, None) => return write_drawing(out, styles, pics, s, z),
+            escape(&link_from_package(href))
+        )),
+        (None, Some(action)) => Some(escape(action)),
+        (None, None) => None,
     };
     let mut el = String::new();
     write_drawing(&mut el, styles, pics, s, z);
-    let listener = format!(
-        r#"<office:event-listeners><presentation:event-listener script:event-name="dom:click" presentation:action="{listener}"/></office:event-listeners>"#
-    );
-    let at = el
-        .strip_suffix("</draw:frame>")
-        .map(str::len)
-        .or_else(|| el.find('>').map(|i| i + 1))
-        .unwrap_or(el.len());
-    el.insert_str(at, &listener);
+    let listener = action.map_or_else(String::new, |a| {
+        format!(
+            r#"<office:event-listeners><presentation:event-listener script:event-name="dom:click" presentation:action="{a}"/></office:event-listeners>"#
+        )
+    });
+    let mut alt = String::new();
+    write_alt(&mut alt, &s.alt);
+    // The schema has them in this order after what is in a frame, the other way round before
+    // the text of a drawn shape.
+    if let Some(at) = el.strip_suffix("</draw:frame>").map(str::len) {
+        el.insert_str(at, &(listener + &alt));
+    } else if let Some(at) = el.find('>') {
+        el.insert_str(at + 1, &(alt + &listener));
+    }
+    if !s.name.is_empty() {
+        if let Some(at) = el.find(" draw:z-index=") {
+            el.insert_str(at, &format!(r#" draw:name="{}""#, escape(&s.name)));
+        }
+    }
     out.push_str(&el);
 }
 
@@ -815,9 +1050,18 @@ fn write_drawing(
         out.push_str("</draw:frame>");
         return;
     }
-    let style = styles.graphic(s);
+    let style = styles.graphic(s, pics);
     let class = s.class.as_deref().map_or_else(String::new, |c| {
-        format!(r#" presentation:class="{}""#, escape(c))
+        format!(
+            r#" presentation:class="{}"{}"#,
+            escape(c),
+            // §19.401 presentation:placeholder: nothing in it yet.
+            if s.vacant {
+                r#" presentation:placeholder="true""#
+            } else {
+                ""
+            }
+        )
     });
     if s.geometry == "line" {
         // §10.3.3 draw:line between the ends of the box's diagonal (top left to bottom
@@ -851,6 +1095,14 @@ fn write_drawing(
     let place = position(s);
     if let Some((data, ext)) = &s.image {
         let path = pics.add(data, ext);
+        // §10.4.6 draw:object: the formula or chart, the image after it for who does not know it.
+        let object = (s.math.as_deref().map(|m| pics.add_formula(m)))
+            .or_else(|| s.chart.as_ref().map(|c| pics.add_chart(c)));
+        let object = object.map_or_else(String::new, |dir| {
+            format!(
+                r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+            )
+        });
         // §10.4.7 draw:plugin plays the clip; the image after it is the poster other
         // readers show.
         let plugin = s
@@ -865,7 +1117,7 @@ fn write_drawing(
             });
         let _ = write!(
             out,
-            r#"<draw:frame draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}>{plugin}<draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            r#"<draw:frame draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}>{object}{plugin}<draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
             escape(&path)
         );
         return;
@@ -907,21 +1159,31 @@ fn write_drawing(
             ""
         }
     );
-    if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty() && !named) {
-        // §19.145 draw:enhanced-path in a view box of the shape's own size in EMU
-        // (§19.570 svg:viewBox), no shape type (`non-primitive`).
-        let _ = write!(
-            out,
-            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror} draw:enhanced-path="{}"/></draw:custom-shape>"#,
-            s.cx.max(1),
-            s.cy.max(1),
-            enhanced_path(paths)
-        );
-        return;
-    }
+    // The preset and its adjust values, for this reader.
+    let own = if matches!(s.geometry.as_str(), "" | "rect") {
+        String::new()
+    } else {
+        let mut a = format!(r#" bo:preset="{}""#, escape(&s.geometry));
+        if !s.adjust.is_empty() {
+            let list: Vec<String> = s.adjust.iter().map(|(n, v)| format!("{n}={v}")).collect();
+            let _ = write!(a, r#" bo:adjust="{}""#, escape(&list.join(" ")));
+        }
+        a
+    };
+    // The outline goes along with every shape, a named one too: see [`crate::outline`].
+    let outline = match s.path.as_ref().filter(|p| !p.is_empty()) {
+        Some(paths) => crate::outline::attributes(paths, s.text_area, s.cx, s.cy),
+        None => crate::outline::preset_attributes(&s.geometry, &s.adjust, s.cx, s.cy),
+    };
+    // No shape type (`non-primitive`) for a free outline.
+    let kind = if named || s.path.as_ref().is_none_or(Vec::is_empty) {
+        format!(r#" draw:type="{kind}""#)
+    } else {
+        String::new()
+    };
     let _ = write!(
         out,
-        r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600"{mirror} draw:type="{kind}"/></draw:custom-shape>"#
+        "<draw:enhanced-geometry{mirror}{kind}{own}{outline}/></draw:custom-shape>"
     );
 }
 
@@ -978,33 +1240,128 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
     a
 }
 
-/// The `draw:enhanced-path` of free outlines (§19.145: `M L Q C Z`, `F` nofill and `S`
-/// nostroke for the sub-path set, `N` ending it).
-fn enhanced_path(paths: &[crate::odp_shapes::OdpPath]) -> String {
-    use crate::odp_shapes::OdpSeg;
-    let mut d = String::new();
-    for p in paths {
-        for seg in &p.segs {
-            if !d.is_empty() {
-                d.push(' ');
-            }
-            let _ = match *seg {
-                OdpSeg::Move(x, y) => write!(d, "M {x} {y}"),
-                OdpSeg::Line(x, y) => write!(d, "L {x} {y}"),
-                OdpSeg::Quad(a, b, x, y) => write!(d, "Q {a} {b} {x} {y}"),
-                OdpSeg::Cubic(a, b, c, e, x, y) => write!(d, "C {a} {b} {c} {e} {x} {y}"),
-                OdpSeg::Close => write!(d, "Z"),
-            };
-        }
-        if !p.fill {
-            d.push_str(" F");
-        }
-        if !p.stroke {
-            d.push_str(" S");
-        }
-        d.push_str(" N");
+/// `draw:fill` of the page style of a slide or master page.
+fn background_attrs(
+    styles: &mut Styles,
+    color: Option<&String>,
+    gradient: Option<&OdpGradient>,
+    picture: Option<String>,
+) -> String {
+    if let Some(p) = picture {
+        return p;
     }
-    d
+    if let Some(g) = gradient {
+        let name = styles.gradient(g);
+        return format!(r#" draw:fill="gradient" draw:fill-gradient-name="{name}""#);
+    }
+    color.map_or_else(String::new, |c| {
+        format!(r##" draw:fill="solid" draw:fill-color="#{c}""##)
+    })
+}
+
+/// `draw:style-name` with a page style of these properties; empty without any.
+fn page_style(styles: &mut Styles, props: &str) -> String {
+    if props.is_empty() {
+        return String::new();
+    }
+    let name = styles.get(
+        "drawing-page",
+        "dp",
+        format!("<style:drawing-page-properties{props}/>"),
+    );
+    format!(r#" draw:style-name="{name}""#)
+}
+
+/// `style:name` of master page `i` of the deck.
+fn master_name(i: Option<usize>) -> String {
+    i.map_or_else(|| "Default".to_owned(), |i| format!("Master{}", i + 1))
+}
+
+/// §10.3.17 `svg:title`, §10.3.18 `svg:desc`.
+fn write_alt(out: &mut String, alt: &[String]) {
+    for (tag, v) in ["title", "desc"].iter().zip(alt) {
+        if !v.is_empty() {
+            let _ = write!(out, "<svg:{tag}>{}</svg:{tag}>", escape(v));
+        }
+    }
+}
+
+/// Closes the groups (§10.3.15 `draw:g`) `s` is not in and opens those it is in.
+fn write_groups<'a>(
+    out: &mut String,
+    open: &mut &'a [u32],
+    s: &'a [u32],
+    looks: &[crate::odp_shapes::OdpGroup],
+) {
+    let same = open.iter().zip(s).take_while(|(a, b)| a == b).count();
+    out.push_str(&"</draw:g>".repeat(open.len() - same));
+    for (i, number) in s[same..].iter().enumerate() {
+        // Groups in each other that start at one shape can have one number: inner ones are first.
+        let outer = s[same..][..i].iter().filter(|n| *n == number).count();
+        let look = (looks.iter().rev())
+            .filter(|g| g.number == *number)
+            .nth(outer);
+        match look.filter(|g| !g.name.is_empty()) {
+            Some(g) => {
+                let _ = write!(out, r#"<draw:g draw:name="{}">"#, escape(&g.name));
+            }
+            None => out.push_str("<draw:g>"),
+        }
+        write_alt(out, look.map_or(&[], |g| &g.alt[..]));
+    }
+    *open = s;
+}
+
+/// A master page (§16.9 `style:master-page`): its background, shapes and placeholders.
+fn write_master(
+    out: &mut String,
+    styles: &mut Styles,
+    pics: &mut Pictures,
+    m: &OdpMaster,
+    i: usize,
+) {
+    let bg = &m.background;
+    let picture = bg.picture.as_ref().map(|p| styles.picture_fill(pics, p));
+    let props = background_attrs(styles, bg.color.as_ref(), bg.gradient.as_ref(), picture);
+    let style = page_style(styles, &props);
+    let _ = write!(
+        out,
+        r#"<style:master-page style:name="{}" style:page-layout-name="PM1"{style}>"#,
+        master_name(Some(i))
+    );
+    let mut open: &[u32] = &[];
+    for (z, s) in m.shapes.iter().enumerate() {
+        write_groups(out, &mut open, &s.group, &s.group_looks);
+        write_shape(out, styles, pics, s, z);
+    }
+    write_groups(out, &mut open, &[], &[]);
+    out.push_str("</style:master-page>");
+}
+
+/// A comment (§14.1 `office:annotation`). ODF 1.3 has no place for one on a page: it stands in
+/// the namespace LibreOffice reads and writes it in.
+fn write_comment(out: &mut String, c: &OdpComment) {
+    out.push_str("<officeooo:annotation");
+    if let Some((x, y)) = c.pos {
+        let _ = write!(out, r#" svg:x="{}" svg:y="{}""#, pt(x), pt(y));
+    }
+    for (name, on) in [("reply", c.reply), ("resolved", c.resolved)] {
+        if on {
+            let _ = write!(out, r#" bo:{name}="true""#);
+        }
+    }
+    out.push('>');
+    for (tag, v) in [("creator", &c.author), ("date", &c.date)] {
+        if !v.is_empty() {
+            let _ = write!(out, "<dc:{tag}>{}</dc:{tag}>", escape(v));
+        }
+    }
+    for line in c.text.lines() {
+        out.push_str("<text:p>");
+        write_text(out, line);
+        out.push_str("</text:p>");
+    }
+    out.push_str("</officeooo:annotation>");
 }
 
 fn write_slide(
@@ -1020,17 +1377,16 @@ fn write_slide(
     } else {
         slide.name.clone()
     };
-    let bg_gradient = slide
-        .background_gradient
+    let picture = slide
+        .background_picture
         .as_ref()
-        .map(|g| styles.gradient(g));
-    let mut props = if let Some(name) = bg_gradient {
-        format!(r#" draw:fill="gradient" draw:fill-gradient-name="{name}""#)
-    } else {
-        slide.background.as_ref().map_or_else(String::new, |c| {
-            format!(r##" draw:fill="solid" draw:fill-color="#{c}""##)
-        })
-    };
+        .map(|p| styles.picture_fill(pics, p));
+    let mut props = background_attrs(
+        styles,
+        slide.background.as_ref(),
+        slide.background_gradient.as_ref(),
+        picture,
+    );
     if let Some(t) = &slide.transition {
         props.push_str(&transition_attrs(t));
     }
@@ -1038,30 +1394,25 @@ fn write_slide(
         // ODF 1.3 Part 3 presentation:visibility: the page is left out of the show.
         props.push_str(r#" presentation:visibility="hidden""#);
     }
-    let bg = (!props.is_empty()).then(|| {
-        styles.get(
-            "drawing-page",
-            "dp",
-            format!("<style:drawing-page-properties{props}/>"),
-        )
-    });
+    if slide.master.is_some() {
+        // §20.232 presentation:background-visible, §20.231 presentation:background-objects-visible.
+        let _ = write!(
+            props,
+            r#" presentation:background-visible="true" presentation:background-objects-visible="{}""#,
+            !slide.hide_master_shapes
+        );
+    }
+    let bg = page_style(styles, &props);
     let _ = write!(
         out,
-        r#"<draw:page draw:name="{}"{} draw:master-page-name="Default">"#,
+        r#"<draw:page draw:name="{}"{bg} draw:master-page-name="{}">"#,
         escape(&name),
-        bg.map_or_else(String::new, |s| format!(r#" draw:style-name="{s}""#))
+        master_name(slide.master)
     );
     let mut open: &[u32] = &[];
     for (z, s) in slide.shapes.iter().enumerate() {
         // §10.3.15 draw:g around the shapes of a group; positions stay those of the page.
-        let same = open
-            .iter()
-            .zip(&s.group)
-            .take_while(|(a, b)| a == b)
-            .count();
-        out.push_str(&"</draw:g>".repeat(open.len() - same));
-        out.push_str(&"<draw:g>".repeat(s.group.len() - same));
-        open = &s.group;
+        write_groups(out, &mut open, &s.group, &s.group_looks);
         let animated = slide.animations.iter().any(|a| a.shapes.contains(&z));
         if !animated {
             write_shape(out, styles, pics, s, z);
@@ -1084,8 +1435,11 @@ fn write_slide(
         ));
         styles.paragraph_ids = None;
     }
-    out.push_str(&"</draw:g>".repeat(open.len()));
+    write_groups(out, &mut open, &[], &[]);
     crate::odp_anim::write_animations(out, i, &slide.animations);
+    for c in &slide.comments {
+        write_comment(out, c);
+    }
     if !slide.notes.is_empty() {
         // §16.33 presentation:notes: the slide's thumbnail above its notes.
         let notes = OdpShape {
@@ -1126,21 +1480,25 @@ fn write_slide(
 pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
     let mut styles = Styles::default();
     let mut pics = Pictures::default();
+    let mut masters = String::new();
+    for (i, m) in deck.masters.iter().enumerate() {
+        write_master(&mut masters, &mut styles, &mut pics, m, i);
+    }
+    if deck.masters.is_empty() || deck.slides.iter().any(|s| s.master.is_none()) {
+        let _ = write!(
+            masters,
+            r#"<style:master-page style:name="{}" style:page-layout-name="PM1"/>"#,
+            master_name(None)
+        );
+    }
+    let of_masters = styles.take_automatic();
     let mut body = String::new();
     for (i, slide) in deck.slides.iter().enumerate() {
         write_slide(&mut body, &mut styles, &mut pics, slide, i, deck);
     }
-    let mut fonts = String::new();
-    for (i, f) in styles.fonts.iter().enumerate() {
-        let _ = write!(
-            fonts,
-            r#"<style:font-face style:name="F{}" svg:font-family="{}"/>"#,
-            i + 1,
-            escape(&format!("'{f}'"))
-        );
-    }
+    let fonts = styles.fonts_xml();
     let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} {NS_PRESENTATION}><office:font-face-decls>{fonts}</office:font-face-decls><office:automatic-styles>{}{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} {NS_PRESENTATION}>{fonts}<office:automatic-styles>{}{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>",
         crate::odt_write::XMLNS,
         styles.xml,
         styles.lists_xml()
@@ -1151,9 +1509,12 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
         "landscape"
     };
     let doc_styles = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}><office:styles>{}</office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}>{fonts}<office:styles>{}</office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout>{of_masters}</office:automatic-styles><office:master-styles>{masters}</office:master-styles></office:document-styles>",
         crate::odt_write::XMLNS,
-        styles.gradients_xml() + &styles.hatches_xml() + &styles.lines_xml(),
+        styles.gradients_xml()
+            + &styles.hatches_xml()
+            + &styles.images_xml()
+            + &styles.lines_xml(),
         pt(deck.width),
         pt(deck.height)
     );
@@ -1172,7 +1533,7 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::read_odp_deck;
+    use crate::{read_odp_deck, OdpBackground};
 
     fn png() -> Vec<u8> {
         // A 1×1 PNG is enough: the reader recognises pictures by their signature.
@@ -1303,12 +1664,14 @@ mod tests {
                             ..OdpShape::default()
                         },
                     ],
+                    ..OdpSlide::default()
                 },
                 OdpSlide {
                     name: "Trang 2".into(),
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         assert_eq!(crate::detect_mimetype(&bytes).as_deref(), Some(MIME_ODP));
@@ -1333,6 +1696,132 @@ mod tests {
         assert_eq!(again.slides[1], back.slides[1]);
         assert_eq!(again.slides[0].notes, back.slides[0].notes);
         assert_eq!(again.slides[0].shapes.len(), back.slides[0].shapes.len());
+    }
+
+    #[test]
+    fn master_pages_and_spacing_round_trip() {
+        let run = |t: &str| OdpRun {
+            text: t.into(),
+            size: Some(2000),
+            ..OdpRun::default()
+        };
+        let line = |level: u8| OdpParagraph {
+            runs: vec![run("Text")],
+            level,
+            bullet: true,
+            margin_left: Some(228_600 * (i64::from(level) + 1)),
+            indent: Some(-228_600),
+            line_spacing: Some(OdpSpacing::Percent(90_000)),
+            space_before: Some(OdpSpacing::Points(1000 - 500 * i32::from(level))),
+            space_after: Some(OdpSpacing::Points(0)),
+            bullet_char: (level == 1).then(|| "–".to_owned()),
+            bullet_color: (level == 1).then(|| "C00000".to_owned()),
+            ..OdpParagraph::default()
+        };
+        let place = |class: &str, y: i64, paragraphs: Vec<OdpParagraph>| OdpShape {
+            geometry: "rect".into(),
+            class: Some(class.into()),
+            x: 635_000,
+            y,
+            cx: 6_350_000,
+            cy: 1_270_000,
+            fill: Paint::None,
+            stroke: Paint::None,
+            insets: Some([127_000, 0, 63_500, 25_400]),
+            paragraphs,
+            ..OdpShape::default()
+        };
+        let band = OdpShape {
+            geometry: "rect".into(),
+            cx: 9_144_000,
+            cy: 254_000,
+            fill: Paint::Solid("336699".into()),
+            stroke: Paint::None,
+            ..OdpShape::default()
+        };
+        let master = |color: &str, shapes: Vec<OdpShape>| OdpMaster {
+            shapes,
+            background: OdpBackground {
+                color: Some(color.into()),
+                ..OdpBackground::default()
+            },
+            ..OdpMaster::default()
+        };
+        let title = OdpParagraph {
+            runs: vec![run("Title")],
+            align: Some("ctr".into()),
+            ..OdpParagraph::default()
+        };
+        let mut text = line(0);
+        text.runs = vec![
+            run("x"),
+            OdpRun {
+                position: 30,
+                ..run("2")
+            },
+            OdpRun {
+                position: -25,
+                ..run("i")
+            },
+        ];
+        let deck = OdpDeck {
+            width: 9_144_000,
+            height: 6_858_000,
+            masters: vec![
+                master("FFFFFF", vec![band, place("title", 635_000, vec![title])]),
+                master(
+                    "102030",
+                    vec![place("outline", 2_540_000, vec![line(0), line(1)])],
+                ),
+            ],
+            slides: vec![
+                OdpSlide {
+                    name: "one".into(),
+                    master: Some(1),
+                    shapes: vec![place("outline", 2_540_000, vec![text])],
+                    ..OdpSlide::default()
+                },
+                OdpSlide {
+                    name: "two".into(),
+                    master: Some(0),
+                    hide_master_shapes: true,
+                    background: Some("FFFF00".into()),
+                    ..OdpSlide::default()
+                },
+            ],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        // The masters come back in the order the slides use them.
+        let [dark, white] = &back.masters[..] else {
+            panic!("{} masters", back.masters.len());
+        };
+        assert_eq!(dark.background.color.as_deref(), Some("102030"));
+        assert_eq!(white.background.color.as_deref(), Some("FFFFFF"));
+        assert_eq!(white.shapes[0].fill, Paint::Solid("336699".into()));
+        assert_eq!(
+            white.title.as_ref().unwrap().paragraph.align.as_deref(),
+            Some("ctr")
+        );
+        assert_eq!(dark.body.len(), 2);
+        let second = &dark.body[1].paragraph;
+        assert_eq!(second.bullet_char.as_deref(), Some("–"));
+        assert_eq!(second.bullet_color.as_deref(), Some("C00000"));
+        assert_eq!(second.space_before, Some(OdpSpacing::Points(500)));
+        let [one, two] = &back.slides[..] else {
+            panic!("slides");
+        };
+        assert_eq!((one.master, two.master), (Some(0), Some(1)));
+        assert_eq!(one.background, None);
+        assert!(!one.hide_master_shapes && two.hide_master_shapes);
+        assert_eq!(two.background.as_deref(), Some("FFFF00"));
+        let s = &one.shapes[0];
+        assert_eq!(s.insets, Some([127_000, 0, 63_500, 25_400]));
+        let p = &s.paragraphs[0];
+        assert_eq!(p.line_spacing, Some(OdpSpacing::Percent(90_000)));
+        assert_eq!(p.space_before, Some(OdpSpacing::Points(1000)));
+        assert_eq!(p.space_after, Some(OdpSpacing::Points(0)));
+        let positions: Vec<i32> = p.runs.iter().map(|r| r.position).collect();
+        assert_eq!(positions, [0, 30, -25]);
     }
 
     #[test]
@@ -1388,6 +1877,7 @@ mod tests {
                     ],
                 },
             ],
+            ..OdpTable::default()
         };
         let deck = OdpDeck {
             width: 12_192_000,
@@ -1405,6 +1895,7 @@ mod tests {
                 name: "page1".into(),
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0], deck.slides[0]);
@@ -1457,6 +1948,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let styles = crate::package::OdfPackage::read(&bytes).unwrap();
@@ -1498,6 +1990,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let pkg = crate::package::OdfPackage::read(&bytes).unwrap();
@@ -1575,6 +2068,7 @@ mod tests {
                 ],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         let s = &back.slides[0].shapes;
@@ -1619,7 +2113,7 @@ mod tests {
     }
 
     #[test]
-    fn enhanced_paths_with_formulas_or_arcs_are_not_read_as_points() {
+    fn enhanced_paths_are_read_as_points() {
         let doc = |d: &str| {
             format!(
                 r#"<draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:enhanced-path="{d}"/></draw:custom-shape>"#
@@ -1644,8 +2138,24 @@ mod tests {
             (x - 720_000).abs() < 200 && (y - 720_000).abs() < 200,
             "{x} {y}"
         );
+        // A formula the geometry does not have.
         assert!(read("M ?f0 0 L 100 100 N").is_none());
-        assert!(read("M 0 0 U 50 50 50 50 0 360 N").is_none());
+        // §19.145 `U`: a whole ellipse in four curves from its right end.
+        let p = read("U 50 50 50 50 0 360 N").unwrap();
+        assert_eq!(p[0].segs.len(), 5, "{p:?}");
+    }
+
+    #[test]
+    fn the_place_of_the_text_round_trips() {
+        let body = r#"<draw:page draw:name="p"><draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:text-areas="25 50 75 100" draw:enhanced-path="M 0 100 L 50 0 100 100 Z N"/></draw:custom-shape></draw:page>"#;
+        let deck = read_odp_deck(&crate::odp_shapes::tests::odp_package(body, &[])).unwrap();
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        for d in [&deck, &back] {
+            let area = d.slides[0].shapes[0].text_area.unwrap();
+            for (v, want) in area.iter().zip([180_000, 360_000, 540_000, 720_000]) {
+                assert!((v - want).abs() < 200, "{area:?}");
+            }
+        }
     }
 
     #[test]
@@ -1658,6 +2168,7 @@ mod tests {
             dots2: 2,
             dots2_length: 100,
             distance: 300,
+            foreign: false,
         };
         let arrow = |kind: &str| OdpMarker {
             kind: kind.into(),
@@ -1681,6 +2192,7 @@ mod tests {
                 }],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         let l = &back.slides[0].shapes[0];
@@ -1718,6 +2230,7 @@ mod tests {
                 }],
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].shapes[0].shadow.as_ref(), Some(&shadow));
@@ -1739,6 +2252,24 @@ mod tests {
             cy: 300_000,
             group: group.to_vec(),
             ..OdpShape::default()
+        };
+        let look = crate::odp_shapes::OdpGroup {
+            number: 1,
+            name: "A & B".into(),
+            alt: ["Khối".into(), "Hai khối".into()],
+        };
+        let within = |name: &str| crate::odp_shapes::OdpGroup {
+            number: 4,
+            name: name.into(),
+            ..crate::odp_shapes::OdpGroup::default()
+        };
+        let nested = OdpShape {
+            group_looks: vec![within("Inner"), within("Outer")],
+            ..shape(508_000, &[4, 4])
+        };
+        let named = OdpShape {
+            group_looks: vec![look.clone()],
+            ..shape(127_000, &[1])
         };
         let href = "https://example.com/a?b=1&c=\"2\"";
         let mut linked = shape(0, &[]);
@@ -1765,10 +2296,10 @@ mod tests {
                     // Two groups next to each other, the first with a group inside.
                     shapes: vec![
                         linked,
-                        shape(127_000, &[1]),
+                        named,
                         shape(254_000, &[1, 2]),
                         shape(381_000, &[1, 2]),
-                        shape(508_000, &[4]),
+                        nested,
                         shape(635_000, &[4]),
                         shape(762_000, &[]),
                     ],
@@ -1780,6 +2311,7 @@ mod tests {
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let bytes = write_odp_deck(&deck).unwrap();
         let back = read_odp_deck(&bytes).unwrap();
@@ -1805,6 +2337,9 @@ mod tests {
             .iter()
             .map(|s| (s.x, s.group.clone()))
             .collect();
+        assert_eq!(back.slides[0].shapes[1].group_looks, [look]);
+        let looks = &back.slides[0].shapes[4].group_looks;
+        assert_eq!(looks[..], [within("Inner"), within("Outer")]);
         assert_eq!(
             groups,
             [
@@ -1812,7 +2347,7 @@ mod tests {
                 (127_000, vec![1]),
                 (254_000, vec![1, 2]),
                 (381_000, vec![1, 2]),
-                (508_000, vec![4]),
+                (508_000, vec![4, 4]),
                 (635_000, vec![4]),
                 (762_000, vec![]),
             ]
@@ -1852,6 +2387,7 @@ mod tests {
                     ..OdpSlide::default()
                 },
             ],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].transition.as_ref(), Some(&t));
@@ -1887,6 +2423,7 @@ mod tests {
                     trigger: trigger.into(),
                     delay_ms: 0,
                     dur_ms: 500,
+                    preset: None,
                 }
             };
         let mut delayed = anim(vec![2], false, "zoom", None, "after-previous");
@@ -1902,7 +2439,7 @@ mod tests {
             anim(vec![0], false, "appear", None, "after-previous"),
             OdpAnim {
                 class: OdpAnimClass::Emphasis,
-                ..anim(vec![1], false, "spin", None, "on-click")
+                ..anim(vec![1], false, "spin", Some("cw"), "on-click")
             },
             OdpAnim {
                 class: OdpAnimClass::Emphasis,
@@ -1949,8 +2486,56 @@ mod tests {
                 animations: animations.clone(),
                 ..OdpSlide::default()
             }],
+            ..OdpDeck::default()
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].animations, animations);
+    }
+
+    /// Measured: a program drops every shape of a slide when a shape type of one of them comes
+    /// without its outline.
+    #[test]
+    fn shape_types_come_with_their_outline() {
+        use crate::odp_shapes::{OdpPath, OdpSeg};
+        let of = |geometry: &str, path| OdpShape {
+            geometry: geometry.into(),
+            cx: 200,
+            cy: 100,
+            path,
+            ..OdpShape::default()
+        };
+        let line = vec![OdpPath {
+            segs: vec![OdpSeg::Move(0, 0), OdpSeg::Line(200, 100), OdpSeg::Close],
+            fill: true,
+            stroke: true,
+        }];
+        let round = OdpShape {
+            adjust: vec![("adj".into(), 40_000)],
+            ..of("roundRect", Some(line.clone()))
+        };
+        let vacant = OdpShape {
+            class: Some("title".into()),
+            vacant: true,
+            ..of("rect", None)
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                shapes: vec![of("rect", None), round, of("heart", Some(line)), vacant],
+                ..OdpSlide::default()
+            }],
+            ..OdpDeck::default()
+        };
+        let odp = write_odp_deck(&deck).unwrap();
+        let pkg = OdfPackage::read(&odp).unwrap();
+        let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap());
+        assert_eq!(xml.matches("<draw:enhanced-geometry").count(), 3);
+        assert_eq!(xml.matches("draw:enhanced-path=").count(), 3);
+        let back = &read_odp_deck(&odp).unwrap().slides[0].shapes;
+        let list: Vec<_> = back.iter().map(|s| s.geometry.as_str()).collect();
+        assert_eq!(list, ["rect", "roundRect", "heart", "rect"]);
+        assert_eq!(back[1].adjust, [("adj".to_owned(), 40_000)]);
+        assert!(back[3].vacant && !back[0].vacant);
     }
 }

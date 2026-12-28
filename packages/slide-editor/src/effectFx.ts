@@ -1,5 +1,6 @@
 import type { SlideAnimInfo, SlideEffectPlay, SlideEffectTrack } from '@blueoffice/platform';
-import { rectsPolygon } from './transitionFx';
+import { filterMask } from './softEdge';
+import { polygonsClip } from './transitionFx';
 
 /**
  * Keyframes of an animation effect from its behaviours (ECMA-376 Part 1, §19.5, read by the engine
@@ -76,67 +77,110 @@ function along(points: [number, number][], p: number): [number, number] {
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
+type Point = [number, number];
+
+const rect = (u0: number, v0: number, u1: number, v1: number): Point[] => [
+  [clamp(u0), clamp(v0)],
+  [clamp(u1), clamp(v0)],
+  [clamp(u1), clamp(v1)],
+  [clamp(u0), clamp(v1)],
+];
+
+/** The part of a convex polygon inside the unit box, always `points.length + 4` points long. */
+function inBox(points: Point[]): Point[] {
+  const count = points.length + 4;
+  let out = points;
+  for (const [axis, edge, sign] of [
+    [0, 0, 1],
+    [0, 1, -1],
+    [1, 0, 1],
+    [1, 1, -1],
+  ] as const) {
+    const next: Point[] = [];
+    out.forEach((b, i) => {
+      const a = out[(i || out.length) - 1] ?? b;
+      const [da, db] = [(a[axis] - edge) * sign, (b[axis] - edge) * sign];
+      if (da >= 0 !== db >= 0) {
+        const k = da / (da - db);
+        next.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+      }
+      if (db >= 0) next.push(b);
+    });
+    out = next;
+  }
+  const last: Point = out.at(-1) ?? [0.5, 0.5];
+  return Array.from({ length: count }, (_, i) => out[i] ?? last);
+}
+
+/** Pie sectors around the centre from `from` over `sweep` degrees, clockwise from 12 o'clock. */
+function sector(from: number, sweep: number): Point[][] {
+  const at = (deg: number): Point => {
+    const a = (deg * Math.PI) / 180;
+    return [0.5 + 2 * Math.sin(a), 0.5 - 2 * Math.cos(a)];
+  };
+  // Pieces of at most 90° are convex and reach the corners.
+  return Array.from({ length: 4 }, (_, i) => {
+    const [a, b] = [from + (sweep * i) / 4, from + (sweep * (i + 1)) / 4];
+    return inBox([[0.5, 0.5], at(a), at((a + b) / 2), at(b)]);
+  });
+}
+
 /**
- * The shown part of the shape box `[x, y, w, h]` (slide fractions) for §19.5.3 filter `filter` at
- * progress `p` of an entrance (an exit shows the part of `1 − p`): rectangles of a fixed count per
- * filter so the polygons interpolate.
+ * What §19.5.3 filter `filter` has brought in at progress `p` of an entrance, as polygons that do
+ * not overlap in fractions of the shape box; their number and points stay the same from frame to
+ * frame so the clip interpolates. Which side or corner a filter starts from was measured in the
+ * frames of an exported show: `wipe(down)` begins at the bottom edge, the `in` filters close from
+ * the edges to the centre.
  */
-export function filterRects(filter: string, p: number, [x, y, w, h]: Rect): Rect[] {
-  const box = (u0: number, v0: number, u1: number, v1: number): Rect => [
-    x + w * clamp(u0),
-    y + h * clamp(v0),
-    x + w * clamp(u1),
-    y + h * clamp(v1),
-  ];
+export function filterShape(filter: string, p: number): Point[][] {
   const [name, sub = ''] = filter.replace(')', '').split('(');
+  const inward = sub.startsWith('in');
   switch (name) {
     case 'wipe':
       return [
-        sub === 'down'
-          ? box(0, 0, 1, p)
-          : sub === 'right'
-            ? box(0, 0, p, 1)
-            : sub === 'left'
-              ? box(1 - p, 0, 1, 1)
-              : box(0, 1 - p, 1, 1),
+        sub === 'up'
+          ? rect(0, 0, 1, p)
+          : sub === 'left'
+            ? rect(0, 0, p, 1)
+            : sub === 'right'
+              ? rect(1 - p, 0, 1, 1)
+              : rect(0, 1 - p, 1, 1),
       ];
     case 'slide':
       // The part that has slid into the box from that side.
       return [
         sub === 'fromTop'
-          ? box(0, 0, 1, p)
+          ? rect(0, 0, 1, p)
           : sub === 'fromLeft'
-            ? box(0, 0, p, 1)
+            ? rect(0, 0, p, 1)
             : sub === 'fromRight'
-              ? box(1 - p, 0, 1, 1)
-              : box(0, 1 - p, 1, 1),
+              ? rect(1 - p, 0, 1, 1)
+              : rect(0, 1 - p, 1, 1),
       ];
     case 'blinds': {
       const n = 6;
       return Array.from({ length: n }, (_, i) =>
-        sub === 'vertical' ? box(i / n, 0, (i + p) / n, 1) : box(0, i / n, 1, (i + p) / n),
+        sub === 'vertical' ? rect(i / n, 0, (i + p) / n, 1) : rect(0, i / n, 1, (i + p) / n),
       );
     }
     case 'randombar': {
-      const n = 12;
-      const order = [5, 2, 9, 0, 7, 11, 3, 8, 1, 10, 4, 6];
+      const n = 36;
       return Array.from({ length: n }, (_, i) => {
-        const on = (order[i] ?? 0) < p * n;
-        return sub === 'vertical'
-          ? box(i / n, 0, on ? (i + 1) / n : i / n, 1)
-          : box(0, i / n, 1, on ? (i + 1) / n : i / n);
+        const end = (i + ((i * 23) % n < p * n ? 1 : 0)) / n;
+        return sub === 'vertical' ? rect(i / n, 0, end, 1) : rect(0, i / n, 1, end);
       });
     }
     case 'checkerboard': {
-      const [c, r] = [6, 4];
-      const out: Rect[] = [];
-      for (let j = 0; j < r; j++) {
-        for (let i = 0; i < c; i++) {
-          const q = clamp((p - ((i + j) % 2) * 0.5) * 2);
+      // Every other row (column) of squares is half a square on.
+      const n = 6;
+      const out: Point[][] = [];
+      for (let j = 0; j < n; j++) {
+        for (let i = -1; i < n; i++) {
+          const a = i + (j % 2) / 2;
           out.push(
             sub === 'down'
-              ? box(i / c, j / r, (i + 1) / c, (j + q) / r)
-              : box(i / c, j / r, (i + q) / c, (j + 1) / r),
+              ? rect(j / n, a / n, (j + 1) / n, (a + p) / n)
+              : rect(a / n, j / n, (a + p) / n, (j + 1) / n),
           );
         }
       }
@@ -144,63 +188,79 @@ export function filterRects(filter: string, p: number, [x, y, w, h]: Rect): Rect
     }
     case 'barn': {
       // In: from both edges inwards; out: from the middle outwards.
-      const inward = sub.startsWith('in');
-      const vert = sub.endsWith('Vertical');
-      if (inward) {
-        return vert
-          ? [box(0, 0, p / 2, 1), box(1 - p / 2, 0, 1, 1)]
-          : [box(0, 0, 1, p / 2), box(0, 1 - p / 2, 1, 1)];
-      }
-      return vert
-        ? [box(0.5 - p / 2, 0, 0.5, 1), box(0.5, 0, 0.5 + p / 2, 1)]
-        : [box(0, 0.5 - p / 2, 1, 0.5), box(0, 0.5, 1, 0.5 + p / 2)];
+      const [a, b] = inward ? [0, p / 2] : [0.5 - p / 2, 0.5];
+      return sub.endsWith('Vertical')
+        ? [rect(a, 0, b, 1), rect(1 - b, 0, 1 - a, 1)]
+        : [rect(0, a, 1, b), rect(0, 1 - b, 1, 1 - a)];
     }
-    case 'box':
+    case 'box': {
+      const a = inward ? p / 2 : 0.5 - p / 2;
+      return inward
+        ? [rect(0, 0, 1, a), rect(0, 1 - a, 1, 1), rect(0, a, a, 1 - a), rect(1 - a, a, 1, 1 - a)]
+        : [rect(a, a, 1 - a, 1 - a)];
+    }
+    case 'plus': {
+      // A cross that widens, or four squares growing from the corners.
+      const a = inward ? p / 2 : 0.5 - p / 2;
+      return inward
+        ? [rect(0, 0, a, a), rect(1 - a, 0, 1, a), rect(0, 1 - a, a, 1), rect(1 - a, 1 - a, 1, 1)]
+        : [rect(a, 0, 1 - a, 1), rect(0, a, a, 1 - a), rect(1 - a, a, 1, 1 - a)];
+    }
     case 'circle':
-    case 'diamond':
-    case 'plus':
-      // Grows from the centre (in) or closes in from the edges (out), as a box.
-      return sub === 'out'
-        ? [
-            box(0, 0, 1, p / 2),
-            box(0, 1 - p / 2, 1, 1),
-            box(0, 0, p / 2, 1),
-            box(1 - p / 2, 0, 1, 1),
-          ]
-        : [
-            box(0.5 - p / 2, 0.5 - p / 2, 0.5 + p / 2, 0.5 + p / 2),
-            box(0.5, 0.5, 0.5, 0.5),
-            box(0.5, 0.5, 0.5, 0.5),
-            box(0.5, 0.5, 0.5, 0.5),
-          ];
-    case 'strips': {
-      // Diagonal steps from a corner.
-      const n = 8;
-      const fromRight = sub.endsWith('Left');
-      const fromBottom = sub.startsWith('up');
-      return Array.from({ length: n }, (_, i) => {
-        const q = clamp(p * 2 - i / n);
-        const [u0, u1] = fromRight ? [1 - q, 1] : [0, q];
-        const [v0, v1] = fromBottom ? [1 - (i + 1) / n, 1 - i / n] : [i / n, (i + 1) / n];
-        return box(u0, v0, u1, v1);
-      });
+    case 'diamond': {
+      // Its edge passes through the corners when all of the box is inside.
+      const corners = name === 'circle' ? 48 : 4;
+      const r = (inward ? 1 - p : p) * (name === 'circle' ? Math.SQRT1_2 : 1);
+      const round = inBox(
+        Array.from({ length: corners }, (_, i): Point => {
+          const a = (i * 2 * Math.PI) / corners;
+          return [0.5 + r * Math.sin(a), 0.5 - r * Math.cos(a)];
+        }),
+      );
+      return inward ? [rect(0, 0, 1, 1), round.reverse()] : [round];
     }
-    case 'wheel':
+    case 'strips': {
+      // A diagonal edge moving away from the corner the shape comes in from.
+      const x = (u: number) => (sub.endsWith('Left') ? 1 - u : u);
+      const y = (v: number) => (sub.startsWith('up') ? 1 - v : v);
+      return [
+        inBox([
+          [x(0), y(0)],
+          [x(2 * p), y(0)],
+          [x(0), y(2 * p)],
+        ]),
+      ];
+    }
     case 'wedge':
+      return [...sector(0, 180 * p), ...sector(-180 * p, 180 * p)];
+    case 'wheel': {
+      const n = Math.min(8, Math.max(1, Number(sub) || 1));
+      return Array.from({ length: n }, (_, i) => sector((360 * i) / n, (360 * p) / n)).flat();
+    }
     case 'dissolve':
     default: {
       // Pieces in a fixed scattered order.
-      const [c, r] = [8, 6];
+      const [c, r] = [16, 12];
       const n = c * r;
       return Array.from({ length: n }, (_, k) => {
-        const rank = (k * 29) % n;
         const [i, j] = [k % c, Math.floor(k / c)];
-        return rank < p * n
-          ? box(i / c, j / r, (i + 1) / c, (j + 1) / r)
-          : box(i / c, j / r, i / c, j / r);
+        const on = (k * 83 + j * 37) % n < p * n ? 1 : 0;
+        return rect(i / c, j / r, (i + on) / c, (j + 1) / r);
       });
     }
   }
+}
+
+/**
+ * The `clip-path` of filter `filter` at progress `p` in the shape box `[x, y, w, h]` (slide
+ * fractions). An exit takes away what the entrance brings in: the rest of the box stays.
+ */
+export function filterClip(filter: string, p: number, box: Rect, entering: boolean): string {
+  const shape = filterShape(filter, p);
+  const list = (entering ? shape : [rect(0, 0, 1, 1), ...shape]).map((poly) =>
+    poly.map(([u, v]): Point => [box[0] + box[2] * u, box[1] + box[3] * v]),
+  );
+  return polygonsClip(list, !entering);
 }
 
 /**
@@ -234,6 +294,12 @@ export function playFrames(
     (t): t is Extract<SlideEffectTrack, { kind: 'filter' }> =>
       t.kind === 'filter' && !t.filter.startsWith('fade'),
   );
+  // A soft edge is a gradient, which does not interpolate: a frame per screen refresh.
+  const soft = filter !== undefined && filterMask(filter.filter, 0, box, true) !== null;
+  if (soft) steps = Math.max(steps, Math.min(240, Math.ceil(dur / 16)));
+  const edge = (f: string, p: number, entering: boolean) =>
+    (soft && filterMask(f, p, box, entering, W / H)) || filterClip(f, p, box, entering);
+  const cut = soft ? 'mask' : 'clipPath';
   const frames: Frames = [];
   for (let k = 0; k <= steps; k++) {
     const ms = (dur * k) / steps;
@@ -255,11 +321,7 @@ export function playFrames(
           if (t.filter.startsWith('fade')) {
             if (p !== null || t.entering) opacity *= shown;
           } else if (t === filter) {
-            clip = rectsPolygon(
-              filterRects(t.filter, shown, [box[0], box[1], box[2], box[3]]).map(
-                ([x0, y0, x1, y1]): Rect => [x0, y0, x1, y1],
-              ),
-            );
+            clip = edge(t.filter, q, t.entering);
           }
           break;
         }
@@ -304,13 +366,13 @@ export function playFrames(
       transform: `translate(${pct(dx)}, ${pct(dy)}) rotate(${Math.round(rot * 100) / 100}deg) scale(${Math.round(sx * 10000) / 10000}, ${Math.round(sy * 10000) / 10000})`,
       transformOrigin: `${pct(own.x)} ${pct(own.y)}`,
     };
-    if (clip) frame.clipPath = clip;
+    if (clip) frame[cut] = clip;
     frames.push(frame);
   }
   // A filter that starts late still needs a clip on every frame (same polygon shape).
-  if (filter && frames.some((f) => !f.clipPath)) {
-    const full = rectsPolygon(filterRects(filter.filter, 1, box));
-    for (const f of frames) if (!f.clipPath) f.clipPath = full;
+  if (filter && frames.some((f) => !f[cut])) {
+    const full = edge(filter.filter, 1, filter.entering);
+    for (const f of frames) if (!f[cut]) f[cut] = full;
   }
   return frames;
 }

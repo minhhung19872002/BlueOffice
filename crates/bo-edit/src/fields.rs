@@ -27,51 +27,7 @@ pub struct FieldUpdate {
     pub count: usize,
 }
 
-/// Complex-field structure marks (§17.16.18 fldChar, §17.16.23 instrText).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Mark {
-    Begin,
-    Separate,
-    End,
-    Instr(String),
-}
-
-fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
-}
-
-pub(crate) fn mark_of(c: &RunContent) -> Option<Mark> {
-    let RunContent::Opaque(raw) = c else {
-        return None;
-    };
-    let x = &raw.xml;
-    if x.contains("fldChar") {
-        let has = |k: &str| x.contains(&format!("\"{k}\"")) || x.contains(&format!("'{k}'"));
-        if has("begin") {
-            Some(Mark::Begin)
-        } else if has("separate") {
-            Some(Mark::Separate)
-        } else if has("end") {
-            Some(Mark::End)
-        } else {
-            None
-        }
-    } else if x.contains("instrText") {
-        let gt = x.find('>')?;
-        let rest = &x[gt + 1..];
-        if x[..gt].ends_with('/') {
-            return Some(Mark::Instr(String::new()));
-        }
-        let end = rest.rfind("</").unwrap_or(rest.len());
-        Some(Mark::Instr(unescape(&rest[..end])))
-    } else {
-        None
-    }
-}
+pub(crate) use bo_model::field_marks::{mark_of, unescape, FieldMark as Mark};
 
 /// Fields of a paragraph's atoms in order: (instruction, first atom, last atom). Both forms
 /// count: simple fields (one [`RunContent::Field`] atom) and complex fields
@@ -478,7 +434,13 @@ pub fn bookmarks(doc: &Document) -> Vec<Bookmark> {
 /// each bookmark (§17.16.5.41
 /// NOTEREF), numbered as displayed: in document order, restarting per section when the note
 /// properties say so (§17.11.19 numRestart), in their number format (§17.11.17 numFmt).
-pub(crate) fn note_marks(doc: &Document) -> HashMap<String, (String, bool)> {
+#[allow(clippy::type_complexity)]
+pub(crate) fn note_marks(
+    doc: &Document,
+) -> (
+    HashMap<String, (String, bool)>,
+    HashMap<(bool, i32), String>,
+) {
     use bo_model::{NoteRestart, NumFormat};
     let mut out: HashMap<String, (String, bool)> = HashMap::new();
     let mut numbers: HashMap<(bool, i32), String> = HashMap::new();
@@ -542,7 +504,7 @@ pub(crate) fn note_marks(doc: &Document) -> HashMap<String, (String, bool)> {
             }
         }
     }
-    out
+    (out, numbers)
 }
 
 /// Largest bookmark id (`w:id`) in the main text.
@@ -655,7 +617,7 @@ pub fn builtin_field_style(id: &str) -> Option<Style> {
         s.next = Some("Normal".into());
         s.ppr.space_after = Some(Twips(200));
         s.rpr.italic = Some(true);
-        s.rpr.size = Some(HalfPoints(20));
+        s.rpr.size = Some(HalfPoints(18));
         return Some(s);
     }
     None
@@ -1058,6 +1020,7 @@ fn update_all(
         let mut next_bm = max_bookmark_id(doc);
         let mut targets: Vec<refs::Target> = Vec::new();
         let mut used_names: Vec<String> = bm_page.keys().cloned().collect();
+        let numbers = crate::list_text::list_texts(doc);
         for (ordinal, path) in paths.iter().enumerate() {
             if in_toc(path) {
                 continue;
@@ -1116,7 +1079,14 @@ fn update_all(
                 name
             };
             let pg = bm_page.get(&name).copied().unwrap_or(0);
+            // The number of a numbered heading stands before its text (measured: "1", a tab,
+            // the text).
+            let number = (level.is_some() || listed)
+                .then(|| numbers.get(id_of.get(path).copied()?)?.as_ref())
+                .flatten()
+                .map(|n| (n.label.clone(), n.suffix.clone()));
             targets.push(refs::Target {
+                number,
                 styles,
                 level: level.map(|l| l + 1),
                 caption,
@@ -1218,13 +1188,15 @@ fn update_all(
             })
             .collect(),
         styles: doc.styles.clone(),
+        numbering: doc.numbering.clone(),
         ..Document::default()
     };
+    let mut numbers = None;
     let bm_text: HashMap<String, String> = bookmarks(&probe)
         .into_iter()
         .map(|b| (b.name, b.text.trim().to_owned()))
         .collect();
-    let notes = note_marks(doc);
+    let notes = note_marks(doc).0;
     // Where bookmarks start and fields are (paragraph id, atom index), for NOTEREF \p.
     let probe_paths = body_paragraphs(&probe);
     let mut bm_at: HashMap<String, (usize, usize)> = HashMap::new();
@@ -1272,14 +1244,52 @@ fn update_all(
             };
             let v = match kind.as_str() {
                 // A SET field defines a bookmark too (§17.16.5.57).
+                "REF"
+                    if REF_SWITCHES
+                        .iter()
+                        .any(|s| bo_model::field::has_switch(instr, s)) =>
+                {
+                    let numbers =
+                        numbers.get_or_insert_with(|| crate::list_text::list_texts(&probe));
+                    bm_at.get(name).map(|at| {
+                        use crate::list_text::Context;
+                        let how = [
+                            ("\\n", Context::None),
+                            ("\\r", Context::Relative),
+                            ("\\w", Context::Full),
+                        ];
+                        let number = how
+                            .iter()
+                            .find(|(s, _)| bo_model::field::has_switch(instr, s))
+                            .map(|(_, how)| {
+                                let of = |i: usize| numbers.get(i).and_then(Option::as_ref);
+                                // Without a number: "0", as desktop word processors show it.
+                                of(at.0).map_or("0".to_owned(), |n| n.number(*how, of(pid)))
+                            });
+                        let place = bo_model::field::has_switch(instr, "\\p")
+                            .then(|| place_word(*at < (pid, ai), env.vi));
+                        let shown: Vec<&str> =
+                            (number.as_deref().into_iter()).chain(place).collect();
+                        shown.join(" ")
+                    })
+                }
                 "REF" => bm_text
                     .get(name)
                     .cloned()
                     .or_else(|| set_vars.get(&name.to_ascii_lowercase()).cloned()),
-                "PAGEREF" => bm_page
-                    .get(name)
-                    .filter(|p| **p > 0)
-                    .map(ToString::to_string),
+                // `\p`: "above" / "below" on the same page, else "on page 5".
+                "PAGEREF" => bm_page.get(name).filter(|p| **p > 0).map(|page| {
+                    if !bo_model::field::has_switch(instr, "\\p") {
+                        return page.to_string();
+                    }
+                    match bm_at.get(name) {
+                        Some(at) if pages.get(pid) == Some(page) => {
+                            place_word(*at < (pid, ai), env.vi).to_owned()
+                        }
+                        _ if env.vi => format!("ở trang {page}"),
+                        _ => format!("on page {page}"),
+                    }
+                }),
                 // §17.16.5.41 NOTEREF: the mark of the note in the bookmark; `\p` adds where it
                 // is ("above" / "below" the field), `\f` formats it as a note reference mark.
                 "NOTEREF" => notes.get(name).map(|(mark, endnote)| {
@@ -1296,12 +1306,7 @@ fn update_all(
                     }
                     if bo_model::field::has_switch(instr, "\\p") {
                         let above = bm_at.get(name).is_some_and(|at| *at < (pid, ai));
-                        let word = match (above, env.vi) {
-                            (true, true) => "ở trên",
-                            (false, true) => "ở dưới",
-                            (true, false) => "above",
-                            (false, false) => "below",
-                        };
+                        let word = place_word(above, env.vi);
                         format!("{mark} {word}")
                     } else {
                         mark.clone()
@@ -1982,75 +1987,17 @@ pub fn next_seq(doc: &Document, label: &str, before: usize) -> i64 {
     n + 1
 }
 
-/// A cross-reference target for the UI.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RefTarget {
-    /// Bookmark name, or `caption:<paragraph id>` for a caption without bookmark.
-    pub id: String,
-    /// Text shown in the cross-reference dialog.
-    pub label: String,
-}
+/// Switches of a REF field that show something else than the text (§17.16.5.51).
+const REF_SWITCHES: [&str; 4] = ["\\n", "\\r", "\\w", "\\p"];
 
-/// Bookmarks (user-visible ones) and captions that can be cross-referenced.
-pub fn ref_targets(doc: &Document) -> Vec<RefTarget> {
-    let mut out: Vec<RefTarget> = bookmarks(doc)
-        .into_iter()
-        .filter(|b| !b.name.starts_with('_') || b.name.starts_with("_Ref"))
-        .map(|b| RefTarget {
-            label: if b.text.is_empty() {
-                b.name.clone()
-            } else {
-                b.text.clone()
-            },
-            id: b.name,
-        })
-        .collect();
-    for (pid, path) in body_paragraphs(doc).iter().enumerate() {
-        let Some(p) = para_at(doc, path) else {
-            continue;
-        };
-        let has_seq = p.runs.iter().any(|r| {
-            r.content
-                .iter()
-                .any(|c| matches!(c, RunContent::Field { instr, .. } if field_kind(instr) == "SEQ"))
-        });
-        let atoms = para::flatten(p);
-        let bookmarked = bookmark_marks(&atoms)
-            .iter()
-            .any(|(_, n, _)| n.as_ref().is_some_and(|n| n.starts_with("_Ref")));
-        if has_seq && !bookmarked {
-            out.push(RefTarget {
-                id: format!("caption:{pid}"),
-                label: display_text(&atoms),
-            });
-        }
+/// Where a reference finds its target.
+fn place_word(above: bool, vi: bool) -> &'static str {
+    match (above, vi) {
+        (true, true) => "ở trên",
+        (false, true) => "ở dưới",
+        (true, false) => "above",
+        (false, false) => "below",
     }
-    out
-}
-
-/// Wrap the label and number of a caption paragraph (up to its SEQ field) in a new
-/// `_Ref` bookmark; returns the new atoms and the bookmark name.
-pub(crate) fn bookmark_caption(doc: &Document, p: &Paragraph, salt: usize) -> (Vec<Atom>, String) {
-    let mut atoms = para::flatten(p);
-    let end = atoms
-        .iter()
-        .position(
-            |(_, c)| matches!(c, RunContent::Field { instr, .. } if field_kind(instr) == "SEQ"),
-        )
-        .map_or(atoms.len(), |i| i + 1);
-    let names: Vec<String> = bookmarks(doc).into_iter().map(|b| b.name).collect();
-    let mut h = fingerprint(&(salt, display_text(&atoms))) % 1_000_000_000;
-    let mut name = format!("_Ref{h:09}");
-    while names.contains(&name) {
-        h = (h + 1) % 1_000_000_000;
-        name = format!("_Ref{h:09}");
-    }
-    let id = max_bookmark_id(doc) + 1;
-    let (s, e) = bookmark_xml(id, &name);
-    atoms.insert(end, (RunProps::default(), RunContent::Markup(e)));
-    atoms.insert(0, (RunProps::default(), RunContent::Markup(s)));
-    (atoms, name)
 }
 
 /// Instructions of the TOC / INDEX / TOA / BIBLIOGRAPHY fields in the body of `doc` (the

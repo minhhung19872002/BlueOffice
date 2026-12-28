@@ -93,6 +93,9 @@ mod r14;
 mod bars30;
 #[path = "reader_box30_win.rs"]
 mod box30;
+// The buttons in BlueEditor's Find box (round 38).
+#[path = "reader_box38_win.rs"]
+mod box38;
 #[path = "reader_r15_win.rs"]
 mod r15;
 // Shift+Space, Ctrl+Shift+N and the note Format pane, triple click, auto-scroll, UIA text
@@ -155,6 +158,14 @@ mod caret24;
 // Signing, digital IDs, trusted certificates and the signatures panel (round 25).
 #[path = "reader_ids25_win.rs"]
 pub(crate) mod ids25;
+#[path = "reader_recover38_win.rs"]
+pub(crate) mod recover38;
+// Shared reviews through a folder (round 38; in both apps since round 39).
+#[path = "reader_review39_win.rs"]
+pub(crate) mod review39;
+// Commands without a document (round 39).
+#[path = "reader_nodoc39_win.rs"]
+pub(crate) mod nodoc39;
 #[path = "reader_tabs32_win.rs"]
 mod tabs32;
 // Document tab groups (round 25).
@@ -224,10 +235,14 @@ const WHITE: Rgba = Rgba(255, 255, 255, 255);
 const CLOSE_BG: Rgba = Rgba(0xC4, 0x2B, 0x1C, 255);
 /// Page thumbnails measured on the reference at 125 %: pages 126 px wide in a 2 px frame,
 /// 200 px apart for Letter pages (163 px high).
-const THUMB_W: f32 = 92.8;
+const THUMB_W: f32 = 93.6;
+/// Where the first thumbnail starts below the panel's tools.
+const THUMB_FIRST: f32 = 20.8;
 const THUMB_GAP: f32 = 28.8;
 /// The shadow at a thumbnail's right and bottom edges.
-const THUMB_SHADE: Rgba = Rgba(160, 160, 160, 255);
+const THUMB_SHADE: Rgba = Rgba(165, 165, 165, 255);
+/// The same on the band of a chosen page.
+const THUMB_BAND_SHADE: Rgba = Rgba(72, 139, 191, 255);
 const THUMB_EDGE: Rgba = Rgba(207, 207, 208, 255);
 
 /// Pointer tools.
@@ -355,6 +370,15 @@ pub enum ReaderRequest {
         /// Its user or owner password.
         password: String,
     },
+    /// Open the state a file had before its last save, which is damaged.
+    OpenEarlier {
+        /// The file.
+        path: std::path::PathBuf,
+        /// Its password (empty: none).
+        password: String,
+    },
+    /// Open the copies a crash left (`true`) or delete them.
+    Recover(bool),
     /// Open a PDF made in memory (converted, new blank) in a new tab without a file yet.
     OpenDocument {
         /// Tab name.
@@ -369,6 +393,13 @@ pub enum ReaderRequest {
         name: String,
         /// PDF bytes.
         bytes: Vec<u8>,
+    },
+    /// The same for a file whose unchanged parts are still in the one it comes from.
+    SaveOpenParts {
+        /// Suggested file name.
+        name: String,
+        /// PDF bytes.
+        parts: bo_pdfread::Parts,
     },
     /// Ask where to save `bytes`; once written, `file_picked(purpose, path, &[])`.
     SaveThen {
@@ -681,6 +712,10 @@ pub struct ReaderWindow {
     active: usize,
     front33: front33::Front33,
     next_key: usize,
+    /// Shared reviews through a folder (round 38).
+    pub(crate) reviews38: review39::Reviews38,
+    /// The command that waits for its document (round 39).
+    first39: nodoc39::First39,
     show_start: bool,
     /// A tool of the window built on this one takes the page: no page menus (round 26).
     pub(crate) busy26: bool,
@@ -715,7 +750,7 @@ pub struct ReaderWindow {
     cursor: u8,
     recent: Vec<std::path::PathBuf>,
     recent_rects: Vec<[f32; 4]>,
-    author: String,
+    pub(crate) author: String,
     status: String,
     /// The window is the active one: BlueReader writes its title in black then.
     pub(crate) active35: bool,
@@ -842,6 +877,8 @@ impl ReaderWindow {
             active: 0,
             front33: front33::Front33::default(),
             next_key: 0,
+            reviews38: review39::Reviews38::default(),
+            first39: nodoc39::First39::default(),
             show_start: true,
             busy26: false,
             strings: Strings::load(locale),
@@ -1074,6 +1111,15 @@ impl ReaderWindow {
 
     /// The document's pages or outline changed: read the outline again and lay out.
     pub(crate) fn document_changed(&mut self) {
+        self.changed37(false);
+    }
+
+    /// The same after an edit: pages that look as before keep their images.
+    pub(crate) fn document_edited37(&mut self) {
+        self.changed37(true);
+    }
+
+    fn changed37(&mut self, edit: bool) {
         if let Some(t) = self.tabs.get_mut(self.active) {
             let outline = t.view.doc().outline();
             // Bookmarks opened in the panel stay open unless their tree changed.
@@ -1081,7 +1127,11 @@ impl ReaderWindow {
                 t.expanded.clear();
             }
             t.outline = outline;
-            t.view.document_changed();
+            if edit {
+                t.view.edited37();
+            } else {
+                t.view.document_changed();
+            }
         }
         self.layout_doc();
     }
@@ -1098,6 +1148,7 @@ impl ReaderWindow {
     /// Open a menu of commands under `r`.
     pub(crate) fn menu_at(&mut self, items: Vec<MenuItem>, r: [f32; 4], id: &'static str) {
         self.menu = Some((self.reader_menu(items, r), id));
+        self.dim_rows39();
     }
 
     /// Ribbon tab label boxes (File first), from the last layout.
@@ -1140,6 +1191,11 @@ impl ReaderWindow {
         // The reference shows bookmarks when the document asks (/PageMode /UseOutlines).
         let panel = (!outline.is_empty() && doc.page_mode().as_deref() == Some("UseOutlines"))
             .then_some(Panel::Bookmarks);
+        let panel = panel.or_else(|| match doc.page_mode().as_deref() {
+            Some("UseThumbs") => Some(Panel::Pages),
+            Some("UseOC") if doc.layer_count() > 0 => Some(Panel::Layers),
+            _ => None,
+        });
         // ... and attachments when the document has embedded files (round 8, measured).
         let panel = panel.or_else(|| self.first_panel8(&doc));
         let mut expanded = HashSet::new();
@@ -1196,7 +1252,8 @@ impl ReaderWindow {
         if self.requests.iter().any(ReaderRequest::reads_document) {
             self.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.ask_name36(requests)
     }
 
     /// Pointer shape: `3` arrow, `4` text, `5` link hand, `6` move.
@@ -1208,7 +1265,11 @@ impl ReaderWindow {
     pub fn title(&self) -> String {
         match self.tabs.get(self.active) {
             Some(_) if !self.show_start => {
-                format!("{} - {}", self.shown_name35(self.active), self.app_name())
+                // The caption says that there are changes too, as the tab does.
+                let changed = self.typed30() || self.tabs[self.active].view.modified();
+                let mark = if changed { " *" } else { "" };
+                let name = self.shown_name35(self.active);
+                format!("{name}{mark} - {}", self.app_name())
             }
             _ => self.app_name().into(),
         }
@@ -1255,6 +1316,7 @@ impl ReaderWindow {
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             t.path = Some(path);
+            t.view.doc_mut().set_recovered(false);
         }
     }
 
@@ -1500,7 +1562,8 @@ impl ReaderWindow {
         };
         let stale = shown(Panel::Extra) != self.extra_panel.is_some()
             || shown(Panel::Report) != self.report_panel.is_some()
-            || self.stale25();
+            || self.stale25()
+            || self.box_stale38();
         if stale {
             self.relayout(m);
         }
@@ -1538,12 +1601,10 @@ impl ReaderWindow {
         // Search box 458 × 40 px from x 580.
         let sw = self.search_width21();
         self.search = match self.look.search_in_tabs {
-            Some([right, y, sw, sh]) => [
-                w - self.ox18(right) - self.px(sw),
-                self.ox18(y),
-                self.px(sw),
-                self.px(sh),
-            ],
+            Some([right, y, sw, sh]) => {
+                let sw = self.px(sw) + self.box_more38();
+                [w - self.ox18(right) - sw, self.ox18(y), sw, self.px(sh)]
+            }
             None => [
                 self.ox18(464.0),
                 (tc - self.px(16.0)).round(),
@@ -2046,7 +2107,8 @@ impl ReaderWindow {
                 let searched = self.tick_search();
                 let tip = self.tick9(m);
                 let advanced = self.tick_search9(m);
-                self.tick_viewx(m) || self.search_focus || searched || tip || advanced
+                let more = self.tick_review39() | self.tick_first39(m);
+                more || self.tick_viewx(m) || self.search_focus || searched || tip || advanced
             }
             Input::Blink => self.blink24() || self.search_focus,
             Input::Leave => self.hover.take().is_some(),
@@ -2089,6 +2151,9 @@ impl ReaderWindow {
         }
         if let Some(redraw) = self.route16(&input, m) {
             return redraw;
+        }
+        if self.route_box38(&input) {
+            return true;
         }
         if let Some(redraw) = self.route_box30(&input, m) {
             return redraw;
@@ -2803,7 +2868,10 @@ impl ReaderWindow {
                 t.view.clear_hits();
                 self.tool = Tool::Hand;
             }
-            (Key::F(3), _) => t.view.next_hit(!mods.shift),
+            (Key::F(3), _) => {
+                t.view.next_hit(!mods.shift);
+                self.ask_veiled37();
+            }
             (Key::Letter('f'), true) => self.focus_search21(),
             (Key::Letter('c'), true) => {
                 if let Some(s) = t
@@ -2873,6 +2941,7 @@ impl ReaderWindow {
             t.view.find_start(&q, case, word);
         }
         self.search_status();
+        self.ask_veiled37();
     }
 
     /// Status of the search box's query: the pages read while nothing is found yet, or that
@@ -2899,8 +2968,13 @@ impl ReaderWindow {
         if !t.view.searching() {
             return false;
         }
+        let none = t.view.current_hit().is_none();
         t.view.search_step(std::time::Duration::from_millis(60));
+        let first = none && t.view.current_hit().is_some();
         self.search_status();
+        if first {
+            self.ask_veiled37();
+        }
         true
     }
 
@@ -3036,6 +3110,9 @@ impl ReaderWindow {
             self.status = self.t("pdfRights35.denied");
             return;
         }
+        if self.open_first39(cmd) {
+            return;
+        }
         if self.command_groups25(cmd, m)
             || self.command25(cmd)
             || self.command24(cmd, m)
@@ -3043,6 +3120,7 @@ impl ReaderWindow {
             || self.command19(cmd, m)
             || self.command18(cmd, m)
             || self.command17(cmd)
+            || self.review39_command(cmd)
         {
             return;
         }
@@ -3305,6 +3383,10 @@ impl ReaderWindow {
         let mut more = animating;
         if !self.show_start {
             more |= t.view.prepare(&mut keyed, 24);
+            if let Some(i) = t.view.cut38.take() {
+                let page = (i + 1).to_string();
+                self.status = self.strings.fmt("pdfReview38.cutPage", &[("page", &page)]);
+            }
         }
         for i in self.idle_tabs25() {
             let t = &mut self.tabs[i];
@@ -3832,6 +3914,9 @@ impl ReaderWindow {
         if self.locked33(id) {
             return false;
         }
+        if self.free39(id) {
+            return true;
+        }
         let recent = self.enabled20(id).or_else(|| self.enabled19(id));
         if let Some(e) = recent.or_else(|| self.enabled18(id)) {
             return e;
@@ -3957,7 +4042,7 @@ impl ReaderWindow {
                 let name = self.shown_name35(i);
                 let typed = i == self.active && self.typed30();
                 let modified = typed || self.tabs[i].view.modified();
-                let label = if modified { format!("{name}*") } else { name };
+                let label = if modified { format!("{name} *") } else { name };
                 self.paint_tab(p, r, &label, on, true, if on { on_st } else { st }, hot);
                 let cs = self.px(12.8);
                 let close = [
@@ -4164,7 +4249,12 @@ impl ReaderWindow {
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
         let body = self.style(14.0, false);
         let scroll = self.tabs.get(self.active).map_or(0.0, |t| t.panel_scroll);
-        let mut y = list_top + self.px(4.0) - scroll;
+        let above = if panel == Panel::Pages {
+            THUMB_FIRST
+        } else {
+            4.0
+        };
+        let mut y = list_top + self.px(above) - scroll;
         let first = y;
         match panel {
             Panel::Bookmarks => y = self.paint_bookmarks(p, r, list_top, y),
@@ -4174,12 +4264,11 @@ impl ReaderWindow {
                     return;
                 };
                 let n = t.view.page_count();
-                let cur = t.view.current_page();
                 let key_base = t.key_base;
                 let tw = self.px(self.thumb_w9());
-                let several = self.thumbs_chosen31().len() > 1;
                 let label_st = self.style(16.0, false);
                 let mut rows = Vec::new();
+                let ribbons = self.ribbons38();
                 for i in 0..n {
                     let (pw, ph) = t.view.page_size(i);
                     let s = tw / pw.max(1.0);
@@ -4190,14 +4279,15 @@ impl ReaderWindow {
                     if y + hh > list_top {
                         let x = self.thumb_x35(tw);
                         // BlueReader marks the current page by its visible area (round 9).
-                        if several && self.marked31(i, cur) {
-                            p.fill_rect(x - 4.0, y - 4.0, tw + 8.0, hh + 8.0, self.theme.accent);
-                            p.fill_rect(x - 2.0, y - 2.0, tw + 4.0, hh + 4.0, WHITE);
+                        let band = self.thumb_band37(i);
+                        if band {
+                            self.paint_thumb_band37(p, [x, y, tw, hh]);
                         }
                         // The reference: a 2 px light grey frame (207, 207, 208 at 125 %).
                         let b = self.px(1.6).round().max(1.0);
                         let (ow, oh) = (tw + 2.0 * b, hh + 2.0 * b);
-                        p.fill_rect(x + b, y + b, ow, oh, THUMB_SHADE);
+                        let shade = if band { THUMB_BAND_SHADE } else { THUMB_SHADE };
+                        p.fill_rect(x, y, ow, oh, shade);
                         p.fill_rect(x - b, y - b, ow, oh, THUMB_EDGE);
                         p.raw_colours(true);
                         p.fill_rect(x, y, tw, hh, WHITE);
@@ -4205,6 +4295,9 @@ impl ReaderWindow {
                             p.page(key_base + THUMB_KEY + i, x as i32, y as i32);
                         }
                         p.raw_colours(false);
+                        if ribbons.contains(&i) {
+                            self.paint_ribbon38(p, x, y);
+                        }
                         let label = page_label_short(t.view.doc(), i);
                         let lw = self.width_of(&label, label_st);
                         p.text(
@@ -4303,7 +4396,7 @@ impl ReaderWindow {
         } else {
             0.0
         };
-        self.paint_panel_bar30(p, list_top, y - first + self.px(8.0) + foot);
+        self.paint_panel_bar30(p, list_top, y - first + self.px(above + 4.0) + foot);
         self.paint_sideways31(p, panel);
     }
 
@@ -4390,7 +4483,6 @@ impl ReaderWindow {
     fn paint_status(&self, p: &mut dyn Painter) {
         let (w, h) = self.size;
         let sh = self.status_h();
-        let _ = w;
         let st = self.style(self.look.status_font, false);
         // Page box.
         let b = self.page_box;
@@ -4404,6 +4496,8 @@ impl ReaderWindow {
                 let i = v.current_page();
                 page_label(v.doc(), i, n)
             });
+        // A long label ends before the arrow.
+        p.push_clip(b[0], b[1], b[2] - self.px(16.0), b[3]);
         p.text(
             &label,
             b[0] + self.px(4.0),
@@ -4411,6 +4505,7 @@ impl ReaderWindow {
             st,
             self.look.label_ink,
         );
+        p.pop_clip();
         tri(
             p,
             b[0] + b[2] - self.px(10.4),
@@ -4458,6 +4553,9 @@ impl ReaderWindow {
         // Status message (search results, errors) after the view buttons.
         if !self.status.is_empty() {
             let x = self.px(304.0);
+            // A long one ends before the buttons on the right.
+            let end = w - self.ox18(385.0);
+            p.push_clip(x, h - sh, (end - x).max(0.0), sh);
             p.text(
                 &self.status,
                 x,
@@ -4465,6 +4563,7 @@ impl ReaderWindow {
                 st,
                 TEXT,
             );
+            p.pop_clip();
         }
     }
 }
@@ -4736,6 +4835,7 @@ impl ReaderWindow {
     /// Open `menu` as the drop-down of control `id` (BlueEditor's menus with icons, round 9).
     pub(crate) fn set_menu9(&mut self, menu: Menu, id: &'static str) {
         self.menu = Some((menu, id));
+        self.dim_rows39();
     }
 
     /// Paint the open popup menu again, over what a host drew after [`ReaderWindow::paint`]

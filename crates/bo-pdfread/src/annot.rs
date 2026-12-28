@@ -2,6 +2,7 @@
 //! stand-ins for markup without an appearance stream, and adding highlight / underline /
 //! strikeout / note / text box / rectangle comments with their own appearance streams.
 use crate::interp::{apply, invert, M};
+use crate::source::{Bytes, Parts};
 use crate::store::Document;
 use crate::{resolve, text_string, PdfDocument};
 use lopdf::{Dictionary, Object, Stream, StringFormat};
@@ -731,32 +732,72 @@ impl PdfDocument {
 
     /// The document with the changes appended as an incremental update; afterwards the
     /// document is unmodified and the returned bytes are its new original.
-    /// Page tree edits rewrite the whole file instead ([`PdfDocument::save_full`]); comments,
-    /// form values and content edits keep earlier revisions (and signatures over them) intact.
+    /// Edits of the page tree and those that take something out rewrite the whole file instead
+    /// ([`PdfDocument::save_full`]), so that it is not left in an earlier revision; a signed
+    /// file is appended to, which its signatures need.
     pub fn save(&mut self) -> Result<Vec<u8>, String> {
+        self.save_parts()?.into_vec()
+    }
+
+    /// [`PdfDocument::save`] without reading what is copied from a large file.
+    pub fn save_parts(&mut self) -> Result<Parts, String> {
         if self.edit.structural {
-            return self.save_full(crate::SaveOptions::default());
+            return self.save_full_parts(self.file_style());
+        }
+        if self.leaves_out() {
+            // Appended when it cannot be written anew: the change itself is not lost then.
+            if let Ok(out) = self.save_full_parts(self.file_style()) {
+                return Ok(out);
+            }
         }
         if self.changed.is_empty() {
             // Nothing new, or the bytes of a save that could not be written.
             self.edit.counted += std::mem::take(&mut self.edit.edits);
-            return Ok(self.bytes.whole()?.to_vec());
+            return Ok(self.file_parts());
         }
+        self.changed = self.to_append();
         self.compress_changed();
-        let out = crate::write::incremental(self.bytes.whole()?, &self.doc, &self.changed)?;
-        self.saved(out.clone());
+        let out = crate::write::incremental(&self.bytes, &self.doc, &self.changed)?;
+        if !self.sound(&out) {
+            // Written anew, unless a signature only holds for the file as it is.
+            if self.signed_fields() {
+                return Err(crate::edit::UNSOUND.into());
+            }
+            return self.save_full_parts(self.file_style());
+        }
+        for id in &self.changed {
+            self.edit.absent.remove(id);
+        }
+        self.saved(Bytes::from_parts(out.clone()));
         Ok(out)
     }
 
     /// The bytes [`PdfDocument::save`] would write, for a copy (another file, a part of a
     /// portfolio, the printer): the document stays as changed, or not, as it was.
     pub fn snapshot(&self) -> Result<Vec<u8>, String> {
+        self.snapshot_parts()?.into_vec()
+    }
+
+    /// [`Self::snapshot`] in parts: what is unchanged stays in the file the document is from.
+    pub fn snapshot_parts(&self) -> Result<Parts, String> {
         if self.edit.structural {
-            return self.snapshot_full(crate::SaveOptions::default());
+            return self.snapshot_full_parts(self.file_style());
+        }
+        if self.leaves_out() {
+            if let Ok(out) = self.snapshot_full_parts(self.file_style()) {
+                return Ok(out);
+            }
         }
         if self.changed.is_empty() {
-            return Ok(self.bytes.whole()?.to_vec());
+            return Ok(self.file_parts());
         }
-        crate::write::incremental(self.bytes.whole()?, &self.doc, &self.changed)
+        crate::write::incremental(&self.bytes, &self.doc, &self.to_append())
+    }
+
+    /// The file as it was opened or saved last, not read into memory for this.
+    pub fn file_parts(&self) -> Parts {
+        let mut all = Parts::default();
+        all.add_range(&self.bytes, 0..self.bytes.len());
+        all
     }
 }

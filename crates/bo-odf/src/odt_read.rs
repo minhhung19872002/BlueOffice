@@ -117,6 +117,8 @@ struct TableBits {
     cell_padding: Option<[Twips; 4]>,
     /// §20.186 fo:clip of a graphic style.
     clip: Option<String>,
+    /// §20.300 style:ruby-align of a ruby style.
+    ruby_align: Option<String>,
     /// §20.380 style:wrap of a graphic style.
     wrap: Option<String>,
     /// §20.363 style:run-through of a graphic style.
@@ -238,6 +240,9 @@ fn table_bits(e: &Element) -> TableBits {
                     .map(|h| (h, HeightRule::AtLeast))
             });
         t.keep_together = p.attr(FO, "keep-together") == Some("always");
+    }
+    if let Some(p) = e.child(STYLE, "ruby-properties") {
+        t.ruby_align = p.attr(STYLE, "ruby-align").map(str::to_owned);
     }
     if let Some(p) = e.child(STYLE, "graphic-properties") {
         let own = |n: &str| p.attr(STYLE, n).map(str::to_owned);
@@ -521,6 +526,7 @@ fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
                 suffix: suffix.into(),
                 pstyle: None,
                 is_lgl: c.attr(crate::ns::BO, "legal") == Some("true"),
+                picture: None,
             },
             label_style,
         ));
@@ -1557,7 +1563,7 @@ impl RawColumns {
 
 /// The DrawingML preset of a shape element (§10.6.1 draw:custom-shape by its
 /// `draw:enhanced-geometry/@draw:type`, §10.3.2 draw:rect, §10.3.4 draw:ellipse).
-fn shape_preset(e: &Element) -> Option<&'static str> {
+fn shape_preset(e: &Element) -> Option<&str> {
     if e.ns != crate::ns::DRAW {
         return None;
     }
@@ -1567,8 +1573,8 @@ fn shape_preset(e: &Element) -> Option<&'static str> {
         "custom-shape" => e
             .child(crate::ns::DRAW, "enhanced-geometry")
             .and_then(|g| g.attr(crate::ns::DRAW, "type"))
-            .and_then(|k| crate::odt_write::PRESETS.iter().find(|(_, o)| *o == k))
-            .map_or("rect", |(p, _)| p),
+            .and_then(crate::outline::preset_of)
+            .unwrap_or("rect"),
         _ => return None,
     })
 }
@@ -1733,6 +1739,8 @@ struct Media {
     parts: BTreeMap<String, Arc<Vec<u8>>>,
     /// Package path → media part name (a picture used twice is stored once).
     by_path: HashMap<String, String>,
+    /// The charts that pictures stand for, by media part name (`None`: not asked for).
+    charts: Option<BTreeMap<String, crate::OdpChart>>,
 }
 
 struct Reader<'a> {
@@ -1783,6 +1791,8 @@ struct Reader<'a> {
     inline: Vec<bool>,
     /// The body continues after a `text:section`: its next block starts a section.
     after_inline: bool,
+    /// Where the entries of the open table of contents begin ([`Self::end_of_text`]).
+    toc_from: Option<(usize, usize)>,
     /// The line number each section's first paragraph restarts at (§20.334).
     line_restarts: Vec<Option<u32>>,
     /// Open field marks, outermost first.
@@ -2094,8 +2104,15 @@ impl Reader<'_> {
                                 p.link = e
                                     .attr(crate::ns::XLINK, "href")
                                     .filter(|h| !h.is_empty())
-                                    .map(str::to_owned);
+                                    .map(|h| crate::package::link_from_document(h).to_owned());
                                 self.inline(e, &p, b, depth + 1);
+                            }
+                            // §6.4 text:ruby
+                            "ruby" => {
+                                if let Some(xml) = self.ruby(e, props) {
+                                    b.last_space = false;
+                                    b.push(props, RunContent::Opaque(bo_model::Raw::new(xml, 0)));
+                                }
                             }
                             "sequence" if fields::sequence_instr(e).is_some() => {
                                 // §7.4.13 text:sequence
@@ -2172,11 +2189,18 @@ impl Reader<'_> {
                             b.push(props, RunContent::CommentRef(id));
                         }
                     } else if e.is(crate::ns::DRAW, "frame") {
-                        // Pictures and text boxes; other frames (objects, plug-ins) are skipped.
+                        // Equations, pictures and text boxes; of other objects the picture
+                        // that stands for them.
+                        if let Some(xml) = self.equation(e) {
+                            b.last_space = false;
+                            // As in a .docx: an Office Math zone stands beside the runs.
+                            b.push(props, RunContent::Markup(bo_model::Raw::new(xml, 0)));
+                            continue;
+                        }
                         let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {
                             self.shape(e, "rect", Some(tb), depth)
                         } else {
-                            self.picture(e)
+                            self.chart(e).or_else(|| self.picture(e))
                         };
                         if let Some(img) = img {
                             b.last_space = false;
@@ -2381,6 +2405,74 @@ impl Reader<'_> {
             ole: None,
             src: None,
         })
+    }
+
+    /// A frame with a formula object (§10.4.6 draw:object, §14.5 math:math) as an Office Math
+    /// zone.
+    fn equation(&self, frame: &Element) -> Option<String> {
+        let href = frame
+            .child(crate::ns::DRAW, "object")?
+            .attr(crate::ns::XLINK, "href")?;
+        let dir = href.strip_prefix("./").unwrap_or(href);
+        let part = format!("{}/content.xml", dir.trim_end_matches('/'));
+        bo_math::mathml::from_mathml(self.pkg.file(&part)?)
+    }
+
+    /// A frame with a chart object (§10.4.6 draw:object, §11 Charts).
+    fn chart(&self, frame: &Element) -> Option<Image> {
+        self.media.borrow().charts.as_ref()?;
+        let href = frame
+            .child(crate::ns::DRAW, "object")?
+            .attr(crate::ns::XLINK, "href")?;
+        let dir = href.strip_prefix("./").unwrap_or(href);
+        let part = format!("{}/content.xml", dir.trim_end_matches('/'));
+        let xml = dom::parse(self.pkg.file(&part)?, &part).ok()?;
+        let chart = crate::ods_chart::own_chart(&xml)?;
+        let img = self.picture(frame).unwrap_or_else(|| {
+            let (width, height, anchor, rotation) = self.placement(frame);
+            Image {
+                label: None,
+                media: format!("/word/charts/{}.xml", part.replace(['/', ' '], "-")),
+                width,
+                height,
+                anchor,
+                crop: None,
+                rotation,
+                description: description(frame),
+                shape: None,
+                format: None,
+                ole: None,
+                src: None,
+            }
+        });
+        let mut media = self.media.borrow_mut();
+        media.charts.as_mut()?.insert(img.media.clone(), chart);
+        Some(img)
+    }
+
+    /// A phonetic guide (§6.4 text:ruby) in text formatted as `around`.
+    fn ruby(&self, e: &Element, around: &RunProps) -> Option<String> {
+        let text = e.child(TEXT, "ruby-text");
+        let own = |n: &str| e.attr(crate::ns::BO, n);
+        let num = |n: &str| own(n).and_then(|v| v.parse().ok());
+        let base_size = num("base-size").or_else(|| around.size.map(|s| s.0));
+        let size = text
+            .and_then(|t| t.attr(TEXT, "style-name"))
+            .and_then(|n| self.styles.span(Some(n), &RunProps::default()).size)
+            .map(|s| s.0);
+        let style = self.styles.resolve("ruby", e.attr(TEXT, "style-name"));
+        Some(
+            crate::odt_objects::Ruby {
+                base: flat_text(e.child(TEXT, "ruby-base")?),
+                guide: text.map(flat_text).unwrap_or_default(),
+                align: crate::odt_objects::Ruby::align_of(style.table.ruby_align.as_deref()),
+                size: size.or(base_size.map(|s| s / 2)).unwrap_or(10),
+                raise: num("raise"),
+                base_size,
+                lang: own("lang").map(str::to_owned),
+            }
+            .to_xml(),
+        )
     }
 
     /// `draw:frame` holding a `draw:image` of the package (ODF 1.3 Part 3, §10.4.2, §10.4.4):
@@ -2999,6 +3091,50 @@ impl Reader<'_> {
         }
     }
 
+    /// Where the next block goes: the section and the index in it (in a cell, 0 and the index).
+    fn end_of_text(&self) -> (usize, usize) {
+        match (self.cells.last(), self.sections.last()) {
+            (Some(cell), _) => (0, cell.len()),
+            (None, Some(s)) => (self.sections.len() - 1, s.blocks.len()),
+            (None, None) => (0, 0),
+        }
+    }
+
+    /// The paragraph at a place of [`Self::end_of_text`].
+    fn paragraph_at(&mut self, (section, i): (usize, usize)) -> Option<&mut Paragraph> {
+        let blocks = match self.cells.last_mut() {
+            Some(cell) => cell,
+            None => &mut self.sections.get_mut(section)?.blocks,
+        };
+        match blocks.get_mut(i) {
+            Some(Block::Paragraph(p)) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// Puts a TOC field `code` around the paragraphs from `from` to the last one.
+    fn toc_field(&mut self, code: &str, from: (usize, usize)) {
+        let mut first = from;
+        let full = |s: &Section| s.blocks.len() <= from.1;
+        if self.cells.is_empty() && self.sections.get(from.0).is_some_and(full) {
+            // The entries began a section of their own.
+            first = (from.0 + 1, 0);
+        }
+        let (section, count) = self.end_of_text();
+        let Some(last) = count.checked_sub(1).map(|i| (section, i)) else {
+            return;
+        };
+        if last < first || self.paragraph_at(last).is_none() {
+            return;
+        }
+        if let Some(p) = self.paragraph_at(first) {
+            crate::odt_toc::begin(p, code);
+            if let Some(p) = self.paragraph_at(last) {
+                crate::odt_toc::end(p);
+            }
+        }
+    }
+
     /// Start a section on the same page (ECMA-376 Part 1, §17.18.77 continuous) with `columns`
     /// of its own (a `text:section`) or the page's (`None`).
     fn continuous_section(&mut self, columns: Option<bo_model::Columns>) {
@@ -3403,12 +3539,29 @@ impl Reader<'_> {
                     self.block(e, depth + 1);
                     self.after_inline = true;
                 }
+                // §8.3 text:table-of-content: a TOC field around its entries.
+                (TEXT, "table-of-content") => {
+                    let from = self.end_of_text();
+                    let outer = self.toc_from.replace(from);
+                    self.block(e, depth + 1);
+                    let from = std::mem::replace(&mut self.toc_from, outer);
+                    if let Some((code, from)) = crate::odt_toc::code(e).zip(from) {
+                        self.toc_field(&code, from);
+                    }
+                }
+                // §8.2.3 text:index-title: the entries follow it.
+                (TEXT, "index-title") => {
+                    self.block(e, depth + 1);
+                    if self.toc_from.is_some() {
+                        self.toc_from = Some(self.end_of_text());
+                    }
+                }
                 // Sections, indexes, list headers (no label): descend into their paragraphs.
                 (
                     TEXT,
-                    "list-header" | "section" | "index-body" | "table-of-content"
-                    | "alphabetical-index" | "illustration-index" | "table-index" | "object-index"
-                    | "user-index" | "bibliography" | "index-title",
+                    "list-header" | "section" | "index-body" | "alphabetical-index"
+                    | "illustration-index" | "table-index" | "object-index" | "user-index"
+                    | "bibliography",
                 ) => self.block(e, depth + 1),
                 _ => {}
             }
@@ -3429,6 +3582,16 @@ fn cell_props(cs: TableBits) -> CellProps {
 
 /// Read an `.odt` package.
 pub fn read_odt(bytes: &[u8]) -> Result<Document> {
+    read(bytes, false).map(|r| r.0)
+}
+
+/// [`read_odt`] with the charts of the document by the media part of their frame; a chart
+/// without a picture has a part name without bytes.
+pub fn read_odt_with_charts(bytes: &[u8]) -> Result<(Document, BTreeMap<String, crate::OdpChart>)> {
+    read(bytes, true)
+}
+
+fn read(bytes: &[u8], charts: bool) -> Result<(Document, BTreeMap<String, crate::OdpChart>)> {
     let pkg = OdfPackage::read(bytes)?;
     pkg.expect_mimetype(MIME_ODT)?;
     let content = dom::parse(pkg.require("content.xml")?, "content.xml")?;
@@ -3488,12 +3651,16 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         bookmark_ids: HashMap::new(),
         inline: vec![false],
         after_inline: false,
+        toc_from: None,
         fields: Vec::new(),
         paragraphs: 0,
         count: 0,
         line_restarts: Vec::new(),
         pkg: &pkg,
-        media: RefCell::new(Media::default()),
+        media: RefCell::new(Media {
+            charts: charts.then(BTreeMap::new),
+            ..Media::default()
+        }),
     };
     reader.block(text, 0);
     // Comment ranges whose office:annotation-end is missing end with the body.
@@ -3663,8 +3830,9 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         }
     }
     link_threads(&mut reader.comments, &reader.threads);
+    let media = reader.media.into_inner();
     let mut doc = Document {
-        media: reader.media.into_inner().parts,
+        media: media.parts,
         numbering: reader.numbering,
         even_and_odd_headers: even_and_odd,
         footnotes: reader.footnotes,
@@ -3690,7 +3858,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         ..Document::default()
     };
     own_scripts(&mut doc);
-    Ok(doc)
+    Ok((doc, media.charts.unwrap_or_default()))
 }
 
 /// Comments of a thread know each other by the id of their last paragraph (`w14:paraId`,
@@ -3739,11 +3907,17 @@ fn own_scripts(doc: &mut Document) {
                             .default_of(bo_model::StyleKind::Paragraph)
                             .map(|s| s.id.as_str())
                     });
-                    let around = id
-                        .map(|id| sheet.resolve_paragraph(id).1)
-                        .unwrap_or_default()
-                        .inherit(base);
+                    let (above, around) =
+                        id.map(|id| sheet.resolve_paragraph(id)).unwrap_or_default();
+                    let around = around.inherit(base);
+                    let rtl = p.props.bidi.or(above.bidi) == Some(true);
                     for r in &mut p.runs {
+                        // ODF has no direction of runs: the writing mode of the paragraph
+                        // goes for its signs too, which §17.3.2.30 rtl says per run.
+                        let sign = |c: &RunContent| matches!(c, RunContent::Text(t) if t.contains(|c: char| !c.is_ascii_alphanumeric()));
+                        if rtl && r.content.iter().any(sign) {
+                            r.props.rtl = Some(true);
+                        }
                         match &r.props.style {
                             Some(id) => {
                                 let around = sheet.resolve_character(id).inherit(&around);

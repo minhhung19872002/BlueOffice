@@ -5,13 +5,13 @@ use crate::color::ColorSpace;
 use crate::filters;
 use crate::font::{Font, FontCache, GlyphRef};
 use crate::function::Function;
-use crate::image::{self, Image};
+use crate::image::{self, Cut, Image};
 use crate::lexer::{Lexer, Op};
 use crate::store::Document;
 use crate::{RenderOptions, TextChar};
 use bo_render::{BlendMode, Command, Glyph, GradientStop, Paint, PathSeg, Rgba, SoftMask, Stroke};
 use bo_text::FontManager;
-use lopdf::{Dictionary, Object, ObjectId};
+use lopdf::{Dictionary, Object, ObjectId, Stream};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -53,18 +53,31 @@ fn scale_of(m: M) -> f32 {
 
 /// Largest number of operators run for one page (hostile files).
 const MAX_OPS: u64 = 4_000_000;
-/// Time budget for one page.
-const MAX_TIME_MS: u128 = 6_000;
+/// Largest number of pieces of paths, besides: a geological map has 5 million.
+const MAX_SEGMENTS: u64 = 12_000_000;
+/// Time budget for one page. A page that takes longer is not whole ([`Out::cut`]).
+const MAX_TIME_MS: u128 = 10_000;
 /// Most bytes of decoded pictures on one page.
 const PAGE_IMAGE_BYTES: usize = 768 << 20;
 
 /// Decoded pictures shared by the pages of a document.
 #[derive(Default)]
 pub(crate) struct ImageCache {
-    map: HashMap<String, Option<Arc<Image>>>,
+    map: HashMap<String, Held>,
     bytes: usize,
+    /// Counts the uses, for the least recently used.
+    clock: u64,
+    /// Device pixels per point the page is drawn at, 0: pictures at full size, below 0: no
+    /// pictures ([`crate::RenderExtra::picture_scale`]).
+    pub(crate) scale: f32,
     /// Pictures being decoded ahead (`prefetch28`).
     pub(crate) pending: HashMap<String, crate::prefetch28::Pending>,
+}
+
+/// A picture kept; `None`: it cannot be decoded.
+struct Held {
+    cut: Option<Cut>,
+    used: u64,
 }
 
 /// Decoded images kept for pages drawn again (a 1 202-page manual read to the end or searched
@@ -84,24 +97,56 @@ fn image_cache_bytes() -> usize {
 }
 
 impl ImageCache {
-    pub(crate) fn has(&self, key: &str) -> bool {
-        self.map.contains_key(key)
+    /// Whether the picture need not be decoded to be shown on `want` device pixels.
+    pub(crate) fn has(&self, key: &str, want: Option<(f32, f32)>) -> bool {
+        let held = self.map.get(key);
+        held.is_some_and(|h| h.cut.as_ref().is_none_or(|c| c.serves(want)))
     }
 
-    fn get_or(&mut self, key: &str, f: impl FnOnce() -> Option<Image>) -> Option<Arc<Image>> {
-        if let Some(v) = self.map.get(key) {
-            return v.clone();
+    pub(crate) fn get_or(
+        &mut self,
+        key: &str,
+        want: Option<(f32, f32)>,
+        f: impl FnOnce() -> Option<Image>,
+    ) -> Option<Cut> {
+        self.clock += 1;
+        if let Some(h) = self.map.get_mut(key) {
+            if h.cut.as_ref().is_none_or(|c| c.serves(want)) {
+                h.used = self.clock;
+                return h.cut.clone();
+            }
         }
+        // One decoded ahead for a smaller size than it is shown at now is of no use.
         let ahead = self.pending.remove(key).and_then(|h| h.join().ok());
-        let v = ahead.unwrap_or_else(f).map(Arc::new);
-        let n = v.as_ref().map_or(0, |i| i.pixels.len());
-        if self.bytes + n > image_cache_bytes() {
-            self.map.clear();
-            self.bytes = 0;
+        let cut = ahead
+            .filter(|c| c.as_ref().is_none_or(|c| c.serves(want)))
+            .unwrap_or_else(|| f().map(|i| Cut::new(i, want)));
+        self.keep(key, cut.clone());
+        cut
+    }
+
+    /// Keep a picture in place of those longest not used.
+    fn keep(&mut self, key: &str, cut: Option<Cut>) {
+        let size = |h: &Held| h.cut.as_ref().map_or(0, |c| c.image.pixels.len());
+        let new = Held {
+            cut,
+            used: self.clock,
+        };
+        if let Some(old) = self.map.remove(key) {
+            self.bytes -= size(&old);
         }
-        self.bytes += n;
-        self.map.insert(key.to_owned(), v.clone());
-        v
+        while self.bytes + size(&new) > image_cache_bytes() {
+            let held = self.map.iter().filter(|(_, h)| size(h) > 0);
+            let first = held.min_by_key(|(_, h)| h.used).map(|(k, _)| k.clone());
+            let Some(first) = first else {
+                break;
+            };
+            if let Some(old) = self.map.remove(&first) {
+                self.bytes -= size(&old);
+            }
+        }
+        self.bytes += size(&new);
+        self.map.insert(key.to_owned(), new);
     }
 }
 
@@ -121,6 +166,11 @@ pub(crate) struct Shared<'a> {
 pub(crate) struct Out {
     pub commands: Vec<Command>,
     pub images: HashMap<String, Arc<Image>>,
+    /// Device pixels per point up to which the pictures have a pixel for each one shown, when
+    /// some were made smaller.
+    pub sharp_to: Option<f32>,
+    /// Something of the page is missing: it took too long ([`MAX_TIME_MS`]).
+    pub cut: bool,
     pub chars: Vec<TextChar>,
     /// Characters of identified marked content (§14.7.4.3) and of artifacts (§14.8.2.2).
     pub tags: Vec<crate::TagSpan>,
@@ -311,15 +361,21 @@ pub(crate) struct Interp<'s, 'a> {
     started: Instant,
     /// The budget is spent ([`Self::over_budget`]).
     stopped: bool,
+    /// Pieces of paths so far.
+    segments: u64,
     /// Bytes of the pictures on the page.
     image_bytes: usize,
     /// Marked content nesting: whether each level hides its content.
     marked: Vec<bool>,
     /// `/BOLine <</N n>> BDC` sequences open (BlueEditor's split text objects), innermost last.
     bo_marks: Vec<Option<i64>>,
+    /// Marked content open in the page itself: where a `/Suspect … BDC` stands (`ocr39`).
+    suspects: Vec<Option<(usize, usize)>>,
     /// Open marked content: where its characters start, its `/MCID`, whether an artifact.
     spans: Vec<(usize, Option<i64>, bool)>,
     hidden_depth: u32,
+    /// The groups that hide the marked content open now.
+    veils: Vec<Option<ObjectId>>,
     /// Form XObjects being run (cycle guard).
     forms: Vec<ObjectId>,
     inline_count: u32,
@@ -362,11 +418,14 @@ impl<'s, 'a> Interp<'s, 'a> {
             ops: 0,
             started: Instant::now(),
             stopped: false,
+            segments: 0,
             image_bytes: 0,
             marked: Vec::new(),
             bo_marks: Vec::new(),
+            suspects: Vec::new(),
             spans: Vec::new(),
             hidden_depth: 0,
+            veils: Vec::new(),
             forms: Vec::new(),
             inline_count: 0,
             page,
@@ -433,7 +492,9 @@ impl<'s, 'a> Interp<'s, 'a> {
     fn over_budget(&mut self, clock: bool) -> bool {
         self.stopped = self.stopped
             || self.ops > MAX_OPS
+            || self.segments > MAX_SEGMENTS
             || clock && self.started.elapsed().as_millis() > MAX_TIME_MS;
+        self.out.cut |= self.stopped;
         self.stopped
     }
 
@@ -442,13 +503,22 @@ impl<'s, 'a> Interp<'s, 'a> {
         let mut lexer = Lexer::new(content);
         let mut path_start: Option<usize> = None;
         while let Some(op) = lexer.next() {
-            self.ops += 1;
+            let segment = matches!(
+                op.name.as_slice(),
+                b"l" | b"c" | b"m" | b"v" | b"y" | b"h" | b"re"
+            );
+            if segment {
+                self.segments += 1;
+            } else {
+                self.ops += 1;
+            }
             // Operators that unpack streams or run other content look at the clock each time.
             let slow = matches!(
                 op.name.as_slice(),
                 b"Do" | b"cs" | b"CS" | b"scn" | b"SCN" | b"sh" | b"gs" | b"Tf" | b"BI"
             );
-            if self.over_budget(slow || self.ops.is_multiple_of(256)) {
+            let look = (self.ops + self.segments).is_multiple_of(256);
+            if self.over_budget(slow || look) {
                 break;
             }
             if self.out.objects.is_some() && self.depth == 0 {
@@ -472,6 +542,16 @@ impl<'s, 'a> Interp<'s, 'a> {
         }
         let ctm = self.gs.ctm;
         self.op(op);
+        match name {
+            b"BDC" | b"BMC" => {
+                let doubt = matches!(op.args.first(), Some(Object::Name(t)) if t == b"Suspect");
+                self.suspects.push(doubt.then_some(span));
+            }
+            b"EMC" => {
+                self.suspects.pop();
+            }
+            _ => {}
+        }
         let mut start = span.0;
         let kind = match name {
             b"Tj" | b"TJ" | b"'" | b"\"" => Some(ObjectKind::Text),
@@ -526,6 +606,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             args: op.args.clone(),
             text: text_state,
             mark: self.bo_marks.iter().rev().find_map(|m| *m),
+            suspect: self.suspects.iter().rev().find_map(|m| *m),
         };
         if let Some(list) = self.out.objects.as_mut() {
             list.push(rec);
@@ -1092,9 +1173,13 @@ impl<'s, 'a> Interp<'s, 'a> {
             }
             // Optional content.
             b"BDC" | b"BMC" => {
-                let hide = op.name == b"BDC"
-                    && matches!(a.first(), Some(Object::Name(t)) if t == b"OC")
-                    && self.oc_hidden(a.get(1));
+                let oc =
+                    op.name == b"BDC" && matches!(a.first(), Some(Object::Name(t)) if t == b"OC");
+                let veil = (oc.then(|| self.oc_veil(a.get(1)))).flatten();
+                let hide = veil.is_some();
+                if let Some(group) = veil {
+                    self.veils.push(group);
+                }
                 self.marked.push(hide);
                 if hide {
                     self.hidden_depth += 1;
@@ -1128,9 +1213,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                         self.out.artifacts.push((start, end));
                     }
                 }
-                if self.marked.pop() == Some(true) {
-                    self.hidden_depth = self.hidden_depth.saturating_sub(1);
-                }
+                self.unmark();
             }
             _ => {}
         }
@@ -1150,45 +1233,40 @@ impl<'s, 'a> Interp<'s, 'a> {
         o.as_dict().ok()?.get(b"MCID").ok()?.as_i64().ok()
     }
 
-    fn oc_hidden(&self, prop: Option<&Object>) -> bool {
-        let obj = match prop {
-            Some(Object::Name(n)) => match self.resource(b"Properties", n) {
-                Some(o) => o,
-                None => return false,
-            },
-            Some(o) => o.clone(),
-            None => return false,
-        };
-        self.ocg_off(&obj)
+    /// The end of marked content.
+    fn unmark(&mut self) {
+        if self.marked.pop() == Some(true) {
+            self.hidden_depth = self.hidden_depth.saturating_sub(1);
+            self.veils.pop();
+        }
     }
 
-    /// Whether an optional content group (or membership dictionary) is off.
-    fn ocg_off(&self, o: &Object) -> bool {
-        let doc = self.doc();
-        if let Object::Reference(id) = o {
-            if self.sh.hidden.contains(id) {
-                return true;
-            }
-        }
-        let Ok((_, Object::Dictionary(d))) = doc.dereference(o) else {
-            return false;
+    /// When `prop` hides the content marked with it: the group to turn on to see it, if one
+    /// would do.
+    #[allow(clippy::option_option)]
+    fn oc_veil(&self, prop: Option<&Object>) -> Option<Option<ObjectId>> {
+        let obj = match prop? {
+            Object::Name(n) => self.resource(b"Properties", n)?,
+            o => o.clone(),
         };
-        if d.get(b"Type").and_then(Object::as_name).ok() == Some(b"OCMD") {
-            let groups: Vec<ObjectId> = match d.get(b"OCGs") {
-                Ok(Object::Reference(r)) => vec![*r],
-                Ok(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
-                _ => return false,
-            };
-            let policy = d.get(b"P").and_then(Object::as_name).unwrap_or(b"AnyOn");
-            let off = |g: &ObjectId| self.sh.hidden.contains(g);
-            return match policy {
-                b"AllOn" => groups.iter().any(off),
-                b"AnyOff" => !groups.iter().any(off),
-                b"AllOff" => !groups.iter().all(off),
-                _ => !groups.is_empty() && groups.iter().all(off),
-            };
+        if !self.ocg_off(&obj) {
+            return None;
         }
-        false
+        let off = |o: &Object| {
+            let id = o.as_reference().ok()?;
+            self.sh.hidden.contains(&id).then_some(id)
+        };
+        Some(off(&obj).or_else(|| {
+            let d = crate::resolve(self.doc(), &obj).as_dict().ok()?;
+            match crate::resolve(self.doc(), d.get(b"OCGs").ok()?) {
+                Object::Array(a) => a.iter().find_map(off),
+                _ => off(d.get(b"OCGs").ok()?),
+            }
+        }))
+    }
+
+    fn ocg_off(&self, o: &Object) -> bool {
+        ocg_off(self.doc(), self.sh.hidden, o)
     }
 
     fn ext_gstate(&mut self, o: &Object) {
@@ -1424,6 +1502,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                         origin: [ox, oy],
                         dir: [bx - ox, by - oy],
                         size: scale_of(trm),
+                        veil: self.veils.last().copied().flatten(),
                     });
                 }
             }
@@ -1635,14 +1714,29 @@ impl<'s, 'a> Interp<'s, 'a> {
         let Some(Object::Stream(s)) = id.and_then(|i| doc.get_object(i).ok()) else {
             return;
         };
-        if let Ok(oc) = s.dict.get(b"OC") {
-            if self.ocg_off(oc) {
-                return;
-            }
+        let veil = s.dict.get(b"OC").ok().and_then(|oc| self.oc_veil(Some(oc)));
+        let Some(group) = veil else {
+            self.draw_xobject(id, s);
+            return;
+        };
+        // On a hidden layer: only what it says is noted, to be found.
+        if s.dict
+            .get(b"Subtype")
+            .is_ok_and(|n| n.as_name().ok() == Some(b"Form"))
+        {
+            self.veils.push(group);
+            self.hidden_depth += 1;
+            self.draw_xobject(id, s);
+            self.hidden_depth -= 1;
+            self.veils.pop();
         }
+    }
+
+    fn draw_xobject(&mut self, id: Option<ObjectId>, s: &'a Stream) {
+        let doc = self.doc();
         match s.dict.get(b"Subtype").and_then(Object::as_name) {
             Ok(b"Image") => {
-                if self.hidden() {
+                if self.hidden() || self.sh.images.scale < 0.0 {
                     return;
                 }
                 let stencil = s
@@ -1670,8 +1764,9 @@ impl<'s, 'a> Interp<'s, 'a> {
                     .get(b"ColorSpace")
                     .ok()
                     .and_then(|o| self.color_space(o));
+                let want = self.shown_size();
                 let images = &mut *self.sh.images;
-                let img = images.get_or(&key, || {
+                let img = images.get_or(&key, want, || {
                     image::decode(&image::Params {
                         doc,
                         dict: &s.dict,
@@ -1680,9 +1775,16 @@ impl<'s, 'a> Interp<'s, 'a> {
                         fill,
                     })
                 });
-                if let Some(img) = img {
+                if let Some(cut) = img {
+                    if let Some((w, h)) = want.filter(|_| cut.times > 1) {
+                        let i = &cut.image;
+                        let more = (i.width as f32 / w.max(1.0)).min(i.height as f32 / h.max(1.0));
+                        let to = self.sh.images.scale * more;
+                        let had = self.out.sharp_to.unwrap_or(to);
+                        self.out.sharp_to = Some(had.min(to));
+                    }
                     let smooth = interpolate(doc, &s.dict);
-                    self.place_image(key, img, smooth);
+                    self.place_image(key, cut.image, smooth);
                 }
             }
             Ok(b"Form") => {
@@ -1835,9 +1937,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             self.restore();
         }
         while self.marked.len() > marked {
-            if self.marked.pop() == Some(true) {
-                self.hidden_depth = self.hidden_depth.saturating_sub(1);
-            }
+            self.unmark();
         }
         self.depth -= 1;
         if res.is_some() {
@@ -1848,8 +1948,14 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.restore();
     }
 
+    /// Device pixels a picture drawn now covers; `None`: it is wanted at full size.
+    fn shown_size(&self) -> Option<(f32, f32)> {
+        let (s, m) = (self.sh.images.scale, self.gs.ctm);
+        (s > 0.0).then(|| (m[0].hypot(m[1]) * s, m[2].hypot(m[3]) * s))
+    }
+
     fn inline_image(&mut self, d: &Dictionary, data: &[u8]) {
-        if self.hidden() {
+        if self.hidden() || self.sh.images.scale < 0.0 {
             return;
         }
         let space = d
@@ -1886,12 +1992,15 @@ impl<'s, 'a> Interp<'s, 'a> {
         } else {
             format!("{key}{PIXELATED}")
         };
-        if !self.out.images.contains_key(&key) {
+        // One drawn a second time and larger may come with more pixels.
+        let had = self.out.images.get(&key).map(|i| i.pixels.len());
+        if had.is_none_or(|n| n < img.pixels.len()) {
             // Pictures past the page's share of memory are left out.
-            if self.image_bytes + img.pixels.len() > PAGE_IMAGE_BYTES {
+            let others = self.image_bytes - had.unwrap_or(0).min(self.image_bytes);
+            if others + img.pixels.len() > PAGE_IMAGE_BYTES {
                 return;
             }
-            self.image_bytes += img.pixels.len();
+            self.image_bytes = others + img.pixels.len();
             self.out.images.insert(key.clone(), img);
         }
         let alpha = self.gs.fill_alpha;
@@ -2512,6 +2621,34 @@ fn radial_needs_mesh(coords: &[f32], m: M) -> bool {
         || ((a + d).abs() < 1e-3 * scale && (b - c).abs() < 1e-3 * scale);
     let r = coords[2].abs().max(coords[5].abs()).max(1e-6);
     !similar || (x0 - x1).hypot(y0 - y1) > 1e-3 * r
+}
+
+/// Whether an optional content group (or membership dictionary) is off when the groups `hidden`
+/// are (§8.11.2).
+pub(crate) fn ocg_off(doc: &Document, hidden: &HashSet<ObjectId>, o: &Object) -> bool {
+    if let Object::Reference(id) = o {
+        if hidden.contains(id) {
+            return true;
+        }
+    }
+    let Ok(d) = crate::resolve(doc, o).as_dict() else {
+        return false;
+    };
+    if d.get(b"Type").and_then(Object::as_name).ok() != Some(b"OCMD") {
+        return false;
+    }
+    let groups: Vec<ObjectId> = match d.get(b"OCGs") {
+        Ok(Object::Reference(r)) => vec![*r],
+        Ok(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
+        _ => return false,
+    };
+    let off = |g: &ObjectId| hidden.contains(g);
+    match d.get(b"P").and_then(Object::as_name).unwrap_or(b"AnyOn") {
+        b"AllOn" => groups.iter().any(off),
+        b"AnyOff" => !groups.iter().any(off),
+        b"AllOff" => !groups.iter().all(off),
+        _ => !groups.is_empty() && groups.iter().all(off),
+    }
 }
 
 #[cfg(test)]

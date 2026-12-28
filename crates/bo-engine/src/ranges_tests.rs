@@ -385,6 +385,10 @@ fn special(name: &str) -> Option<Value> {
         "mergeLabels" => json!({"sheet":{"id":"a","pageWidth":210.0,"pageHeight":297.0,"rows":7,
             "cols":3,"top":15.0,"left":7.0,"labelWidth":63.0,"labelHeight":38.0,"hPitch":66.0,
             "vPitch":38.0},"text":"x","mode":"same"}),
+        "applyHeadLooks" => {
+            let look = json!({"size":32,"bold":true,"caps":false,"spacing":0});
+            json!({ "heads": [look, look, look] })
+        }
         "tableEdit" => json!({"edit":{"kind":"deleteRow"}}),
         "setPageSetup" => json!({"setup":{"width":12240,"height":15840,"marginTop":1000,
             "marginBottom":1000,"marginLeft":1000,"marginRight":1000,"header":500,"footer":500}}),
@@ -439,4 +443,22 @@ fn every_command_acts_on_all_ranges_or_ends_the_set() {
     }
     assert!(wrong.is_empty(), "keep the set after a change: {wrong:?}");
     assert!(unknown.is_empty(), "no payload for {unknown:?}");
+}
+
+#[test]
+fn copied_ranges_bring_their_notes() {
+    let mut e = engine();
+    run(
+        &mut e,
+        json!({"cmd":"setSelection","selection":{"anchor":{"p":0,"o":8},"focus":{"p":0,"o":8}}}),
+    );
+    let s = e.session.as_mut().expect("session");
+    s.insert_note(false, "ghi chú").expect("note");
+    e.command(Command::SelectRanges {
+        ranges: vec![sel(0, 6, 13), sel(1, 0, 5)],
+    })
+    .expect("ranges");
+    let clip = run(&mut e, json!({"cmd":"copy"})).clip.expect("clip");
+    assert!(clip.internal.contains("ghi chú"), "{}", clip.internal);
+    assert!(clip.text.starts_with("beta"), "{:?}", clip.text);
 }

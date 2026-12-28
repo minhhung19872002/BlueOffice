@@ -49,6 +49,7 @@ fn deck(n: usize) -> Engine {
         height: 6_858_000,
         slides,
         title: None,
+        ..DeckSpec::default()
     })
     .unwrap();
     let mut e = Engine::with_bundled_fonts();
@@ -494,14 +495,13 @@ fn landscape_handouts() {
 #[test]
 fn package_copies_local_linked_clips_only() {
     use bo_engine::slide_export::package::LocalLink;
-    use bo_model::slide::Rel;
     let dir = std::env::temp_dir().join(format!("bo-pkg-links-{}", std::process::id()));
     let clips = dir.join("clips");
     std::fs::create_dir_all(&clips).unwrap();
     std::fs::write(clips.join("intro.mp4"), b"linked video").unwrap();
     let abs = dir.join("narration.wav");
     std::fs::write(&abs, b"linked audio").unwrap();
-    let mut e = deck(1);
+    let e = deck(1);
     let video = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/video";
     let audio = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio";
     let abs_path = abs.to_string_lossy().replace('\\', "/");
@@ -512,20 +512,30 @@ fn package_copies_local_linked_clips_only() {
     } else {
         format!("file:///{abs_path}")
     };
-    let rels = &mut e.presentation_mut().unwrap().slides[0].info.rels;
+    // As in a file: the slide names each link.
+    let bytes = e.save_pptx().unwrap();
+    let mut pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let slide = "/ppt/slides/slide1.xml";
+    let mut rels = pkg.relationships(slide).unwrap();
     for (id, ty, target) in [
         ("rIdL1", video, "clips/intro.mp4".to_owned()),
         ("rIdL2", audio, abs_uri),
         ("rIdL3", video, "https://example.com/remote.mp4".to_owned()),
         ("rIdL4", video, "missing.mp4".to_owned()),
     ] {
-        rels.push(Rel {
+        rels.push(bo_opc::Relationship {
             id: id.into(),
             rel_type: ty.into(),
             target,
-            external: true,
+            mode: bo_opc::TargetMode::External,
         });
     }
+    pkg.set_relationships(slide, &rels);
+    let xml = String::from_utf8(pkg.part(slide).unwrap().data.clone()).unwrap();
+    let names = "<p:extLst><p:ext uri=\"{5E3A7C10-0B52-4C7E-9D61-2F0C8B1A4D77}\"><x:l xmlns:x=\"urn:test:links\" a=\"rIdL1\" b=\"rIdL2\" c=\"rIdL3\" d=\"rIdL4\"/></p:ext></p:extLst></p:sld>";
+    pkg.put_part(slide, xml.replace("</p:sld>", names).into_bytes());
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&pkg.write().unwrap(), "deck.pptx").unwrap();
     // The host's file access (what `bo-cli convert --to zip` does): relative
     // links from the deck's folder.
     let base = dir.clone();

@@ -91,6 +91,7 @@ mod editor_dlg8;
 #[cfg(test)]
 mod editor_dlg8_tests;
 mod editor_dlg8b;
+mod editor_draw38;
 mod editor_edit;
 mod editor_edit10;
 mod editor_fields11;
@@ -112,11 +113,13 @@ mod editor_format16_tests;
 mod editor_format_tests;
 mod editor_frames11;
 mod editor_icons;
+mod editor_import37;
 mod editor_index28;
 mod editor_index29;
 mod editor_index30;
 mod editor_join8;
 mod editor_layer34;
+mod editor_layers36;
 mod editor_look18;
 mod editor_marks27;
 mod editor_measure12;
@@ -134,6 +137,7 @@ mod editor_multi28_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;
+mod editor_ocr39;
 mod editor_opt10;
 mod editor_org9;
 mod editor_organize;
@@ -143,6 +147,7 @@ mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
 mod editor_panes31;
+mod editor_policies36;
 mod editor_portfolio;
 mod editor_preflight20;
 #[cfg(test)]
@@ -151,6 +156,8 @@ mod editor_prot10;
 mod editor_r14;
 mod editor_rail30;
 mod editor_rearrange17;
+#[cfg(test)]
+mod editor_redraw37_tests;
 mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;
@@ -162,12 +169,16 @@ mod editor_round7_tests;
 #[cfg(test)]
 mod editor_round9_tests;
 mod editor_run29;
+mod editor_scan36;
+mod editor_scan38;
 mod editor_selhi9;
 mod editor_setup20;
 mod editor_shapes11;
 mod editor_share11;
 mod editor_sign;
+mod editor_split38;
 mod editor_stamps12;
+mod editor_suspect39;
 mod editor_tags20;
 #[cfg(test)]
 mod editor_tags20_tests;
@@ -181,6 +192,7 @@ mod editor_tools;
 mod editor_tools_tests;
 mod editor_trans7;
 mod editor_tree20;
+mod editor_types36;
 mod editor_typewriter;
 #[cfg(test)]
 mod editor_typing31_tests;
@@ -209,6 +221,7 @@ mod reader_viewx;
 mod reader_window;
 mod ribbon;
 mod ruler;
+mod sheet_cut;
 mod sheet_ribbon;
 mod sheet_view;
 mod sheet_window;
@@ -250,10 +263,12 @@ pub use reader_print::{
     PrintDialog, PrintScaling, PrintSettings,
 };
 pub use reader_view::{Fit, Layout, PdfStore, ReaderView, THUMB_KEY};
+pub use reader_window::recover38::UnsavedDoc;
 pub use reader_window::{AccessItem, AccessRole, AccessText};
 pub use reader_window::{Panel, ReaderRequest, ReaderWindow, Tool};
 pub use ribbon::{Ribbon, RibbonHit};
 pub use ruler::Ruler;
+pub use sheet_cut::{CutEnd, CutLink, CutPlace};
 pub use sheet_view::{CellFormat, GridBand, GridMove, GridRing, GridStore, SheetView, Stats};
 pub use sheet_window::{PaintHash, SheetJob, SheetWindow};
 pub use shell::{DocWindow, FileDetails, OutMail, PrintJob, Request};
@@ -385,6 +400,15 @@ pub trait Painter {
         let _ = degrees;
         self.page_part(index, src, dest, opacity);
     }
+    /// Show what follows, until [`Painter::pop_mask`], through `mask` stretched over `rect`
+    /// (soft-edged slide transitions). `false` (the default): this backend has no masks, the
+    /// caller draws parts and must not call `pop_mask`.
+    fn push_mask(&mut self, rect: [f32; 4], mask: &bo_raster::soft_edge::AlphaMask) -> bool {
+        let _ = (rect, mask);
+        false
+    }
+    /// End the mask of a [`Painter::push_mask`] that returned `true`.
+    fn pop_mask(&mut self) {}
     /// Start cached layer `id` over `rect` (x, y, width, height) showing content `key`.
     /// `true`: the backend's image of the layer still shows `key` and was drawn, so the
     /// caller skips painting; `false`: paint the layer, then call [`Painter::layer_end`].

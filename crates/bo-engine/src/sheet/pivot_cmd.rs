@@ -2,7 +2,7 @@
 //! field list of the side panel, report settings, grouping, calculated
 //! fields, delete / move / change source / refresh all.
 
-use super::cmd::{At, Rng};
+use super::cmd::{At, Recalc, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
 use bo_model::sheet::{
@@ -11,7 +11,8 @@ use bo_model::sheet::{
     Stylesheet, Workbook,
 };
 use bo_sheet::numfmt::Locale;
-use bo_sheet::pivot::{GroupRequest, PivotLabels, PivotSpec};
+use bo_sheet::pivot::drill::DrillTarget;
+use bo_sheet::pivot::{DrillState, GroupRequest, PivotLabels, PivotSpec};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -56,39 +57,52 @@ pub struct PivotFilterSpec {
     pub items: Vec<usize>,
 }
 
-/// Settings of one row / column field from the field settings dialog.
+/// A value that is there, `null` included (absent = `None`).
+#[allow(clippy::option_option)] // "left as it is" vs "taken away"
+fn given<'de, D: serde::Deserializer<'de>, V: Deserialize<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<V>>, D::Error> {
+    Option::deserialize(d).map(Some)
+}
+
+/// Settings of one row / column field; those left out stay as they are.
+#[allow(clippy::option_option)] // "left as it is" vs "taken away"
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PivotFieldSpec {
     pub field: u32,
-    #[serde(default = "yes")]
-    pub subtotal: bool,
-    #[serde(default = "yes")]
-    pub subtotal_top: bool,
     #[serde(default)]
-    pub blank_row: bool,
+    pub subtotal: Option<bool>,
     #[serde(default)]
-    pub repeat_labels: bool,
+    pub subtotal_top: Option<bool>,
     #[serde(default)]
-    pub sort: PivotSort,
-    /// Sort by this value field (index into the values) instead of by label.
+    pub blank_row: Option<bool>,
     #[serde(default)]
-    pub sort_by: Option<u32>,
+    pub repeat_labels: Option<bool>,
+    #[serde(default)]
+    pub sort: Option<PivotSort>,
+    /// Sort by this value field (index into the values); `null`, or left out beside a `sort`:
+    /// by label.
+    #[serde(default, deserialize_with = "given")]
+    pub sort_by: Option<Option<u32>>,
     /// Hidden items by index into the field's items.
     #[serde(default)]
-    pub hidden: Vec<usize>,
-    /// Custom caption of the field (`None` = the source name).
+    pub hidden: Option<Vec<usize>>,
+    /// Collapsed items by index into the field's items.
     #[serde(default)]
-    pub name: Option<String>,
+    pub collapsed: Option<Vec<usize>>,
+    /// Custom caption of the field (`None` = the source name).
+    #[serde(default, deserialize_with = "given")]
+    pub name: Option<Option<String>>,
     /// Include new items in a manual filter.
     #[serde(default)]
-    pub include_new_items: bool,
+    pub include_new_items: Option<bool>,
     /// Show items with no data.
     #[serde(default)]
-    pub show_all: bool,
+    pub show_all: Option<bool>,
     /// Page break after each item.
     #[serde(default)]
-    pub page_break: bool,
+    pub page_break: Option<bool>,
 }
 
 /// `pivotTableStyleInfo` from the UI.
@@ -125,6 +139,9 @@ pub struct PivotSettings {
     /// Report options (PivotTable Options).
     pub options: Option<Box<bo_model::sheet::PivotOptions>>,
 }
+
+/// Most + / − buttons of a report told to the editor.
+const MAX_DRILL: usize = 20_000;
 
 /// Items of a field as the report shows them (group captions when grouped).
 fn axis_values(cache: &PivotCache, field: u32) -> &[CellValue] {
@@ -209,22 +226,30 @@ pub(super) fn updated_spec(
                 spec.fields.resize(i + 1, PivotFieldOptions::default());
             }
             let items = axis_values(&cache, o.field);
+            let values = |list: &[usize]| -> Vec<CellValue> {
+                list.iter().filter_map(|x| items.get(*x).cloned()).collect()
+            };
+            let was = std::mem::take(&mut spec.fields[i]);
             spec.fields[i] = PivotFieldOptions {
-                subtotal: o.subtotal,
-                subtotal_top: o.subtotal_top,
-                blank_row: o.blank_row,
-                repeat_labels: o.repeat_labels,
-                sort: o.sort,
-                sort_by: o.sort_by,
-                hidden: o
-                    .hidden
-                    .iter()
-                    .filter_map(|x| items.get(*x).cloned())
-                    .collect(),
-                name: o.name.filter(|n| !n.is_empty()),
-                include_new_items: o.include_new_items,
-                show_all: o.show_all,
-                page_break: o.page_break,
+                subtotal: o.subtotal.unwrap_or(was.subtotal),
+                subtotal_top: o.subtotal_top.unwrap_or(was.subtotal_top),
+                blank_row: o.blank_row.unwrap_or(was.blank_row),
+                repeat_labels: o.repeat_labels.unwrap_or(was.repeat_labels),
+                sort: o.sort.unwrap_or(was.sort),
+                sort_by: match (o.sort_by, o.sort) {
+                    (Some(by), _) => by,
+                    (None, Some(_)) => None,
+                    (None, None) => was.sort_by,
+                },
+                hidden: o.hidden.as_deref().map_or(was.hidden, values),
+                collapsed: o.collapsed.as_deref().map_or(was.collapsed, values),
+                name: match o.name {
+                    Some(n) => n.filter(|n| !n.is_empty()),
+                    None => was.name,
+                },
+                include_new_items: o.include_new_items.unwrap_or(was.include_new_items),
+                show_all: o.show_all.unwrap_or(was.show_all),
+                page_break: o.page_break.unwrap_or(was.page_break),
             };
         }
     }
@@ -365,6 +390,10 @@ pub(super) fn pivot_json(wb: &Workbook, index: usize, p: &PivotTable, locale: &L
                         "formula": f.formula,
                         "derived": f.derived,
                         "date": date,
+                        "numbers": !axis_values(c, i as u32).is_empty()
+                            && axis_values(c, i as u32)
+                                .iter()
+                                .all(|v| matches!(v, CellValue::Number(_) | CellValue::Empty)),
                         "group": group_json(c, i),
                     })
                 })
@@ -398,6 +427,7 @@ pub(super) fn pivot_json(wb: &Workbook, index: usize, p: &PivotTable, locale: &L
                 "sort": o.sort,
                 "sortBy": o.sort_by,
                 "hidden": o.hidden.iter().filter_map(|v| item_index(f, v)).collect::<Vec<_>>(),
+                "collapsed": o.collapsed.iter().filter_map(|v| item_index(f, v)).collect::<Vec<_>>(),
                 "name": o.name,
                 "includeNewItems": o.include_new_items,
                 "showAll": o.show_all,
@@ -429,9 +459,18 @@ pub(super) fn pivot_json(wb: &Workbook, index: usize, p: &PivotTable, locale: &L
     let data_area = data_area
         .filter(|a| a.first.row <= a.last.row && a.first.col <= a.last.col)
         .map(Rng::of);
+    // Cells whose label has a + / − button: `[row, column, left edge of the button]` in points
+    // from the edge of the cell.
+    let drill: Vec<Value> = cache
+        .map(|c| bo_sheet::pivot::drill::buttons(p, c, MAX_DRILL))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(row, col, x)| json!([row, col, x]))
+        .collect();
     json!({
         "index": index,
         "name": p.name,
+        "drill": drill,
         "sharedWith": shared,
         "dataArea": data_area,
         "location": Rng::of(p.location),
@@ -522,6 +561,56 @@ impl SheetEngine {
         f: impl FnOnce(&mut Workbook) -> std::result::Result<R, String>,
     ) -> Result<R> {
         self.pivot_light(sheet, None, f)
+    }
+
+    /// `pivotDrill`: expands or collapses the item with its label at a cell, or every item of
+    /// the outer field `field`.
+    pub(super) fn pivot_drill(
+        &mut self,
+        at: At,
+        field: Option<u32>,
+        state: DrillState,
+        labels: Option<PivotLabels>,
+    ) -> Result<Value> {
+        let labels = self.pivot_labels(labels);
+        let target = field.map_or(
+            DrillTarget::Item {
+                row: at.row,
+                col: at.col,
+            },
+            DrillTarget::Field,
+        );
+        self.pivot_edit(at.sheet, |wb| {
+            let index = wb
+                .sheets
+                .get(at.sheet)
+                .and_then(|ws| bo_sheet::pivot::pivot_at(ws, at.row, at.col))
+                .ok_or("select a cell of a pivot table")?;
+            let f = bo_sheet::pivot::drill_pivot(wb, at.sheet, index, target, state, &labels)?;
+            Ok(json!({ "field": f }))
+        })
+    }
+
+    /// `pivotShowPages`: the new sheets stand before the one of the report.
+    pub(super) fn pivot_show_pages(
+        &mut self,
+        sheet: usize,
+        index: usize,
+        field: u32,
+        labels: &PivotLabels,
+    ) -> Result<Value> {
+        if self.sheet(sheet)?.pivots.len() <= index {
+            return Err(bad("no such pivot table"));
+        }
+        let n = self.wb()?.sheets.len();
+        self.edit(sheet, Recalc::All, |wb, _| {
+            let made =
+                bo_sheet::pivot::pages::show_pages(wb, sheet, index, field, labels).map_err(bad)?;
+            for k in 0..made {
+                super::cmd::move_sheet(wb, n + k, sheet + k);
+            }
+            Ok(json!({ "sheets": made }))
+        })
     }
 
     /// `pivotMove`: returns the new sheet and index.

@@ -84,6 +84,7 @@ function context(section: object = {}) {
     exec,
     onStyleSet: vi.fn(),
     onNoteStep: vi.fn(),
+    liveCheck: { on: true, toggle: vi.fn() },
     windows: { title: 'a.docx', peers: [{ id: 'p', title: 'b.docx' }], switchTo: exec },
     density: 'normal',
   };
@@ -263,7 +264,7 @@ describe('References and View menus', () => {
 });
 
 describe('Picture Format', () => {
-  const panels = { gallery: () => null, crop: () => null };
+  const panels = { gallery: () => null, crop: () => null, recolor: () => null };
   const info = {
     fx: {},
     shape: 'rect',
@@ -334,7 +335,7 @@ describe('Picture Format', () => {
     const none = arrangeGroup(context().c, 'a', true);
     const align = none.items.find((i) => i.id === 'picture.alignMenu')!;
     expect(align.enabled).toBe(true);
-    expect(align.menu?.at(-1)?.id).toBe('view.gridlines');
+    expect(align.menu?.slice(-2).map((m) => m.id)).toEqual(['view.gridlines', 'view.gridSettings']);
   });
 
   it('Group opens for picked objects or a group, which cannot be turned', () => {

@@ -24,7 +24,7 @@ import {
   shade,
   type SpinUnit,
 } from '@blueoffice/ui';
-import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { useThemeColors } from './DocColorPalette';
 import { StyleDialog } from './StyleDialog';
 import own from './TocDialogs.module.css';
@@ -35,7 +35,7 @@ const COUNT: SpinUnit = { suffix: '', per: 1, step: 1 };
 const LEADERS: readonly TocLeader[] = ['none', 'dot', 'hyphen', 'underscore'];
 /** Looks (`bo_edit::toc::FORMATS`); `template` leaves the styles of the document. */
 export const TOC_FORMATS = ['template', 'clear', 'ruled', 'compact', 'accent', 'report'] as const;
-type TocFormat = (typeof TOC_FORMATS)[number];
+export type TocFormat = (typeof TOC_FORMATS)[number];
 
 const DEFAULT: TocSpec = {
   levels: 3,
@@ -64,13 +64,13 @@ export const TOC_DESIGNS: readonly {
 ];
 
 /** The colour of the designs: the document's first accent, 25 % darker, as the styles get it. */
-function useTocAccent(): string {
+export function useTocAccent(): string {
   const theme = useThemeColors();
   return theme ? `#${shade(theme.accent1, -25)}` : 'currentColor';
 }
 
 /** How level `n` looks in a preview (the styles of `bo_edit::toc::format_level`, in small). */
-function levelCss(format: TocFormat, n: number, accent: string): CSSProperties {
+export function levelCss(format: TocFormat, n: number, accent: string): CSSProperties {
   const indent = (step: number) => ({ paddingInlineStart: step * (n - 1) });
   const first = n === 1;
   switch (format) {
@@ -131,15 +131,28 @@ function TocPicture({
   );
 }
 
+const TOC_COMMANDS = [
+  'references.customToc',
+  'references.removeToc',
+  'references.saveToc',
+] as const;
+type TocCommand = (typeof TOC_COMMANDS)[number];
+
 /** The menu of References › Table of Contents. */
 export function TocGallery({
   run,
   close,
   onCommand,
+  saved,
+  canSave = false,
 }: {
   run: Run;
   close: () => void;
-  onCommand: (id: 'references.customToc' | 'references.removeToc') => void;
+  onCommand: (id: TocCommand) => void;
+  /** One's own tables of contents. */
+  saved?: ReactNode;
+  /** Something is selected that can be saved. */
+  canSave?: boolean;
 }) {
   const { t } = useTranslation();
   const title = t('toc.contents');
@@ -188,9 +201,11 @@ export function TocGallery({
       >
         <span className={own.name}>{t('toc.designs.manual')}</span>
       </button>
-      {(['references.customToc', 'references.removeToc'] as const).map((id) => (
+      {saved}
+      {TOC_COMMANDS.map((id) => (
         <button
           key={id}
+          disabled={id === 'references.saveToc' && !canSave}
           type="button"
           role="menuitem"
           className={own.entry}
@@ -360,10 +375,25 @@ function TocOptions({
   );
 }
 
-/** Modify…: the styles of the levels, in the style dialog. */
-function TocStyles({ run, onClose }: { run: Run; onClose: () => void }) {
+export interface TableStyle {
+  id: string;
+  name: string;
+}
+
+/** Modify…: the styles of a table, each changed in the style dialog. */
+export function TableStyles({
+  run,
+  title,
+  list,
+  onClose,
+}: {
+  run: Run;
+  title: string;
+  list: TableStyle[];
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
-  const [id, setId] = useState('TOC1');
+  const [id, setId] = useState(list[0]?.id ?? '');
   const [edit, setEdit] = useState<{ spec: DocStyleSpec; styles: DocStyleEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (edit)
@@ -388,7 +418,7 @@ function TocStyles({ run, onClose }: { run: Run; onClose: () => void }) {
       open
       dense
       width={300}
-      title={t('toc.stylesTitle')}
+      title={title}
       testId="toc-styles"
       onOpenChange={(o) => !o && onClose()}
       footer={
@@ -416,9 +446,9 @@ function TocStyles({ run, onClose }: { run: Run; onClose: () => void }) {
           value={id}
           onChange={(e) => setId(e.target.value)}
         >
-          {Array.from({ length: 9 }, (_, i) => (
-            <option key={i} value={`TOC${i + 1}`}>
-              {t('toc.styleN', { n: i + 1 })}
+          {list.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
             </option>
           ))}
         </select>
@@ -464,7 +494,18 @@ export function TocDialog({ run, onClose }: { run: Run; onClose: () => void }) {
         }}
       />
     );
-  if (page === 'styles') return <TocStyles run={run} onClose={main} />;
+  if (page === 'styles')
+    return (
+      <TableStyles
+        run={run}
+        title={t('toc.stylesTitle')}
+        list={Array.from({ length: 9 }, (_, i) => ({
+          id: `TOC${i + 1}`,
+          name: t('toc.styleN', { n: i + 1 }),
+        }))}
+        onClose={main}
+      />
+    );
   if (page === 'replace')
     return (
       <Dialog

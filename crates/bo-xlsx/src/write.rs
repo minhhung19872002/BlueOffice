@@ -11,8 +11,9 @@ use crate::{
     TABLE_SCHEMA, WORKBOOK_SCHEMA,
 };
 use bo_model::sheet::{
-    sqref_to_string, Cell, CellRange, CellRef, CellValue, CfRule, Cfvo, Comment, FormulaKind,
-    OpaqueRel, PaneState, RawAttr, SheetKind, SheetState, Table, TextRun, Workbook, Worksheet,
+    sqref_to_string, Cell, CellRange, CellRef, CellValue, CfRule, Cfvo, Comment, DefinedName,
+    FormulaKind, OpaqueRel, PaneState, RawAttr, SheetKind, SheetState, Table, TextRun, Workbook,
+    Worksheet,
 };
 use bo_opc::xml::escape;
 use bo_opc::{ContentTypes, Package, Relationship, TargetMode, REL_OFFICE_DOCUMENT, REL_STYLES};
@@ -86,7 +87,7 @@ pub(crate) fn relative_target(source: &str, target: &str) -> String {
     parts.join("/")
 }
 
-fn to_rels(source: &str, opaque: &[OpaqueRel]) -> Vec<Relationship> {
+pub(crate) fn to_rels(source: &str, opaque: &[OpaqueRel]) -> Vec<Relationship> {
     opaque
         .iter()
         .map(|r| Relationship {
@@ -142,6 +143,8 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
 /// [`write_xlsx`] with `app` as the content of the extended properties part (ECMA-376 Part 1,
 /// §15.2.12.3), added when the workbook has none; `None` keeps the part as it is.
 pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8>> {
+    let cleaned = crate::unused::without(wb);
+    let wb = cleaned.as_ref().unwrap_or(wb);
     let mut names = Names {
         used: wb
             .opaque
@@ -246,8 +249,11 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
     );
 
     // [MS-XLSX] dynamic array formulas entered since reading: their cell metadata `cm`.
+    let ranges = crate::implicit::ranges(wb);
+    let changed = crate::implicit::changed(wb, &ranges);
     let new_cms = crate::richdata::write_dynamic(
         wb,
+        &changed,
         &mut crate::richdata::WriteCtx {
             wb_path: &wb_path,
             names: &mut names,
@@ -270,11 +276,20 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
     let all_tables: Vec<&Table> = wb.sheets.iter().flat_map(|s| s.tables.iter()).collect();
     for (si, ws) in wb.sheets.iter().enumerate() {
         let with_vms;
-        let ws = if new_vms.keys().chain(new_cms.keys()).any(|k| k.0 == si) {
+        let ws = if (new_vms.keys())
+            .chain(new_cms.keys())
+            .chain(changed.keys())
+            .any(|k| k.0 == si)
+        {
             let mut copy = ws.clone();
             for (&(_, r, c), &vm) in new_vms.iter().filter(|(k, _)| k.0 == si) {
                 if let Some(cell) = copy.cells.get_mut(&(r, c)) {
                     cell.vm = Some(vm);
+                }
+            }
+            for (&(_, r, c), saved) in changed.range((si, 0, 0)..(si + 1, 0, 0)) {
+                if let Some(f) = (copy.cells.get_mut(&(r, c))).and_then(|c| c.formula.as_mut()) {
+                    crate::implicit::apply(f, (r, c), saved);
                 }
             }
             for (&(_, r, c), &cm) in new_cms.iter().filter(|(k, _)| k.0 == si) {
@@ -326,7 +341,9 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
                             bo_opc_rels_xml(&to_rels(&tpath, &t.rels)).into_bytes(),
                         ));
                     }
-                    out_parts.push((tpath, Some(CT_TABLE.into()), table_xml(t).into_bytes()));
+                    let saved = crate::implicit::table(t, &ranges);
+                    let xml = table_xml(saved.as_ref().unwrap_or(t));
+                    out_parts.push((tpath, Some(CT_TABLE.into()), xml.into_bytes()));
                 }
                 // Comments (§18.7).
                 if !ws.comments.is_empty() {
@@ -401,7 +418,7 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
                     .iter()
                     .filter(|s| s.dirty && !s.cache_part.is_empty())
                 {
-                    if let bo_model::sheet::SlicerSource::Pivot { items, .. } = &s.source {
+                    if let bo_model::sheet::SlicerSource::Pivot { items, empty, .. } = &s.source {
                         let current = overrides.get(&s.cache_part).cloned().or_else(|| {
                             wb.opaque
                                 .parts
@@ -410,7 +427,9 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
                                 .map(|p| p.data.clone())
                         });
                         if let Some(xml) = current.and_then(|d| String::from_utf8(d).ok()) {
-                            if let Some(patched) = crate::slicer::patch_cache_items(&xml, items) {
+                            if let Some(patched) =
+                                crate::slicer::patch_cache_items(&xml, items, empty)
+                            {
                                 overrides.insert(s.cache_part.clone(), patched.into_bytes());
                             }
                         }
@@ -728,6 +747,7 @@ pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8
         pkg.put_part(&p.name, data);
     }
     crate::repair::sliced_pivots(&mut pkg);
+    crate::unused::leave_out(wb, &mut pkg, &wb_path)?;
     bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
 }
@@ -1219,10 +1239,20 @@ fn workbook_xml(
                         escape(&bo_formula::to_storage(f))
                     );
                 };
-            for d in &wb.defined_names {
+            // One name of a filter for each sheet; that of an advanced filter gives way.
+            let filtered = |d: &DefinedName| {
+                let sheet = d.local_sheet.and_then(|i| wb.sheets.get(i as usize));
+                d.name == crate::autofilter::FILTER_DATABASE
+                    && sheet.is_some_and(|s| s.auto_filter.is_some())
+            };
+            for d in wb.defined_names.iter().filter(|d| !filtered(d)) {
                 dn(&d.name, d.local_sheet, d.hidden, &d.attrs, &d.formula);
             }
             for (i, ws) in wb.sheets.iter().enumerate() {
+                if let Some(f) = crate::autofilter::filter_database(ws) {
+                    let name = crate::autofilter::FILTER_DATABASE;
+                    dn(name, Some(i as u32), true, &[], &f);
+                }
                 if let Some(f) = &ws.print_area {
                     dn("_xlnm.Print_Area", Some(i as u32), false, &[], f);
                 }
@@ -1348,7 +1378,12 @@ fn sheet_xml(
                     .unwrap_or_else(|| CellRange::single(CellRef::new(0, 0)));
                 let _ = write!(out, "<dimension ref=\"{dim}\"/>");
             }
-            "sheetViews" if !ws.views.is_empty() => write_views(out, ws),
+            // A sheet without a view opens in the reference with its set row heights shrunk by
+            // the scale of the screen (15 pt become 12 at 125 %, measured), so one is always there.
+            "sheetViews" if ws.views.is_empty() => {
+                out.push_str("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>");
+            }
+            "sheetViews" => write_views(out, ws),
             "sheetFormatPr" => write_format(out, ws),
             // §18.3.1.26 customSheetViews
             "customSheetViews" => {
@@ -1934,7 +1969,9 @@ fn table_xml(t: &Table) -> String {
             for c in &t.columns {
                 out.push_str("<tableColumn");
                 a(out, "id", &c.id.to_string());
-                a(out, "name", &c.name);
+                // §18.5.1.3: an ST_Xstring; a line break of the header cell is escaped.
+                let name = xstring_encode(&c.name).replace('\n', "_x000a_");
+                let _ = write!(out, " name=\"{name}\"");
                 a_opt(out, "totalsRowFunction", c.totals_row_function.as_ref());
                 a_opt(out, "totalsRowLabel", c.totals_row_label.as_ref());
                 a_raw(out, &c.attrs);
@@ -2016,7 +2053,16 @@ fn table_xml(t: &Table) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::relative_target;
+    use super::{relative_target, sheet_xml, SharedStrings};
+
+    /// §18.3.1.88: a sheet always has a view, see `sheet_xml`.
+    #[test]
+    fn a_sheet_without_views_is_written_with_one() {
+        let ws = bo_model::sheet::Worksheet::default();
+        let xml = sheet_xml(&ws, &mut SharedStrings::default(), &[], &[], None);
+        let view = "<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>";
+        assert!(xml.contains(view), "{xml}");
+    }
 
     #[test]
     fn relative_targets() {

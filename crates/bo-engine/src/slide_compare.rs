@@ -598,7 +598,7 @@ pub fn read_deck(bytes: &[u8]) -> crate::Result<Presentation> {
         && matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Ppt))
     {
         let d = bo_binary::read_ppt(bytes).map_err(|e| EngineError::Format(e.to_string()))?;
-        crate::legacy_slides::ppt_deck(&d)
+        crate::legacy_ppt::ppt_deck(&d)
     } else {
         return Err(EngineError::Format("not a presentation".into()));
     };
@@ -621,7 +621,9 @@ impl crate::Engine {
             let bytes = crate::merge::base64_decode(b64)
                 .ok_or_else(|| crate::EngineError::BadCommand("base64".into()))?;
             let old = read_deck(&bytes)?;
-            let changes = diff_decks(&old, new);
+            // Rows raised for their text are no change of the file.
+            let new = crate::slide_edit::fit::with_stored_rows(new);
+            let changes = diff_decks(&old, &new);
             let total = changes.len();
             let shown: Vec<_> = changes.into_iter().take(MAX_CHANGES).collect();
             Ok(serde_json::json!({

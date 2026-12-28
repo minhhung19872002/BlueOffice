@@ -176,6 +176,33 @@ test('Chart Design and Format: row and column switched, type, element, size; sav
   expect(errors).toEqual([]);
 });
 
+test('Edit Data: a row put between others goes into the sheet of the chart; saved', async ({
+  page,
+}) => {
+  const errors = await start(page);
+  await cmd(page, 'insert.chart').click();
+  await page.getByTestId('chart-ok').click();
+  const last = await page.getByTestId('chart-cat-3').inputValue();
+  await page.getByTestId('chart-cat-1').click({ button: 'right' });
+  const entries = page.getByTestId('chart-grid-menu').getByRole('menuitem');
+  await expect(entries).toHaveCount(6);
+  await test.info().attach('slide-edit-data-menu', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+  await entries.first().click();
+  await expect(page.getByTestId('chart-cat-4')).toHaveValue(last);
+  await expect(page.getByTestId('chart-cat-1')).toHaveValue('');
+  await page.getByTestId('chart-cat-1').fill('Giữa');
+  await page.getByTestId('chart-cell-1-0').fill('9');
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
+  const xml = parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
+  expect(xml).toContain('<c:v>Giữa</c:v>');
+  expect(xml).toMatch(/\$A\$2:\$A\$6/);
+  expect(errors).toEqual([]);
+});
+
 test('scatter and combined charts, recent types, and the chart menu; saved', async ({ page }) => {
   const errors = await start(page);
   const chart = async () => parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
@@ -299,7 +326,8 @@ test('Select Data and the Format tab of a chart: range, series, fill, outline, r
   await expect(page.getByTestId('handle-rot')).toHaveCount(0);
   await page.getByTestId('chart-element-box').selectOption('chartArea');
   await page.getByTestId('chart.shapeEffects-menu').click();
-  await cmd(page, 'chart.shadow.on').click();
+  await page.locator('[data-flyout="shadow"]').click();
+  await page.getByTestId('flyout-side').locator('[data-tile="45"]').click();
   await expect.poll(chart).toMatch(/<\/c:chart><c:spPr>[\s\S]*outerShdw/);
   await page.getByTestId('chart.textEffects-menu').click();
   await cmd(page, 'chart.textShadow.on').click();

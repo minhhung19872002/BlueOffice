@@ -8,7 +8,7 @@
 //! - `insertWordArt` / `wordArtStyle`: text with a ready-made fill, outline and shadow
 //!   (§21.1.2.3.9 rPr);
 //! - `styleGallery`: what the galleries show, in the colours of the slide's theme;
-//! - `resetSlide` ([`super::reset`]) and `textToSmartArt` ([`super::to_smartart`]).
+//! - `resetSlide` ([`super::reset`]) and `textToSmartArt` / `picturesToSmartArt` ([`super::to_smartart`]).
 //!
 //! Which styles are offered, and their values, are BlueOffice's own choices. Each command is
 //! one undoable step.
@@ -25,7 +25,8 @@ use bo_drawingml::dom::El;
 use bo_drawingml::text::rpr_key;
 use bo_model::slide::{
     Color, ColorMod, Effect, Extra, Fill, FontRef, GradientFill, GradientShade, GradientStop, Line,
-    Presentation, RunProps, ShapeNode, ShapeProps, ShapeStyle, StyleRef, Theme, XmlElement,
+    Paragraph, Presentation, RunProps, ShapeNode, ShapeProps, ShapeStyle, StyleRef, TextBody,
+    Theme, XmlElement,
 };
 use bo_pptx::inherit::{clr_map_of, theme_of, Level};
 use serde::{Deserialize, Serialize};
@@ -87,6 +88,17 @@ pub enum StyleCommand {
         #[serde(default)]
         style: Option<String>,
     },
+    /// The selected pictures as a SmartArt in their place, an entry for each.
+    PicturesToSmartArt {
+        /// SmartArt layout name (one that shows pictures).
+        layout: String,
+        /// Colours of the diagram.
+        #[serde(default)]
+        colors: Option<String>,
+        /// Look of the diagram.
+        #[serde(default)]
+        style: Option<String>,
+    },
     /// Read-only: the typefaces of the deck → `fontsUsed`.
     FontsUsed,
     /// One typeface for another in the whole deck.
@@ -106,6 +118,8 @@ pub enum StyleCommand {
     },
     /// Read-only: colours and patterns of the pickers → `paintPalette`.
     PaintPalette,
+    /// Read-only: how the layouts look → `layoutPreviews`.
+    LayoutPreviews,
     /// Fill of the selected shapes.
     SetShapeFill {
         /// The fill.
@@ -195,11 +209,13 @@ pub const COMMANDS: &[&str] = &[
     "wordArtStyle",
     "resetSlide",
     "textToSmartArt",
+    "picturesToSmartArt",
     "fontsUsed",
     "replaceFont",
     "shapeFormat",
     "setShapeBox",
     "paintPalette",
+    "layoutPreviews",
     "setShapeFill",
     "setShapeLine",
     "setShapeEffect",
@@ -624,9 +640,11 @@ pub(super) fn word_art_text(tb: &mut bo_model::slide::TextBody, style: Option<us
 fn word_art_node(n: &mut ShapeNode, w: Option<&WordArt>) -> bool {
     match n {
         ShapeNode::Shape(s) => {
-            let Some(tb) = s.text.as_mut() else {
-                return false;
-            };
+            // A shape without text keeps the look for the text it gets.
+            let tb = s.text.get_or_insert_with(|| TextBody {
+                paragraphs: vec![Paragraph::default()],
+                ..TextBody::default()
+            });
             super::effects::each_rpr(tb, &mut |rp| word_art_run(rp, w));
             true
         }
@@ -922,6 +940,7 @@ impl Engine {
         let wants_fonts = matches!(cmd, StyleCommand::FontsUsed);
         let wants_format = matches!(cmd, StyleCommand::ShapeFormat);
         let wants_palette = matches!(cmd, StyleCommand::PaintPalette);
+        let wants_layouts = matches!(cmd, StyleCommand::LayoutPreviews);
         let wants_background = matches!(cmd, StyleCommand::BackgroundFormat);
         let wants_textures = matches!(cmd, StyleCommand::Textures);
         let wants_gallery = matches!(
@@ -947,6 +966,7 @@ impl Engine {
                     | StyleCommand::FontsUsed
                     | StyleCommand::ShapeFormat
                     | StyleCommand::PaintPalette
+                    | StyleCommand::LayoutPreviews
                     | StyleCommand::BackgroundFormat
                     | StyleCommand::Textures
             );
@@ -959,6 +979,7 @@ impl Engine {
                 | StyleCommand::FontsUsed
                 | StyleCommand::ShapeFormat
                 | StyleCommand::PaintPalette
+                | StyleCommand::LayoutPreviews
                 | StyleCommand::BackgroundFormat
                 | StyleCommand::Textures => {}
                 StyleCommand::SetThreeD { to } => {
@@ -1038,6 +1059,7 @@ impl Engine {
                 | StyleCommand::SetBackgroundPaint { .. }
                 | StyleCommand::ResetSlide { .. }
                 | StyleCommand::TextToSmartArt { .. }
+                | StyleCommand::PicturesToSmartArt { .. }
                     if ed.in_page_master_view() =>
                 {
                     out.error = Some("masterView".into());
@@ -1068,7 +1090,9 @@ impl Engine {
                 StyleCommand::WordArtStyle { style } => {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_word_art(tx, sel, style));
                 }
-                StyleCommand::ResetSlide { .. } | StyleCommand::TextToSmartArt { .. }
+                StyleCommand::ResetSlide { .. }
+                | StyleCommand::TextToSmartArt { .. }
+                | StyleCommand::PicturesToSmartArt { .. }
                     if any_view =>
                 {
                     out.error = Some("masterView".into());
@@ -1093,7 +1117,22 @@ impl Engine {
                         )
                     });
                 }
+                StyleCommand::PicturesToSmartArt {
+                    layout,
+                    colors,
+                    style,
+                } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::to_smartart::cmd_pictures_to_smartart(
+                            tx,
+                            sel,
+                            &layout,
+                            (colors.as_deref(), style.as_deref()),
+                        )
+                    });
+                }
             }
+            ed.fit_sync(pres, &mut out, &mut self.fonts);
             ed.master_sync(pres, &mut out, mark, false);
             ed.clamp(pres);
         }
@@ -1106,6 +1145,9 @@ impl Engine {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             r.background_format = super::background::background_format(pres, r.slide).map(Box::new);
         }
+        if wants_layouts {
+            r.layout_previews = Some(self.layout_previews()?);
+        }
         if wants_textures {
             r.textures = super::textures::textures();
         }
@@ -1117,7 +1159,8 @@ impl Engine {
                 r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
             } else {
                 r.shape_format =
-                    super::shape_box::shape_format(pres, &self.slides.sel).map(Box::new);
+                    super::shape_box::shape_format(pres, &self.slides.sel, self.slides.table)
+                        .map(Box::new);
             }
         }
         r.collab = self.slide_collab_after_edit();

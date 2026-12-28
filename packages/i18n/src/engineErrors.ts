@@ -8,7 +8,10 @@ type Translate = (key: string) => string;
 
 /** Codes with a sentence of their own (`engineErrors.<code>`). */
 const CODES = [
+  'cutNotCopied',
+  'pasteIncomplete',
   'noSelection',
+  'noMarkList',
   'noSlide',
   'noText',
   'noTable',
@@ -22,9 +25,11 @@ const CODES = [
   'noPlaceholder',
   'noComment',
   'noClip',
+  'clipMissingPart',
   'noSection',
   'noObject',
   'noChart',
+  'chartDataLocked',
   'noStyle',
   'noTheme',
   'masterView',
@@ -70,6 +75,9 @@ const CODES = [
 const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/^(no document is open|engine\.notInitialized|noDocument)$/, 'noDocument'],
   [/^unsupported file type\b/, 'fileType'],
+  [/^spreadsheet error: (selection too large to copy|paste area too large)$/, 'tooManyCells'],
+  [/^spreadsheet error: paste area outside the sheet$/, 'pasteOutside'],
+  [/^spreadsheet error: not possible with several areas$/, 'severalAreas'],
   [/^(cannot read (document|presentation)|spreadsheet error)\b/, 'unreadable'],
   [/^page \d+ out of range$/, 'noPage'],
   [/^wrong password$/, 'wrongPassword'],

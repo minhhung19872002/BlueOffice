@@ -30,6 +30,7 @@ pub(crate) fn shape_fingerprint(img: &Image) -> u64 {
         img.rotation,
         &img.shape,
         img.lock_aspect(),
+        img.link(),
     ))
 }
 
@@ -332,6 +333,51 @@ fn vml_text_path(el: &XmlElement) -> Option<TextPath> {
     Some(t)
 }
 
+/// Where a VML shape floats (Part 4, §19.1.2.19 style, §19.3.2.3 wrap); `None`: in the line.
+pub(crate) fn vml_anchor(el: &XmlElement) -> Option<Anchor> {
+    let style = el.attr("style").unwrap_or_default();
+    let get = |k: &str| {
+        style.split(';').find_map(|kv| {
+            let (n, v) = kv.split_once(':')?;
+            n.trim().eq_ignore_ascii_case(k).then(|| v.trim())
+        })
+    };
+    (get("position") == Some("absolute")).then(|| {
+        let rel = |v: Option<&str>, text: &str| match v {
+            Some("page") => "page".to_owned(),
+            Some("margin") => "margin".to_owned(),
+            _ => text.to_owned(),
+        };
+        // §19.3.2.3 w10:wrap type
+        let wrap = child_local(el, "wrap").map_or(Wrap::None, |w| match w.attr("type") {
+            Some("square") => Wrap::Square,
+            Some("tight") => Wrap::Tight,
+            Some("through") => Wrap::Through,
+            Some("topAndBottom") => Wrap::TopAndBottom,
+            _ => Wrap::None,
+        });
+        // Office VML extension: mso-position-horizontal / -vertical alignment
+        // (left, center, right, inside, outside / top, center, bottom, …).
+        let align = |v: Option<&str>| {
+            v.filter(|a| *a != "absolute")
+                .map(|a| a.trim().to_owned())
+                .filter(|a| !a.is_empty())
+        };
+        Anchor {
+            h_relative: rel(get("mso-position-horizontal-relative"), "column"),
+            v_relative: rel(get("mso-position-vertical-relative"), "paragraph"),
+            x: Emu(get("margin-left").and_then(css_len).unwrap_or(0)),
+            y: Emu(get("margin-top").and_then(css_len).unwrap_or(0)),
+            wrap,
+            behind: get("z-index").is_some_and(|z| z.trim_start().starts_with('-')),
+            wrap_text: WrapText::BothSides,
+            h_align: align(get("mso-position-horizontal")),
+            v_align: align(get("mso-position-vertical")),
+            ..Anchor::default()
+        }
+    })
+}
+
 /// A VML shape inside `w:pict` → (shape, width, height, anchor, rotation in
 /// 60 000ths of a degree). A picture fill (`v:imagedata`) is returned in
 /// [`ShapeArt::picture`] as its relationship id; the caller resolves it.
@@ -396,40 +442,7 @@ pub(crate) fn vml_shape(pict: &XmlElement) -> Option<(Shape, Emu, Emu, Option<An
             }
         }
     }
-    let anchor = (get("position") == Some("absolute")).then(|| {
-        let rel = |v: Option<&str>, text: &str| match v {
-            Some("page") => "page".to_owned(),
-            Some("margin") => "margin".to_owned(),
-            _ => text.to_owned(),
-        };
-        // §19.3.2.3 w10:wrap type
-        let wrap = child_local(el, "wrap").map_or(Wrap::None, |w| match w.attr("type") {
-            Some("square") => Wrap::Square,
-            Some("tight") => Wrap::Tight,
-            Some("through") => Wrap::Through,
-            Some("topAndBottom") => Wrap::TopAndBottom,
-            _ => Wrap::None,
-        });
-        // Office VML extension: mso-position-horizontal / -vertical alignment
-        // (left, center, right, inside, outside / top, center, bottom, …).
-        let align = |v: Option<&str>| {
-            v.filter(|a| *a != "absolute")
-                .map(|a| a.trim().to_owned())
-                .filter(|a| !a.is_empty())
-        };
-        Anchor {
-            h_relative: rel(get("mso-position-horizontal-relative"), "column"),
-            v_relative: rel(get("mso-position-vertical-relative"), "paragraph"),
-            x: Emu(get("margin-left").and_then(css_len).unwrap_or(0)),
-            y: Emu(get("margin-top").and_then(css_len).unwrap_or(0)),
-            wrap,
-            behind: get("z-index").is_some_and(|z| z.trim_start().starts_with('-')),
-            wrap_text: WrapText::BothSides,
-            h_align: align(get("mso-position-horizontal")),
-            v_align: align(get("mso-position-vertical")),
-            ..Anchor::default()
-        }
-    });
+    let anchor = vml_anchor(el);
     // §19.1.2.19 shape style `rotation` (degrees clockwise; `fd` = 1/65 536 degree).
     let rotation = get("rotation")
         .and_then(|r| {

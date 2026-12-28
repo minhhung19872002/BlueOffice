@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::ast::{BinaryOp, Expr, StructRef, UnaryOp};
+use crate::ast::{BinaryOp, Expr, StructRef, UnaryOp, LOST};
 use crate::date::DateSystem;
 use crate::functions::{self, FnKind, Lift};
 use crate::provider::{CellProvider, TableInfo, WebProvider};
@@ -319,6 +319,9 @@ impl<'a> Ctx<'a> {
     }
 
     fn eval_name(&mut self, sheet: Option<&SheetRef>, name: &str) -> Value {
+        if name == LOST {
+            return Value::Error(ErrorKind::Ref);
+        }
         if sheet.is_none() {
             if let Some(v) = self.lookup_var(name) {
                 return v;
@@ -348,6 +351,7 @@ impl<'a> Ctx<'a> {
                     let param = "_ETA_ARG".to_owned();
                     return Value::Lambda(Arc::new(Lambda {
                         params: vec![param.clone()],
+                        optional: 0,
                         body: Expr::Call {
                             name: upper,
                             args: vec![Expr::Name {
@@ -399,7 +403,8 @@ impl Ctx<'_> {
     fn eval_unary(&mut self, op: UnaryOp, inner: &Expr) -> Value {
         let v = self.eval(inner);
         match op {
-            UnaryOp::Plus => v,
+            // No reference any more: `EDATE(+A1:A3,1)` takes the cells one by one.
+            UnaryOp::Plus => self.deref(v),
             UnaryOp::ImplicitIntersection => self.implicit_intersection(v),
             UnaryOp::SpillRange => match v {
                 Value::Ref(a) if a.is_single() => {
@@ -429,10 +434,10 @@ impl Ctx<'_> {
                 if a.is_single() {
                     return Value::Ref(a);
                 }
-                if a.c1 == a.c2 && a.sheet == self.sheet && self.row >= a.r1 && self.row <= a.r2 {
+                if a.c1 == a.c2 && self.row >= a.r1 && self.row <= a.r2 {
                     return Value::Ref(Area::cell(a.sheet, self.row, a.c1));
                 }
-                if a.r1 == a.r2 && a.sheet == self.sheet && self.col >= a.c1 && self.col <= a.c2 {
+                if a.r1 == a.r2 && self.col >= a.c1 && self.col <= a.c2 {
                     return Value::Ref(Area::cell(a.sheet, a.r1, self.col));
                 }
                 Value::Error(ErrorKind::Value)
@@ -746,12 +751,111 @@ impl Ctx<'_> {
         let out = match spec.kind {
             FnKind::Lazy(f) => f(self, args),
             FnKind::Eager(f, lift) => {
-                let vals: Vec<Value> = args.iter().map(|a| self.eval(a)).collect();
-                self.apply_lifted(f, vals, lift)
+                if let Some(out) = self.over_places(name, args, f) {
+                    self.depth -= 1;
+                    return out;
+                }
+                let mut vals: Vec<Value> = args.iter().map(|a| self.eval(a)).collect();
+                let fits = if spec.exact {
+                    self.one_cell_only(name, &mut vals, lift)
+                } else {
+                    Ok(())
+                };
+                fits.and_then(|()| self.apply_lifted(f, vals, lift))
             }
         };
         self.depth -= 1;
         out
+    }
+
+    /// Functions on values that take no range of several cells: the date, number system,
+    /// complex number and bond functions give `#VALUE!` for one (observed), `N` and `T` take
+    /// its first cell. A calculated array is taken value by value.
+    fn one_cell_only(&self, name: &str, vals: &mut [Value], lift: Lift) -> Result<(), ErrorKind> {
+        for (i, v) in vals.iter_mut().enumerate() {
+            let Value::Ref(a) = v else { continue };
+            if a.is_single() || !lift.is_scalar(i) {
+                continue;
+            }
+            if !matches!(name, "N" | "T") {
+                return Err(ErrorKind::Value);
+            }
+            *v = self.provider.cell_value(a.sheet, a.r1, a.c1);
+        }
+        Ok(())
+    }
+
+    /// `SUBTOTAL(103,OFFSET(A2,ROW(A2:A9)-2,0))`: with several places `OFFSET` names a range
+    /// each, and a function that works on one range gives a value for each of them.
+    fn over_places(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        f: fn(&mut Ctx, &[Value]) -> R,
+    ) -> Option<R> {
+        const ON_RANGES: [&str; 15] = [
+            "SUM",
+            "AVERAGE",
+            "MAX",
+            "MIN",
+            "COUNT",
+            "COUNTA",
+            "SUBTOTAL",
+            "SUMIF",
+            "COUNTIF",
+            "AVERAGEIF",
+            "COUNTBLANK",
+            "N",
+            "T",
+            "AVERAGEIFS",
+            "SUMIFS",
+        ];
+        let offset = |e: &Expr| matches!(e, Expr::Call { name, .. } if name == "OFFSET");
+        if !args.iter().any(offset) || !ON_RANGES.contains(&name) {
+            return None;
+        }
+        let at = args.iter().position(offset)?;
+        let Expr::Call { args: places, .. } = &args[at] else {
+            return None;
+        };
+        let mut places: Vec<Value> = places.iter().map(|a| self.eval(a)).collect();
+        for v in places.iter_mut().skip(1) {
+            *v = self.deref(std::mem::take(v));
+        }
+        let size = |v: &Value| match v {
+            Value::Array(a) => (a.rows(), a.cols()),
+            _ => (1, 1),
+        };
+        let (rows, cols) = (places.iter().skip(1).map(size))
+            .fold((1, 1), |(r, c), (r2, c2)| (r.max(r2), c.max(c2)));
+        if (rows, cols) == (1, 1) || places.len() < 3 {
+            return None;
+        }
+        let vals: Vec<Value> = (args.iter().enumerate())
+            .map(|(i, a)| if i == at { Value::Empty } else { self.eval(a) })
+            .collect();
+        let mut one = |r: usize, c: usize| -> R {
+            let place: Vec<Value> = (places.iter())
+                .map(|v| elem(v, r, c).cloned().ok_or(ErrorKind::NA))
+                .collect::<Result<_, _>>()?;
+            let mut vals = vals.clone();
+            vals[at] = functions::lookup::offset(self, &place)?;
+            if let (Value::Ref(a), "N" | "T") = (&vals[at], name) {
+                vals[at] = self.provider.cell_value(a.sheet, a.r1, a.c1);
+            }
+            f(self, &vals)
+        };
+        let cells = match array_cells(rows, cols) {
+            Ok(n) => n,
+            Err(e) => return Some(Err(e)),
+        };
+        let mut data = Vec::with_capacity(cells);
+        for r in 0..rows {
+            for c in 0..cols {
+                data.push(one(r, c).unwrap_or_else(Value::Error));
+            }
+        }
+        Some(Ok(Value::from(Array::new(rows, cols, data))))
     }
 
     /// Call `f`, broadcasting over array arguments in scalar positions.
@@ -796,7 +900,7 @@ impl Ctx<'_> {
                 data.push(if missing {
                     Value::Error(ErrorKind::NA)
                 } else {
-                    match f(self, &call_args) {
+                    match f(self, &call_args).map(|v| self.deref(v)) {
                         Ok(Value::Array(a)) => a.get(0, 0).clone(),
                         Ok(v) => v,
                         Err(e) => Value::Error(e),
@@ -808,17 +912,20 @@ impl Ctx<'_> {
     }
 
     /// Invoke a `LAMBDA` value with evaluated arguments.
-    pub(crate) fn invoke_lambda(&mut self, lam: &Lambda, args: Vec<Value>) -> R {
-        if args.len() != lam.params.len() {
+    pub(crate) fn invoke_lambda(&mut self, lam: &Lambda, mut args: Vec<Value>) -> R {
+        if !lam.takes(args.len()) {
             return Err(ErrorKind::Value);
         }
-        self.invoke_lambda_with(lam, args, Vec::new())
+        let omitted = lam.params[args.len()..].to_vec();
+        args.resize(lam.params.len(), Value::Empty);
+        self.invoke_lambda_with(lam, args, omitted)
     }
 
-    /// Call a `LAMBDA` written in a formula: an empty argument (`f(1,)`) leaves its parameter
-    /// omitted — blank inside the body and reported by `ISOMITTED`.
+    /// Call a `LAMBDA` written in a formula: an empty argument (`f(1,)`), or an optional one
+    /// that is not there, leaves its parameter omitted — blank inside the body and reported by
+    /// `ISOMITTED`.
     fn invoke_lambda_exprs(&mut self, lam: &Lambda, args: &[Expr]) -> R {
-        if args.len() != lam.params.len() {
+        if !lam.takes(args.len()) {
             return Err(ErrorKind::Value);
         }
         let mut vals = Vec::with_capacity(lam.params.len());
@@ -908,20 +1015,30 @@ impl Ctx<'_> {
         Ok(v)
     }
 
-    /// `LAMBDA(param1, ..., body)`.
+    /// `LAMBDA(param1, [optional1], ..., body)`.
     pub(crate) fn make_lambda(&mut self, args: &[Expr]) -> R {
         let Some((body, params)) = args.split_last() else {
             return Err(ErrorKind::Value);
         };
         let mut names = Vec::with_capacity(params.len());
+        let mut optional = 0;
         for p in params {
             let Expr::Name { sheet: None, name } = p else {
                 return Err(ErrorKind::Value);
             };
-            names.push(name.to_uppercase());
+            match crate::parser::optional_parameter(name) {
+                Some(inner) => {
+                    optional += 1;
+                    names.push(inner.to_uppercase());
+                }
+                // One that is needed does not follow one that is not.
+                None if optional > 0 => return Err(ErrorKind::Value),
+                None => names.push(name.to_uppercase()),
+            }
         }
         Ok(Value::Lambda(Arc::new(Lambda {
             params: names,
+            optional,
             body: body.clone(),
             env: self.scopes.clone(),
         })))

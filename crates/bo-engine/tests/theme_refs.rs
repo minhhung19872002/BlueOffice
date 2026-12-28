@@ -75,9 +75,9 @@ fn a_theme_change_recolours_and_is_undone_in_one_step() {
     cmd(&mut e, r#"{"cmd":"applyTheme","id":"bamboo"}"#);
     let after = part(&e.save_docx().unwrap(), "/word/document.xml");
     for want in [
-        r#"<w:color w:val="3C7D3A" w:themeColor="accent1"/>"#,
-        r#"w:color="8DB03F" w:themeColor="accent2""#,
-        r#"w:color="3C7D3A" w:themeColor="accent1"/>"#,
+        r#"<w:color w:val="2E7D32" w:themeColor="accent1"/>"#,
+        r#"w:color="9CCC65" w:themeColor="accent2""#,
+        r#"w:color="2E7D32" w:themeColor="accent1"/>"#,
         r#"w:fill="F2F2F2""#,
     ] {
         assert!(after.contains(want), "{want}\n{after}");

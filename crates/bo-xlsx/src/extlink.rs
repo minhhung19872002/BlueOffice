@@ -11,8 +11,11 @@
 //! values, another source) or [`remove`] drops it (the link is broken).
 
 use crate::xmlpatch::index;
-use bo_model::sheet::{CellError, CellRef, CellValue, ExternalLink, OpaquePart, RawXml, Workbook};
+use bo_model::sheet::{
+    CellError, CellRef, CellValue, ExternalLink, OpaquePart, OpaqueRel, RawXml, Workbook,
+};
 use bo_opc::xml::escape;
+use std::collections::BTreeMap;
 
 /// Relationship type of an external link part (§12.3.7).
 pub const REL_EXTERNAL_LINK: &str =
@@ -21,13 +24,17 @@ pub const REL_EXTERNAL_LINK: &str =
 pub const REL_EXTERNAL_PATH: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath";
 
+/// Content type of an external link part (§12.3.7).
+const CT_EXTERNAL_LINK: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
+
 const SML_NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PKG_REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
 /// `r:id` of every `externalReference` (§18.2.8) of the workbook's `externalReferences`
 /// fragment, in order.
-fn reference_ids(xml: &str) -> Vec<String> {
+pub(crate) fn reference_ids(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = xml;
     while let Some(i) = rest.find('<') {
@@ -54,7 +61,8 @@ fn reference_ids(xml: &str) -> Vec<String> {
     out
 }
 
-fn is_references(x: &RawXml) -> bool {
+/// Whether `x` is the `externalReferences` element of a workbook (§18.2.9).
+pub fn is_references(x: &RawXml) -> bool {
     let t = x.xml.trim_start();
     let name = t
         .strip_prefix('<')
@@ -155,7 +163,7 @@ fn read_part(parts: &[OpaquePart], part: &str, rel_id: &str) -> Option<ExternalL
 /// After reading: the summary of every external workbook link, in `externalReferences`
 /// order. A link that is not to a workbook keeps its place with an empty summary (the
 /// numbering of the others stays right).
-pub(crate) fn resolve(wb: &mut Workbook) {
+pub fn resolve(wb: &mut Workbook) {
     let Some(refs) = wb.unknown.iter().find(|x| is_references(x)) else {
         return;
     };
@@ -192,11 +200,11 @@ fn part_xml(link: &ExternalLink) -> (String, String) {
     if !link.names.is_empty() {
         s.push_str("<definedNames>");
         for (n, r) in &link.names {
-            s.push_str(&format!(
-                "<definedName name=\"{}\" refersTo=\"{}\"/>",
-                escape(n),
-                escape(r)
-            ));
+            s.push_str(&format!("<definedName name=\"{}\"", escape(n)));
+            if !r.is_empty() {
+                s.push_str(&format!(" refersTo=\"{}\"", escape(r)));
+            }
+            s.push_str("/>");
         }
         s.push_str("</definedNames>");
     }
@@ -276,6 +284,105 @@ pub fn store(wb: &mut Workbook, index: usize) -> bool {
     true
 }
 
+/// Adds what `link` says (target, sheets, values) and gives its place (0-based): the link the
+/// workbook has to the same target with the new values, or a new one with its part.
+pub fn add(wb: &mut Workbook, link: ExternalLink) -> usize {
+    let same = |l: &ExternalLink| !l.part.is_empty() && l.target == link.target;
+    if let Some(i) = wb.external_links.iter().position(same) {
+        let own = &mut wb.external_links[i];
+        own.cells.resize(own.sheets.len(), Vec::new());
+        for (name, cells) in link.sheets.into_iter().zip(link.cells) {
+            let at = own
+                .sheets
+                .iter()
+                .position(|s| s.to_lowercase() == name.to_lowercase());
+            let Some(at) = at else {
+                own.sheets.push(name);
+                own.cells.push(cells);
+                continue;
+            };
+            let mut all: BTreeMap<(u32, u32), CellValue> = std::mem::take(&mut own.cells[at])
+                .into_iter()
+                .map(|(r, c, v)| ((r, c), v))
+                .collect();
+            all.extend(cells.into_iter().map(|(r, c, v)| ((r, c), v)));
+            own.cells[at] = all.into_iter().map(|((r, c), v)| (r, c, v)).collect();
+        }
+        store(wb, i);
+        return i;
+    }
+    append(wb, link)
+}
+
+/// Adds `link` after the links the workbook has and gives its place (0-based).
+pub fn append(wb: &mut Workbook, link: ExternalLink) -> usize {
+    let free = |taken: &dyn Fn(&str) -> bool, name: &dyn Fn(usize) -> String| {
+        (1..=usize::MAX)
+            .map(name)
+            .find(|n| !taken(n))
+            .unwrap_or_default()
+    };
+    let part = free(
+        &|n| {
+            wb.opaque
+                .parts
+                .iter()
+                .any(|p| p.name.eq_ignore_ascii_case(n))
+        },
+        &|n| format!("/xl/externalLinks/externalLink{n}.xml"),
+    );
+    let rel_id = free(
+        &|n| {
+            let links = wb.external_links.iter().any(|l| l.rel_id == n);
+            links || wb.opaque.workbook_rels.iter().any(|r| r.id == n)
+        },
+        &|n| format!("rIdLink{n}"),
+    );
+    wb.opaque.parts.push(OpaquePart {
+        name: part.clone(),
+        content_type: Some(CT_EXTERNAL_LINK.into()),
+        data: Vec::new(),
+    });
+    wb.opaque.workbook_rels.push(OpaqueRel {
+        id: rel_id.clone(),
+        rel_type: REL_EXTERNAL_LINK.into(),
+        target: part.clone(),
+        external: false,
+    });
+    wb.external_links.push(ExternalLink {
+        part,
+        rel_id,
+        ..link
+    });
+    let i = wb.external_links.len() - 1;
+    store(wb, i);
+    write_references(wb);
+    i
+}
+
+/// The `externalReferences` of the workbook from its list of links (§18.2.9, §18.2.8).
+fn write_references(wb: &mut Workbook) {
+    if wb.external_links.is_empty() {
+        wb.unknown.retain(|x| !is_references(x));
+        return;
+    }
+    let mut s = String::from("<externalReferences>");
+    for l in &wb.external_links {
+        s.push_str(&format!(
+            "<externalReference xmlns:r=\"{R_NS}\" r:id=\"{}\"/>",
+            escape(&l.rel_id)
+        ));
+    }
+    s.push_str("</externalReferences>");
+    match wb.unknown.iter_mut().find(|x| is_references(x)) {
+        Some(x) => x.xml = s,
+        None => wb.unknown.push(RawXml {
+            after: "externalReferences".into(),
+            xml: s,
+        }),
+    }
+}
+
 /// Removes link `index` (0-based): its part, relationships and `externalReference`. The
 /// formulas must not refer to it any more (the caller replaced them by their values and
 /// renumbered the links after it).
@@ -291,23 +398,7 @@ pub fn remove(wb: &mut Workbook, index: usize) {
             .retain(|p| p.name != link.part && p.name != rels);
     }
     wb.opaque.workbook_rels.retain(|r| r.id != link.rel_id);
-    let ids: Vec<String> = wb.external_links.iter().map(|l| l.rel_id.clone()).collect();
-    if ids.is_empty() {
-        wb.unknown.retain(|x| !is_references(x));
-        return;
-    }
-    if let Some(x) = wb.unknown.iter_mut().find(|x| is_references(x)) {
-        // §18.2.9 externalReferences, §18.2.8 externalReference.
-        let mut s = String::from("<externalReferences>");
-        for id in ids {
-            s.push_str(&format!(
-                "<externalReference xmlns:r=\"{R_NS}\" r:id=\"{}\"/>",
-                escape(&id)
-            ));
-        }
-        s.push_str("</externalReferences>");
-        x.xml = s;
-    }
+    write_references(wb);
 }
 
 #[cfg(test)]
@@ -351,5 +442,44 @@ mod tests {
             },
         ];
         assert_eq!(read_part(&parts, &link.part, "rId9"), Some(link));
+    }
+
+    #[test]
+    fn a_new_link_is_written_and_read() {
+        let link = |cells| ExternalLink {
+            target: "Prices.xlsx".into(),
+            sheets: vec!["P".into()],
+            cells: vec![cells],
+            ..ExternalLink::default()
+        };
+        let mut wb = Workbook::new();
+        let one = vec![
+            (0, 0, CellValue::Number(3.0)),
+            (1, 0, CellValue::Bool(true)),
+        ];
+        assert_eq!(add(&mut wb, link(one)), 0);
+        // The same target is one link; newer values win.
+        assert_eq!(add(&mut wb, link(vec![(0, 0, CellValue::Number(4.0))])), 0);
+        let other = ExternalLink {
+            target: "Other.xlsx".into(),
+            ..link(Vec::new())
+        };
+        assert_eq!(add(&mut wb, other), 1);
+        for (row, f) in ["SUM([1]P!A1:A2)", "[2]P!A1"].iter().enumerate() {
+            let cell = bo_model::sheet::Cell::new(CellValue::Number(0.0)).with_formula(f);
+            wb.sheets[0].set_cell(u32::try_from(row).unwrap(), 0, cell);
+        }
+        let back = crate::read_xlsx(&crate::write_xlsx(&wb).unwrap()).unwrap();
+        let targets: Vec<&str> = (back.external_links.iter())
+            .map(|l| l.target.as_str())
+            .collect();
+        assert_eq!(targets, ["Prices.xlsx", "Other.xlsx"]);
+        assert_eq!(
+            back.external_links[0].cells,
+            [vec![
+                (0, 0, CellValue::Number(4.0)),
+                (1, 0, CellValue::Bool(true))
+            ]]
+        );
     }
 }

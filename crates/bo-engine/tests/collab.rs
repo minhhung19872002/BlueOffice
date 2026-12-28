@@ -969,6 +969,54 @@ fn concurrent_slide_moves_keep_both_moves() {
     });
 }
 
+/// Two slides of one id would be one slide: neither copy may go, with comments (which name
+/// their slide by its id) or without.
+#[test]
+fn slides_duplicated_or_pasted_at_once_by_two_peers_are_both_kept() {
+    let once = |commented: bool, cmds: &[&str]| {
+        let (mut a, mut b) = deck_pair("slide-edit-slides.pptx", "slide-edit-slides.pptx");
+        if commented {
+            a.slide(
+                r#"{"cmd":"addComment","text":"Note","author":"An","date":"2026-12-27T08:00:00Z"}"#,
+            );
+            settle(&mut a, &mut b);
+        }
+        let n = slide_ids(&a).len();
+        for round in 1..=2 {
+            for c in cmds {
+                a.slide(c);
+                b.slide(c);
+            }
+            settle(&mut a, &mut b);
+            let ids = slide_ids(&a);
+            assert_eq!(ids, slide_ids(&b));
+            assert_eq!(ids.len(), n + 2 * round, "{commented} {cmds:?} {ids:?}");
+            let set: std::collections::BTreeSet<_> = ids.iter().collect();
+            assert_eq!(set.len(), ids.len(), "{ids:?}");
+            let with = |p: &Peer| {
+                let pres = p.engine.presentation().unwrap();
+                (0..pres.slides.len())
+                    .filter(|i| !bo_engine::slide_edit::comments::comments_out(pres, *i).is_empty())
+                    .count()
+            };
+            let want = if commented { 1 + 2 * round } else { 0 };
+            assert_eq!((with(&a), with(&b)), (want, want), "{cmds:?}");
+        }
+    };
+    big_stack(|| {
+        for commented in [false, true] {
+            once(commented, &[r#"{"cmd":"duplicateSlide"}"#]);
+            once(
+                commented,
+                &[
+                    r#"{"cmd":"copySlides","indices":[0]}"#,
+                    r#"{"cmd":"paste"}"#,
+                ],
+            );
+        }
+    });
+}
+
 #[test]
 fn notes_text_merges_and_parts_follow_the_room() {
     big_stack(|| {
@@ -1170,6 +1218,42 @@ fn deck_with_clip(id: u64, source: &str, index: usize, target: &[u8]) -> (Peer, 
     (p, text)
 }
 
+// ECMA-376 Part 1, §19.2.1.27 notesMasterIdLst: a deck has one notes master, also when two people
+// give it its first notes at the same time.
+#[test]
+fn first_notes_of_two_peers_use_one_notes_master() {
+    big_stack(|| {
+        let name = "slide-text-bullets.pptx";
+        let (mut a, mut b) = deck_pair(name, name);
+        let master = |t: &str| t.ends_with("/notesMaster");
+        let parts = &a.engine.presentation().unwrap().parts;
+        assert!(parts.iter().all(|p| !p.name.contains("notesMaster")));
+        a.slide(r#"{"cmd":"setNotes","slide":0,"text":"An"}"#);
+        b.slide(r#"{"cmd":"setNotes","slide":1,"text":"Bình"}"#);
+        settle(&mut a, &mut b);
+        for p in [&a, &b] {
+            let bytes = bo_pptx::write_pptx(p.engine.presentation().unwrap()).unwrap();
+            let saved = bo_pptx::read_pptx(&bytes).unwrap();
+            let rels = saved.info.rels.iter().filter(|r| master(&r.rel_type));
+            let of_deck: Vec<String> = rels
+                .map(|r| bo_opc::resolve_target(&saved.info.part_name, &r.target))
+                .collect();
+            assert_eq!(of_deck.len(), 1, "{of_deck:?}");
+            assert!(saved.part_data(&of_deck[0]).is_some());
+            for (slide, text) in [(0, "An"), (1, "Bình")] {
+                let notes = saved.slides[slide].notes.as_ref().unwrap();
+                let shown = bo_engine::slide_edit::clip::plain_text(&notes.data.shapes);
+                assert!(shown.contains(text), "{shown}");
+                let rels = notes.info.rels.iter().filter(|r| master(&r.rel_type));
+                let used: Vec<String> = rels
+                    .map(|r| bo_opc::resolve_target(&notes.info.part_name, &r.target))
+                    .collect();
+                assert_eq!(used, of_deck);
+            }
+        }
+    });
+}
+
 // source: ECMA-376 Part 1, §19.3.1.39 sldLayout, §19.3.1.42 sldMaster, §20.1.6.9 theme
 #[test]
 fn designs_imported_at_once_by_two_peers_are_both_kept() {
@@ -1197,8 +1281,14 @@ fn designs_imported_at_once_by_two_peers_are_both_kept() {
         a.slide(r#"{"cmd":"paste"}"#);
         b.slide(r#"{"cmd":"paste"}"#);
         settle(&mut a, &mut b);
+        // The parts come in the order they arrive in, which says nothing.
+        let sorted = |p: &Peer| {
+            let mut pres = p.engine.presentation().unwrap().clone();
+            pres.parts.sort_by(|x, y| x.name.cmp(&y.name));
+            pres
+        };
+        assert_eq!(sorted(&a), sorted(&b));
         let pa = a.engine.presentation().unwrap();
-        assert_eq!(pa, b.engine.presentation().unwrap());
         assert_eq!(
             (pa.layouts.len(), pa.masters.len(), pa.themes.len()),
             (l0 + 2, m0 + 2, t0 + 2)

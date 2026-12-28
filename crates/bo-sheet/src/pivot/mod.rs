@@ -11,9 +11,11 @@
 
 mod calc;
 pub(crate) mod compute;
+pub mod drill;
 pub(crate) mod formula_info;
 pub use formula_info::{active_field, ActiveField};
 mod group;
+pub mod pages;
 pub mod style;
 mod style_table;
 
@@ -480,6 +482,56 @@ pub fn axis_items(f: &PivotCacheField) -> &[CellValue] {
     }
 }
 
+/// Items of cache field `f`, see [`axis_items`]; empty for an unknown field.
+fn axis_values(cache: &PivotCache, f: u32) -> &[CellValue] {
+    cache.fields.get(f as usize).map_or(&[], axis_items)
+}
+
+/// What [`drill_pivot`] does with an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrillState {
+    /// Show what is below it.
+    Expand,
+    /// Show only its own line.
+    Collapse,
+    /// The other way round.
+    #[default]
+    Toggle,
+}
+
+/// Expand or collapse items of a pivot table (§18.10.1.45 `item/@sd`): the item with its label
+/// at a cell, or every item of an outer field. Returns the cache field.
+pub fn drill_pivot(
+    wb: &mut Workbook,
+    sheet: usize,
+    index: usize,
+    target: drill::DrillTarget,
+    state: DrillState,
+    labels: &PivotLabels,
+) -> Result<u32, String> {
+    let pt = wb
+        .sheets
+        .get(sheet)
+        .and_then(|s| s.pivots.get(index))
+        .ok_or("no such pivot table")?;
+    let cache = wb
+        .pivot_caches
+        .iter()
+        .find(|c| c.cache_id == pt.cache_id)
+        .ok_or("pivot cache missing")?;
+    let (field, list) =
+        drill::change(pt, cache, target, state).ok_or("nothing to expand or collapse here")?;
+    let mut spec = PivotSpec::of(pt);
+    let i = field as usize;
+    if spec.fields.len() <= i {
+        spec.fields.resize(i + 1, PivotFieldOptions::default());
+    }
+    spec.fields[i].collapsed = list;
+    update_pivot(wb, sheet, index, &spec, labels)?;
+    Ok(field)
+}
+
 /// Caption of a data field.
 pub fn value_name(cache: &PivotCache, d: &PivotDataField) -> String {
     d.caption(cache)
@@ -578,19 +630,18 @@ pub fn value_format(cache: &PivotCache, d: &PivotDataField) -> u32 {
 /// Write the report of pivot `index` of `sheet` into its cells (clearing the
 /// area it occupied before) and update its location.
 /// The report options that change cells (§18.10.1.73): captions of error and empty value
-/// cells, the "Row Labels" / "Column Labels" captions (`showHeaders`) and the compact
+/// cells, the captions of the row and column fields (`showHeaders`) and the compact
 /// indent per level (`indent`).
-pub(crate) fn apply_options(
-    lay: &mut compute::Layout,
-    o: &bo_model::sheet::PivotOptions,
-    labels: &PivotLabels,
-) {
+pub(crate) fn apply_options(lay: &mut compute::Layout, o: &bo_model::sheet::PivotOptions) {
     let pr = lay.page_rows;
     if !o.show_headers {
-        let head = pr..pr + lay.first_data_row;
-        lay.cells.retain(|(r, _, v)| {
-            !(head.contains(r)
-                && matches!(v, CellValue::Text(t) if *t == labels.row_labels || *t == labels.col_labels))
+        // The captions of the row fields stand in the last heading row, those of the column
+        // fields in the first one, when there is more than one; in every layout.
+        let (head, data) = (lay.first_data_row, lay.first_data_col);
+        lay.cells.retain(|(r, c, _)| {
+            let row_caption = *r + 1 == pr + head && *c < data;
+            let col_caption = head > 1 && *r == pr && *c >= data;
+            !(row_caption || col_caption)
         });
     }
     let value_cell = |lay: &compute::Layout, r: u32, c: u32| {
@@ -664,7 +715,7 @@ fn render(
         }
         None => layout_in(cache, &PivotSpec::of_in(wb, &pt), labels, date_system(wb))?,
     };
-    apply_options(&mut lay, &pt.options, labels);
+    apply_options(&mut lay, &pt.options);
     let value_fmt: Vec<u32> = pt.values.iter().map(|d| value_format(cache, d)).collect();
     let label_fmt: Vec<u32> = cache
         .fields
@@ -1352,6 +1403,11 @@ fn refresh_cache(
             .map(|i| i as u32);
     }
     for (oi, of) in old.iter().enumerate().filter(|(_, f)| f.derived) {
+        // A group field goes with the field it groups (§18.10.1.27 fieldGroup/@base).
+        let base = of.group.as_ref().and_then(|g| g.base);
+        if base.is_some_and(|b| map.get(b as usize).copied().flatten().is_none()) {
+            continue;
+        }
         map[oi] = Some(fields.len() as u32);
         fields.push(PivotCacheField {
             items: Vec::new(),
@@ -1427,7 +1483,45 @@ fn refresh_cache(
     for (s, i) in list {
         render(wb, s, i, labels)?;
     }
-    Ok(())
+    crate::slicer::settle(wb, cache_id, labels)
+}
+
+/// The number of a number or date value.
+pub(crate) fn number_of(wb: &Workbook, v: &CellValue) -> Option<f64> {
+    group::number_of(v, date_system(wb))
+}
+
+/// The items of field `field` of cache `cache_id` some record has that passes the other filters
+/// of one of the pivot tables `names`; `None` when the records are not loaded.
+pub(crate) fn items_with_data(
+    wb: &Workbook,
+    cache_id: u32,
+    field: u32,
+    names: &[String],
+    labels: &PivotLabels,
+) -> Result<Option<HashSet<u32>>, String> {
+    let Some(cache) = (wb.pivot_caches.iter())
+        .find(|c| c.cache_id == cache_id && c.dirty && !c.records.is_empty())
+        .filter(|_| !crate::datamodel::pivot::is_model_cache(wb, cache_id))
+    else {
+        return Ok(None);
+    };
+    let mut out = HashSet::new();
+    for (s, i) in users(wb, cache_id) {
+        let pt = &wb.sheets[s].pivots[i];
+        if !names.contains(&pt.name) {
+            continue;
+        }
+        let mut spec = PivotSpec::of_in(wb, pt);
+        spec.filters.retain(|f| f.field != field);
+        if let Some(f) = spec.fields.get_mut(field as usize) {
+            f.hidden.clear();
+        }
+        spec.slicer_fields.push(field);
+        let engine = compute::Engine::with_measures(cache, &spec, labels, date_system(wb), None)?;
+        out.extend(engine.passing_items(field));
+    }
+    Ok(Some(out))
 }
 
 /// Refresh every pivot cache in use (each once).
@@ -1517,7 +1611,8 @@ pub fn update_pivot(
         spec.apply(pt);
         pt.location = CellRange::single(CellRef::new(new_body_row, body.col));
     }
-    render(wb, sheet, index, labels)
+    render(wb, sheet, index, labels)?;
+    crate::slicer::settle(wb, cache_id, labels)
 }
 
 /// How to group the items of a field.
@@ -1865,6 +1960,7 @@ pub fn group_field(
         }
         if let Some(o) = pt.fields.get_mut(field as usize) {
             o.hidden.clear();
+            o.collapsed.clear();
         }
         pt.field_filters
             .retain(|f| f.field != field || !f.kind.is_caption());

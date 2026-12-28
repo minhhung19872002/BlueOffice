@@ -118,7 +118,7 @@ test('Design tab style set tiles show a miniature page and apply the set', async
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
   await page.getByTestId('design.styleSets-menu').click();
   const tiles = page.locator('[data-style-set]');
-  await expect(tiles).toHaveCount(4);
+  await expect(tiles).toHaveCount(6);
   await expect(tiles.first()).toContainText('Title');
   await expect(tiles.first()).toHaveAttribute('title', /pt after/);
   await page.locator('[data-style-set="double"]').click();
@@ -149,7 +149,7 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await page.getByTestId('paragraph-shading').click();
   await page.locator('[data-color]:not([data-color="auto"])').first().click();
   await page.getByTestId('paragraph-borders').click();
-  await expect(page.locator('[data-border]')).toHaveCount(10);
+  await expect(page.locator('[data-border]')).toHaveCount(16);
   await page.locator('[data-border="outside"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   const marks = page.locator('[data-command="view.formattingMarks"]').first();
@@ -482,7 +482,7 @@ test('Underline styles menu applies a double underline and removes it', async ({
   const underline = page.locator('[data-command="format.underline"]').first();
   await expect(underline).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('underline-styles').first().click();
-  await expect(page.locator('[data-underline]')).toHaveCount(9);
+  await expect(page.locator('[data-underline]')).toHaveCount(10);
   await page.locator('[data-underline="double"]').click();
   await expect(underline).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('underline-styles').first().click();
@@ -504,12 +504,13 @@ test('Text effects menu applies a preset and clears it', async ({ page }) => {
   const canvas = page.locator('canvas').first();
   const plain = await canvas.screenshot();
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="preset-glowGold"]').click();
+  await page.locator('[data-choice="look-blueGoldGlow"]').click();
   await expect.poll(async () => (await canvas.screenshot()).equals(plain)).toBe(false);
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="ligatures-all"]').click();
+  await page.locator('[data-part="ligatures"]').click();
+  await page.locator('[data-choice="ligatures-all"]').click();
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="preset-clear"]').click();
+  await page.locator('[data-choice="clear-all"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -917,7 +918,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table.bordersMenu-menu').click();
-  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(10);
+  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(12);
   await page.locator('[data-command="table.borders.outside"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/table-pen.png' });
@@ -1164,6 +1165,7 @@ test('Recover unsaved documents opens the autosaved copy', async ({ page, contex
   const recover = async () => {
     await page.getByTestId('file-tab').click();
     await page.locator('[data-testid="backstage"] [data-section="info"]').click();
+    await page.getByTestId('info-manage').click();
     await page.locator('[data-testid="backstage"] [data-command="file.recoverUnsaved"]').click();
   };
   await recover();
@@ -1321,7 +1323,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const painter = page.locator('[data-command="table.borderPainter"]').first();
-  await painter.click();
+  // The pen chosen is put to use at once.
   await expect(painter).toHaveAttribute('aria-pressed', 'true');
   const before = await shot();
   await page.keyboard.press('Tab');
@@ -1334,6 +1336,25 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.keyboard.press('Tab');
   await page.waitForTimeout(500);
   expect((await shot()).equals(still)).toBe(true);
+
+  // A click on a line draws that line only, and the sampler takes the pen of a line clicked.
+  // The line is where the text of the next row begins.
+  const caret = page.getByTestId('caret');
+  const first = (await caret.boundingBox())!;
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await caret.boundingBox())!.y).toBeGreaterThan(first.y);
+  const at = { x: first.x + 40, y: (await caret.boundingBox())!.y - 1 };
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="24"]').click();
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(async () => (await shot()).equals(still)).toBe(false);
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="4"]').click();
+  await page.locator('[data-menu="table.borderStyles"]').first().click();
+  await page.getByRole('menuitem', { name: 'Border Sampler' }).click();
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId('table-pen-size')).toHaveAccessibleName(/3 pt/);
+  await expect(painter).toHaveAttribute('aria-pressed', 'true');
 });
 
 // Borders and Shading › Page Border: the section's page borders from the same dialog; the
@@ -2041,7 +2062,7 @@ test('WordArt inserts styled text that typing replaces', async ({ page }) => {
   const insert = async () => {
     await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await page.getByTestId('wordart-menu').click();
-    await expect(page.locator('[data-wordart]')).toHaveCount(6);
+    await expect(page.locator('[data-wordart]')).toHaveCount(15);
     await page.locator('[data-wordart="glowGold"]').click();
     await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
   };

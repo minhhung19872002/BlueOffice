@@ -13,7 +13,7 @@ use crate::{EngineError, Result};
 use serde_json::{json, Value};
 
 /// `v` changes a drawing object of the document (its queries do not).
-fn changes_drawing(v: &Value) -> bool {
+pub(crate) fn changes_drawing(v: &Value) -> bool {
     let name = v.get("cmd").and_then(Value::as_str).unwrap_or_default();
     if name.ends_with("Info") || name.contains("Preview") {
         return false;

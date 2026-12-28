@@ -2,6 +2,7 @@ import type { EngineHost, SlideMediaInfo, SlideMediaPlayback } from '@blueoffice
 import { useEffect, useRef, useState } from 'react';
 import { canPlay } from './MediaLayer';
 import { MediaController, showMediaCarry } from './mediaControl';
+import { registerShowClip } from './showKeys';
 import styles from './SlideEditor.module.css';
 
 /** Playback of a clip without options (older decks, previews). */
@@ -95,6 +96,8 @@ export interface ShowMediaClipProps {
   onHidden?: (shapeId: number, hidden: boolean) => void;
   /** The picture only: another window plays the sound. */
   silent?: boolean;
+  /** Players show their controls (Slide Show › Show Media Controls). */
+  controls?: boolean;
 }
 
 /**
@@ -114,6 +117,7 @@ export function ShowMediaClip({
   onBookmark,
   onHidden,
   silent = false,
+  controls = true,
 }: ShowMediaClipProps) {
   const own = clip.playback ?? DEFAULT_PLAYBACK;
   const pb = silent ? { ...own, mute: true } : own;
@@ -156,7 +160,9 @@ export function ShowMediaClip({
       onPlaying: setPlaying,
     });
     ctrl.current = c;
+    const off = registerShowClip(c);
     return () => {
+      off();
       ctrl.current = null;
       const p = pbRef.current;
       if (c.isPlaying && p.slides > 1 && typeof Audio !== 'undefined') {
@@ -194,7 +200,8 @@ export function ShowMediaClip({
   const toggle = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
     // "When clicked": the clip plays and pauses on its own clicks.
-    if (pb.start === 'click') ctrl.current?.toggle();
+    // Without controls that is how every clip is played.
+    if (pb.start === 'click' || !controls) ctrl.current?.toggle();
   };
   const [x, y, w, h] = clip.rect;
   if (!playable || failed) {
@@ -213,6 +220,7 @@ export function ShowMediaClip({
   const box = full
     ? { left: 0, top: 0, width: stage.width, height: stage.height, zIndex: 6 }
     : { left: x * scale, top: y * scale, width: w * scale, height: h * scale };
+  const shown = controls && pb.start === null;
   const common = {
     ref: el,
     src: url ?? undefined,
@@ -222,7 +230,7 @@ export function ShowMediaClip({
     'data-playing': playing,
     'data-full': full,
     title: clip.name,
-    controls: pb.start === null,
+    controls: shown,
     preload: 'auto' as const,
     onLoadedMetadata: () => {
       const m = el.current;
@@ -263,11 +271,11 @@ export function ShowMediaClip({
         style={{
           left: Math.max(0, x * scale - 100),
           top: (y + h) * scale + 4,
-          visibility: hidden || pb.start !== null ? 'hidden' : 'visible',
+          visibility: hidden || !shown ? 'hidden' : 'visible',
         }}
         {...common}
       />
-      {pb.start === 'click' && (
+      {(pb.start === 'click' || !controls) && (
         // The sound's icon takes the click (an audio element without controls is not drawn).
         <button
           type="button"

@@ -233,6 +233,7 @@ impl ReaderWindow {
                     }
                 }
             }
+            "thumb38.marks" => self.thumbs31.marks = !self.thumbs31.marks,
             "thumb9.larger" => self.step_thumbs9(1),
             "thumb9.smaller" => self.step_thumbs9(-1),
             c if c.starts_with("bm27.") => return self.marks_command27(c),
@@ -425,6 +426,9 @@ impl ReaderWindow {
                         .find(|t| inside(t.1, *x, *y))
                         .copied()
                     {
+                        if !self.thumb_tool_on36(id) {
+                            return Some(true);
+                        }
                         if !self.thumb_tool26(id, b) {
                             self.command_marks9(id);
                         }
@@ -473,7 +477,7 @@ impl ReaderWindow {
         let cy = r[1] + self.px(41.6);
         self.marks9.tools.clear();
         // The page tools are the editor's (round 26).
-        let n = if self.profile.is_some() { 6 } else { 2 };
+        let n = if self.profile.is_some() { 7 } else { 2 };
         for (k, (id, icon)) in [
             ("thumb9.larger", "thumbLarger"),
             ("thumb9.smaller", "thumbSmaller"),
@@ -481,6 +485,7 @@ impl ReaderWindow {
             ("org.rotateRight", "rotateRight"),
             ("tool26.insert", "insertPage"),
             ("org.delete", "deletePage"),
+            ("thumb38.marks", "thumbMarks"),
         ]
         .into_iter()
         .take(n)
@@ -494,20 +499,15 @@ impl ReaderWindow {
                 is + 4.0,
                 is + 4.0,
             ];
-            if inside(b, self.pointer.0, self.pointer.1) {
+            let on = self.thumb_tool_on36(id);
+            if on && inside(b, self.pointer.0, self.pointer.1) {
                 p.fill_rect(b[0], b[1], b[2], b[3], self.look.hover);
             }
-            reader_icons::draw(
-                p,
-                icon,
-                b[0] + 2.0,
-                b[1] + 2.0,
-                is,
-                Ink {
-                    ink: TEXT,
-                    accent: TEXT,
-                },
-            );
+            let ink = if on { TEXT } else { super::panels8::DIM };
+            let pressed = id == "thumb38.marks" && self.thumbs31.marks;
+            let ink = if pressed { self.theme.accent } else { ink };
+            let ink = Ink { ink, accent: ink };
+            reader_icons::draw(p, icon, b[0] + 2.0, b[1] + 2.0, is, ink);
             self.marks9.tools.push((id, b));
         }
         self.panel_rule35(p, r, 58.8);

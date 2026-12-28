@@ -37,6 +37,10 @@ describe('View', () => {
     const tools: ViewTools = {
       grid: GRID_DEFAULT,
       setGrid: vi.fn(),
+      showGuides: false,
+      setShowGuides: vi.fn(),
+      guides: null,
+      setGuides: vi.fn(),
       dialog,
       setDialog: vi.fn(),
     };
@@ -68,7 +72,7 @@ describe('View', () => {
     fireEvent.change(screen.getByTestId('grid-spacing'), { target: { value: '4' } });
     fireEvent.click(screen.getByTestId('grid-show'));
     fireEvent.click(screen.getByTestId('view-dialog-ok'));
-    expect(tools.setGrid).toHaveBeenCalledWith({ snap: false, spacing: 18, smart: true });
+    expect(tools.setGrid).toHaveBeenCalledWith({ snap: false, spacing: 18, smart: true }, false);
     expect(toggle.mock.calls).toEqual([['grid']]);
   });
 
@@ -120,7 +124,11 @@ describe('Review › Comments', () => {
       markup: true,
       setMarkup: vi.fn(),
     };
-    const reg = new CommandRegistry<{ hasDeck: boolean; hasComments?: boolean }>();
+    const reg = new CommandRegistry<{
+      hasDeck: boolean;
+      hasComments?: boolean;
+      deckComments?: boolean;
+    }>();
     registerCommentTools(reg, tools, {
       last: () => ({ slide: 0, comments: threads }) as unknown as SlideEditResult,
       run,
@@ -128,7 +136,8 @@ describe('Review › Comments', () => {
       goTo,
       openPane,
     });
-    const s = { hasDeck: true, hasComments: true };
+    const s = { hasDeck: true, hasComments: true, deckComments: true };
+    expect(reg.isEnabled('review.nextComment', { hasDeck: true })).toBe(false);
     expect(reg.isEnabled('review.deleteComment', { hasDeck: true })).toBe(false);
     await reg.execute('review.deleteComment', s);
     await reg.execute('review.deleteAllComments', s);
@@ -264,6 +273,7 @@ describe('context menus', () => {
   it('Layout and Paste Options open submenus', () => {
     const onPick = vi.fn();
     const lookup = withSubmenus(entry, {
+      name: (id) => id,
       layout: {
         label: 'Layout',
         items: [{ id: 'design.layout.0', label: 'Title', onSelect: () => undefined }],
@@ -280,8 +290,29 @@ describe('context menus', () => {
     expect(onPick).toHaveBeenCalledWith('keep');
     expect(of('view.gridSettings')).toBeTruthy();
   });
+  it('order and group open menus of their commands, greyed when none can run', () => {
+    const lookup = withSubmenus(
+      (id) => ({ ...entry(id), enabled: !/group|regroup|smartart/.test(id) }),
+      {
+        name: (id) => `name of ${id}`,
+        layout: null,
+        paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
+      },
+    );
+    const front = lookup('menu.front')!;
+    expect(front.label).toBe('name of menu.front');
+    expect(front.submenu!.map((l) => 'id' in l && l.id)).toEqual([
+      'arrange.front',
+      'arrange.forward',
+    ]);
+    expect(lookup('menu.group')!.enabled).toBe(false);
+    // About some objects only: not shown greyed on the others.
+    expect(lookup('smartart.edit')).toBeUndefined();
+    expect(lookup('insert.link')).toBeTruthy();
+  });
   it('without a copy or a layout the entries are left out', () => {
     const lookup = withSubmenus(entry, {
+      name: (id) => id,
       layout: null,
       paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
     });

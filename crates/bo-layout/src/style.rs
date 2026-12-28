@@ -113,6 +113,9 @@ pub struct RunStyle {
     pub features: std::sync::Arc<[([u8; 4], u32)]>,
     /// Horizontal glyph scale (§17.3.2.43 w; 1 = 100 %).
     pub scale_x: f32,
+    /// Factor for the advances of `face` where it stands in for a font of another width
+    /// ([`FontManager::stand_in_width`]).
+    pub stand_in: f32,
     /// Border around the run (§17.3.2.4 bdr).
     pub border: Option<bo_model::Border>,
     /// Two lines in one (§17.3.2.10 eastAsianLayout `w:combine`).
@@ -271,6 +274,7 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
         revision: None,
         features: crate::charfx::features_of(rp).into(),
         scale_x: rp.scale.map_or(1.0, |w| w.clamp(1, 600) as f32 / 100.0),
+        stand_in: fonts.stand_in_width(&fam[0], face, bold),
         border: rp.border.clone().filter(bo_model::Border::is_visible),
         combine: rp
             .east_asian
@@ -605,100 +609,51 @@ pub fn revision_props(
     }
     Some(out)
 }
-/// List counters (ECMA-376 Part 1, §17.9 — numbering continues per abstract definition).
-#[derive(Default, Debug, Clone, PartialEq)]
-pub struct ListCounters {
-    /// abstract id → counters per level.
-    counters: std::collections::HashMap<i32, [i32; 9]>,
-    /// num id that last used an abstract id (for startOverride restarts).
-    seen_nums: std::collections::HashSet<i32>,
+pub use bo_model::list_counters::ListCounters;
+
+/// Advance the counter for `n`: the label text, its run properties and what follows it.
+pub fn next_label(
+    lists: &mut ListCounters,
+    doc: &Document,
+    n: NumRef,
+) -> Option<(String, RunProps, String)> {
+    let (label, level) = lists.next(&doc.numbering, n)?;
+    let label = symbol_font_text(&label, level.rpr.font.as_deref());
+    Some((label, level.rpr.clone(), level.suffix.clone()))
 }
 
-impl ListCounters {
-    /// Current values of an abstract definition's levels (0: not counted yet).
-    pub fn values(&self, abstract_id: i32) -> [i32; 9] {
-        self.counters.get(&abstract_id).copied().unwrap_or_default()
+/// The picture a list level shows instead of its text (§17.9.9 lvlPicBulletId), for a label
+/// in `size` pt text. Measured (layout round 18, 14 pictures at 7 sizes): one that has its
+/// natural size in the file is `size` − 2 pt high; another stated size scales it.
+pub(crate) fn label_picture(doc: &Document, n: NumRef, size: f32) -> Option<bo_model::Image> {
+    let num = doc.numbering.nums.iter().find(|x| x.id == n.num_id)?;
+    let list = doc.numbering.abstracts.iter();
+    let list = list.clone().find(|a| a.id == num.abstract_id)?;
+    let p = list.levels.iter().find(|l| l.ilvl == n.ilvl)?;
+    let p = p.picture.as_deref()?;
+    let (w, h) = (p.width.to_pt(), p.height.to_pt());
+    let data = doc.media.get(&p.media)?;
+    let natural = crate::page_fill::image_points(data).map_or(h, |s| s.1);
+    let scale = (size - 2.0) / natural;
+    if !scale.is_finite() || scale <= 0.0 || w <= 0.0 || h <= 0.0 {
+        return None;
     }
-
-    /// Advance the counter for `n` and return the label text and level run props.
-    pub fn next(&mut self, doc: &Document, n: NumRef) -> Option<(String, RunProps, String)> {
-        // One lookup of the instance and its abstract definition (§17.9.15 num,
-        // §17.9.1 abstractNum): documents have hundreds of list instances.
-        let num = doc.numbering.nums.iter().find(|x| x.id == n.num_id)?;
-        let abs_def = doc
-            .numbering
-            .abstracts
-            .iter()
-            .find(|a| a.id == num.abstract_id)?;
-        let level_of = |ilvl: u8| abs_def.levels.iter().find(|l| l.ilvl == ilvl);
-        let level = level_of(n.ilvl)?;
-        let abs = num.abstract_id;
-        let first_use = self.seen_nums.insert(n.num_id);
-        let has_override = !num.start_overrides.is_empty();
-        let entry = self.counters.entry(abs).or_insert([0; 9]);
-        let il = usize::from(n.ilvl.min(8));
-        if first_use && has_override {
-            // §17.9.9 lvlOverride / §17.9.26 startOverride: only the overridden levels (and
-            // the levels below them) start again; the counters of the upper levels go on, so
-            // restarting at level 2 keeps "3." above "3.1".
-            for (l, _) in &num.start_overrides {
-                for v in entry.iter_mut().skip(usize::from((*l).min(8))) {
-                    *v = 0;
-                }
-            }
-        }
-        if entry[il] == 0 {
-            // §17.9.26 startOverride, else the level's §17.9.25 start.
-            entry[il] = num
-                .start_overrides
-                .iter()
-                .find(|(l, _)| *l == n.ilvl)
-                .map_or(level.start, |(_, s)| *s);
-        } else {
-            entry[il] += 1;
-        }
-        // ECMA-376 Part 1, §17.9.10 lvlRestart: a deeper level k starts again when a level
-        // above the one-based level `val` is used (default: the level just above, i.e. any
-        // upper level); `0` never restarts.
-        for (k, v) in entry.iter_mut().enumerate().skip(il + 1) {
-            let restart_after = level_of(k as u8)
-                .and_then(|l| l.restart)
-                .map_or(k, usize::from);
-            if il < restart_after {
-                *v = 0;
-            }
-        }
-        let counters = *entry;
-        // §17.9.4 isLgl: every number of the level text shows as a decimal (legal style).
-        let legal = level.is_lgl;
-        let mut label = level.text.clone();
-        for (k, &count) in counters.iter().enumerate() {
-            let pat = format!("%{}", k + 1);
-            if label.contains(&pat) {
-                let lv = level_of(k as u8);
-                let value = if count == 0 {
-                    lv.map_or(1, |l| l.start)
-                } else {
-                    count
-                };
-                let fmt = match lv {
-                    Some(l)
-                        if !legal
-                            || matches!(
-                                l.format,
-                                bo_model::NumFormat::Bullet | bo_model::NumFormat::None
-                            ) =>
-                    {
-                        l.format.clone()
-                    }
-                    _ => bo_model::NumFormat::Decimal,
-                };
-                label = label.replace(&pat, &bo_model::format_number(value, &fmt));
-            }
-        }
-        let label = symbol_font_text(&label, level.rpr.font.as_deref());
-        Some((label, level.rpr.clone(), level.suffix.clone()))
-    }
+    // A picture stated far too large for its data stays drawable (1584 pt: the largest page).
+    let scale = scale.min(1584.0 / w.max(h));
+    Some(bo_model::Image {
+        media: p.media.clone(),
+        width: bo_model::Emu::from_pt(w * scale),
+        height: bo_model::Emu::from_pt(h * scale),
+        anchor: None,
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: None,
+        format: None,
+        ole: None,
+        label: None,
+        src: None,
+    })
 }
 
 /// Bullets written in a symbol font's private-use range (U+F020–U+F0FF, ECMA-376 Part 1
@@ -778,7 +733,7 @@ mod list_counter_tests {
         let mut c = ListCounters::default();
         seq.iter()
             .map(|&(num_id, ilvl)| {
-                c.next(d, NumRef { num_id, ilvl })
+                c.next(&d.numbering, NumRef { num_id, ilvl })
                     .map(|l| l.0)
                     .unwrap_or_default()
             })

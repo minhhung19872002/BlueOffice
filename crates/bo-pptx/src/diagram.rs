@@ -318,7 +318,8 @@ pub fn render_shapes(
         return None;
     }
     let n = shapes.len();
-    let pres = shapes_presentation(shapes, assets, (w, h));
+    let mut pres = shapes_presentation(shapes, assets, (w, h));
+    fit_shapes(&mut pres, fonts);
     let opts = crate::RenderOptions {
         layer: Some(crate::ShapeRange {
             start: 0,
@@ -518,6 +519,115 @@ pub fn shapes_presentation(
     }
 }
 
+/// Scale and line spacing reduction (of 1) of text that shrinks on overflow (§21.1.2.1.3
+/// normAutofit) and has none stored.
+fn missing_fit(
+    pres: &bo_model::slide::Presentation,
+    s: &bo_model::slide::Shape,
+    fonts: &mut bo_text::FontManager,
+) -> Option<(f64, f64)> {
+    let bare = bo_model::slide::Autofit::Normal {
+        font_scale: None,
+        ln_spc_reduction: None,
+    };
+    if s.text.as_ref()?.body_pr.autofit != Some(bare) {
+        return None;
+    }
+    let (w, h) = s.props.xfrm.as_ref()?.ext?;
+    crate::shape_text_fit(pres, 0, s, w as f64 / 12_700.0, h as f64 / 12_700.0, fonts)
+}
+
+/// The shapes of [`shapes_presentation`] that shrink their text get the scale they need.
+pub fn fit_shapes(pres: &mut bo_model::slide::Presentation, fonts: &mut bo_text::FontManager) {
+    let Some(mut nodes) = pres.slides.first().map(|s| s.data.shapes.clone()) else {
+        return;
+    };
+    fit_nodes(pres, &mut nodes, fonts);
+    pres.slides[0].data.shapes = nodes;
+}
+
+fn fit_nodes(
+    pres: &bo_model::slide::Presentation,
+    nodes: &mut [ShapeNode],
+    fonts: &mut bo_text::FontManager,
+) {
+    for n in nodes {
+        match n {
+            ShapeNode::Shape(s) => {
+                let Some((scale, reduction)) = missing_fit(pres, s, fonts) else {
+                    continue;
+                };
+                if let Some(tb) = s.text.as_mut() {
+                    tb.body_pr.autofit = Some(bo_model::slide::Autofit::Normal {
+                        font_scale: Some((scale * 100_000.0).round() as i32),
+                        ln_spc_reduction: Some((reduction * 100_000.0).round() as i32),
+                    });
+                }
+            }
+            ShapeNode::Group(g) => fit_nodes(pres, &mut g.children, fonts),
+            _ => {}
+        }
+    }
+}
+
+/// The drawing part `xml` with the text of its shapes at the size that fits: other programs
+/// show the part as it is until the diagram is edited. As in the parts the reference apps
+/// write, the text has its final size in whole points, its line spacing and no autofit.
+/// `None` for a part BlueOffice did not lay out and for one fitted before.
+#[must_use]
+pub fn fit_drawing(
+    xml: &[u8],
+    theme: Option<&bo_model::slide::Theme>,
+    fonts: &mut bo_text::FontManager,
+) -> Option<Vec<u8>> {
+    use crate::diagram_layout::BODY;
+    use std::fmt::Write;
+    let text = std::str::from_utf8(xml).ok()?;
+    if !text.contains(BODY) {
+        return None;
+    }
+    let shapes = drawing_shapes(xml, "/drawing.xml")?;
+    let assets = DiagramAssets { theme, image: None };
+    let pres = shapes_presentation(shapes, &assets, (12_192_000, 6_858_000));
+    let mut fits = Vec::new();
+    for n in &pres.slides.first()?.data.shapes {
+        if let ShapeNode::Shape(s) = n {
+            fits.extend(missing_fit(&pres, s, fonts));
+        }
+    }
+    let mut bodies = text.split(BODY);
+    let mut out = bodies.next()?.to_owned();
+    let bodies: Vec<&str> = bodies.collect();
+    if bodies.len() != fits.len() {
+        return None;
+    }
+    for (body, (scale, reduction)) in bodies.into_iter().zip(fits) {
+        out.push_str(&BODY.replace("<a:normAutofit/>", "<a:noAutofit/>"));
+        let (body, rest) = body.split_at(body.find("</dsp:txBody>")?);
+        let mut parts = body.split(r#" sz=""#);
+        let mut fitted = parts.next()?.to_owned();
+        for part in parts {
+            let (size, after) = part.split_once('"')?;
+            let mut size: i32 = size.parse().ok()?;
+            if scale < 1.0 {
+                // Whole points, halves up, as fitted text is drawn.
+                let points = (f64::from(size) / 100.0 * scale + 0.5 + 1e-6).floor();
+                size = points.max(1.0) as i32 * 100;
+            }
+            let _ = write!(fitted, r#" sz="{size}"{after}"#);
+        }
+        if reduction > 0.0 {
+            // §21.1.2.2.5 lnSpc, the first child of pPr.
+            let spacing = ((1.0 - reduction) * 100_000.0).round() as i32;
+            let line = format!(r#""><a:lnSpc><a:spcPct val="{spacing}"/></a:lnSpc></a:pPr><a:r>"#);
+            fitted = fitted.replace(r#""/><a:r>"#, &line);
+        }
+        out.push_str(&fitted);
+        out.push_str(rest);
+    }
+    Some(out.into_bytes())
+}
+
 /// [`render_drawing`] with the diagram's pictures, definitions and theme; the images the drawing
 /// shows are added to `images` (by part name).
 pub fn render_drawing_with(
@@ -534,7 +644,8 @@ pub fn render_drawing_with(
         return None;
     }
     let n = shapes.len();
-    let pres = shapes_presentation(shapes, assets, (w, h));
+    let mut pres = shapes_presentation(shapes, assets, (w, h));
+    fit_shapes(&mut pres, fonts);
     let opts = crate::RenderOptions {
         layer: Some(crate::ShapeRange {
             start: 0,
@@ -851,6 +962,69 @@ Two</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
             assert!(text.contains("[255,0,0,102]"), "{text}");
         }
         assert_eq!(draw(&shadow(25_400), "<a:effectLst/>"), plain);
+    }
+
+    /// The commands of a rectangle with these properties.
+    fn rectangle(props: &str) -> Vec<bo_render::Command> {
+        let xml = format!(
+            r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="r"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{props}</xdr:spPr></xdr:sp>"#
+        );
+        let size = (2_540_000, 1_270_000);
+        let shapes = sheet_group_shapes(&xml, size).unwrap();
+        let mut images = std::collections::BTreeMap::new();
+        let mut fonts = bo_text::FontManager::new();
+        let none = DiagramAssets::default();
+        render_shapes(shapes, &none, size, &mut fonts, &mut images).unwrap()
+    }
+
+    #[test]
+    fn a_see_through_shape_has_a_see_through_shadow_with_its_outline() {
+        use bo_render::{Command, Paint, Rgba};
+        let shadow = |alpha: u32| {
+            let fill = format!(
+                r#"<a:solidFill><a:srgbClr val="4472C4"><a:alpha val="{alpha}"/></a:srgbClr></a:solidFill>"#
+            );
+            let drawn = rectangle(&format!(
+                r#"{fill}<a:ln w="12700"><a:solidFill><a:srgbClr val="172C51"/></a:solidFill></a:ln><a:effectLst><a:outerShdw dist="101600" dir="2700000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>"#
+            ));
+            match drawn.first() {
+                Some(Command::Path {
+                    fill: Some(Paint::Solid { color }),
+                    stroke,
+                    ..
+                }) => (*color, stroke.as_ref().map(|s| s.color)),
+                c => panic!("{c:?}"),
+            }
+        };
+        assert_eq!(shadow(100_000), (Rgba(0, 0, 0, 255), None));
+        assert_eq!(
+            shadow(50_000),
+            (Rgba(0, 0, 0, 128), Some(Rgba(0, 0, 0, 255)))
+        );
+    }
+
+    #[test]
+    fn dashes_keep_their_length_under_every_cap() {
+        let dash = |cap: &str| {
+            let drawn = rectangle(&format!(
+                r#"<a:noFill/><a:ln w="50800" cap="{cap}"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:prstDash val="dot"/></a:ln>"#
+            ));
+            drawn
+                .iter()
+                .find_map(|c| match c {
+                    bo_render::Command::Path {
+                        stroke: Some(s), ..
+                    } => Some((s.cap.clone(), s.dash.clone())),
+                    _ => None,
+                })
+                .expect("an outline")
+        };
+        assert_eq!(dash("flat"), ("butt".into(), vec![4.0, 12.0]));
+        assert_eq!(dash("sq"), dash("flat"));
+        // A dot is a circle: the round ends alone, as far apart as the squares.
+        let (cap, d) = dash("rnd");
+        assert_eq!(cap, "round");
+        assert!(d[0] < 0.1 && (d[1] - 16.0).abs() < 1e-3, "{d:?}");
     }
 
     const DSP: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";

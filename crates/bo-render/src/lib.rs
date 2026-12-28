@@ -13,6 +13,7 @@ pub mod image;
 pub mod linefmt;
 pub mod metafile;
 mod page_fill;
+pub mod pathgrad;
 mod textfx;
 
 pub use diff::{changed_region, Change};
@@ -215,7 +216,8 @@ pub enum Command {
         fg: Rgba,
         /// Fill colour.
         bg: Rgba,
-        /// Drawn on paper too (§20.1.8.47 pattFill of slides), in pixels of [`PAPER_PIXEL`].
+        /// §20.1.8.47 pattFill of slides: drawn on paper too, and everywhere in pixels of
+        /// [`PAPER_PIXEL`] from the page origin (measured: the pattern grows with the slide).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paper: bool,
     },
@@ -274,6 +276,39 @@ pub enum BlendMode {
     Color,
     /// `Luminosity`.
     Luminosity,
+}
+
+/// The outline `segs` of ink in `color`: `opacity` as plain paint, or, for a highlighter,
+/// `multiply` as its opacity when its colour multiplies with what is below.
+pub fn push_ink(
+    out: &mut Vec<Command>,
+    segs: Vec<PathSeg>,
+    color: [u8; 3],
+    opacity: f64,
+    multiply: Option<f64>,
+) {
+    let a = (multiply.unwrap_or(opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
+    let path = Command::Path {
+        segs,
+        fill: Some(Paint::Solid {
+            color: Rgba(color[0], color[1], color[2], a),
+        }),
+        stroke: None,
+    };
+    if multiply.is_none() {
+        out.push(path);
+        return;
+    }
+    out.extend([
+        Command::PushGroup {
+            blend: Some(BlendMode::Multiply),
+            mask: None,
+            knockout: false,
+            isolated: false,
+        },
+        path,
+        Command::PopGroup,
+    ]);
 }
 
 impl BlendMode {
@@ -681,6 +716,7 @@ fn styled_path_commands(
                 cy,
                 r,
                 stops: s,
+                ..
             }) => Some(Paint::Radial {
                 cx: x + cx,
                 cy: y + cy,
@@ -689,7 +725,30 @@ fn styled_path_commands(
             }),
             Some(PathPaint::Picture { .. } | PathPaint::Pattern { .. }) => None,
         });
-        if let (Some(PathPaint::Pattern { rect, tile, fg, bg }), Some(_)) = (&st.paint, p.fill) {
+        let rectangles = match (&st.paint, &fill) {
+            (Some(PathPaint::Radial { rect: Some(b), .. }), Some(Paint::Radial { stops, .. })) => {
+                let [w, h, l, t, r, b] = b.map(f64::from);
+                let (x, y) = (f64::from(x), f64::from(y));
+                let frame = pathgrad::Frame {
+                    corners: [(x, y), (x + w, y), (x, y + h)],
+                    inner: [l, t, r, b],
+                };
+                pathgrad::fill(&segs, &frame, stops)
+            }
+            _ => None,
+        };
+        if let Some(cmds) = rectangles {
+            out.extend(cmds);
+            if stroke.is_some() {
+                out.push(Command::Path {
+                    segs,
+                    fill: None,
+                    stroke,
+                });
+            }
+        } else if let (Some(PathPaint::Pattern { rect, tile, fg, bg }), Some(_)) =
+            (&st.paint, p.fill)
+        {
             // §20.1.8.47 pattFill: the pixels of the pattern inside the outline.
             let color = |(c, a): (bo_model::Color, f32)| with_alpha(c, a * st.fill_alpha);
             out.push(Command::PushClipPath { segs: segs.clone() });

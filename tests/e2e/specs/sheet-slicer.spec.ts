@@ -28,9 +28,9 @@ test('BlueSheet: a table slicer filters the table rows', async ({ page }) => {
   ];
   for (const [i, [a, b]] of rows.entries()) {
     await goTo(page, `A${i + 1}`);
-    await page.keyboard.type(a);
+    await page.keyboard.type(a!);
     await page.keyboard.press('Tab');
-    await page.keyboard.type(b);
+    await page.keyboard.type(b!);
     await page.keyboard.press('Enter');
   }
   // Visible total of the numbers (SUBTOTAL 109 skips hidden rows).
@@ -43,6 +43,8 @@ test('BlueSheet: a table slicer filters the table rows', async ({ page }) => {
   await confirmCreateTable(page);
   await goTo(page, 'A2');
   await page.locator('[data-command="insert.slicer"]').click();
+  await page.getByTestId('frame-field-0').check();
+  await page.getByTestId('frame-insert-ok').click();
   const slicer = page.getByTestId('slicer');
   await expect(slicer).toBeVisible();
   await expect(slicer.getByRole('button', { name: 'Bắc' })).toHaveAttribute('aria-pressed', 'true');

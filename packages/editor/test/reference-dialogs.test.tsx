@@ -5,17 +5,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  AuthoritiesDialog,
   ConvertNotesDialog,
-  figuresInstr,
-  IndexDialog,
-  indexInstr,
   isReferenceDialog,
   MarkCitationDialog,
   MarkEntryDialog,
-  TableOfFiguresDialog,
-  toaInstr,
 } from '../src/ReferenceDialogs';
+import { AuthoritiesDialog, IndexDialog, TableOfFiguresDialog } from '../src/ReferenceTableDialogs';
+import { figuresInstr, indexInstr, toaInstr } from '../src/referenceFields';
 
 afterEach(cleanup);
 
@@ -27,12 +23,14 @@ const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextP
 function engine(selected = '') {
   const sent: EditCommand[] = [];
   const run = vi.fn(async (c: EditCommand) => {
+    if (c.cmd === 'captionState')
+      return { captions: [{ seq: 'Photo', next: 2 }] } as unknown as EditResult;
     if (c.cmd === 'copy') return { clip: { text: selected, html: '', internal: '' } } as EditResult;
     if (c.cmd === 'crossReferenceTargets')
       return {
         targets: [
-          { id: 'dieu5', label: 'Điều 5' },
-          { id: 'caption:3', label: 'Hình 1' },
+          { id: 'dieu5', label: 'dieu5', kind: 'bookmark' },
+          { id: 'caption:3', label: 'Hình 1', kind: 'caption', seq: 'Hình' },
         ],
       } as EditResult;
     sent.push(c);
@@ -167,7 +165,7 @@ describe('dialogs', () => {
     const { run, sent } = engine();
     wrap(<IndexDialog run={run} language="vi-VN" onClose={() => {}} />);
     expect((screen.getByTestId('index-language') as HTMLSelectElement).value).toBe('vi');
-    fireEvent.change(screen.getByTestId('index-type'), { target: { value: 'runIn' } });
+    fireEvent.click(screen.getByTestId('index-run-in'));
     fireEvent.change(screen.getByTestId('index-language'), { target: { value: 'en' } });
     fireEvent.click(screen.getByTestId('index-ok'));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -216,6 +214,46 @@ describe('dialogs', () => {
       instr: 'TOA \\h \\c "1" \\e "\t"',
       leader: 'none',
     });
+  });
+
+  it('shows the table in its look and lists the labels of the document', async () => {
+    const { run, sent } = engine();
+    const { container } = wrap(<TableOfFiguresDialog run={run} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId('figures-label').textContent).toContain('Photo'));
+    fireEvent.change(screen.getByTestId('figures-label'), { target: { value: 'Photo' } });
+    fireEvent.change(screen.getByTestId('figures-format'), { target: { value: 'ruled' } });
+    const pictures = container.ownerDocument.querySelectorAll('[data-look="ruled"]');
+    expect(pictures).toHaveLength(2);
+    expect(pictures[0]!.textContent).toContain('Photo 1');
+    fireEvent.click(screen.getByTestId('figures-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ format: 'ruled', instr: 'TOC \\h \\z \\c "Photo"' });
+  });
+
+  it('marks index entries by a list and offers the styles of the index', async () => {
+    const { run, sent } = engine();
+    const onMark = vi.fn();
+    const file = { name: 'list.docx', base64: 'AAAA' };
+    wrap(
+      <IndexDialog
+        run={run}
+        language="en-US"
+        onClose={() => {}}
+        onMark={onMark}
+        pickFile={async () => file}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('index-mark'));
+    expect(onMark).toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('index-modify'));
+    const list = screen.getByTestId('toc-styles-list') as HTMLSelectElement;
+    expect([...list.options].map((o) => o.value)).toEqual([
+      ...Array.from({ length: 9 }, (_, i) => `Index${i + 1}`),
+      'IndexHeading',
+    ]);
+    fireEvent.click(screen.getByTestId('toc-styles-ok'));
+    fireEvent.click(screen.getByTestId('index-automark'));
+    await waitFor(() => expect(sent).toEqual([{ cmd: 'autoMarkIndex', ...file }]));
   });
 
   it('converts the endnotes of the selection to footnotes', async () => {

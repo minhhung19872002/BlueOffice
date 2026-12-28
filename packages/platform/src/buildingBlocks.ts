@@ -23,6 +23,7 @@ export const BLOCK_GALLERIES = [
   'eq',
   'watermarks',
   'bib',
+  'tblOfContents',
   'custom1',
   'custom2',
   'custom3',
@@ -86,6 +87,7 @@ export const BLOCK_STORE_KEY = 'blueoffice.building-blocks.dotx';
 
 /** Galleries a block list shows for a ribbon gallery. */
 export const BLOCK_GALLERY_GROUPS = {
+  equation: ['eq'],
   quickParts: [
     'docParts',
     'autoTxt',
@@ -97,9 +99,10 @@ export const BLOCK_GALLERY_GROUPS = {
     'custom4',
     'custom5',
     'eq',
-    'bib',
-    'watermarks',
   ],
+  toc: ['tblOfContents', 'custTblOfContents'],
+  bibliography: ['bib', 'custBib'],
+  watermark: ['watermarks', 'custWatermarks'],
   header: ['hdrs', 'custHdrs'],
   footer: ['ftrs', 'custFtrs'],
   pageNumber: [

@@ -106,7 +106,7 @@ pub(crate) fn ribbon_items() -> Vec<(&'static str, Kind)> {
 }
 
 /// Commands of the contextual tab that are shown but not offered.
-pub(crate) const DIMMED: [&str; 2] = ["comb9.addWeb", "comb9.addScanner"];
+pub(crate) const DIMMED: [&str; 1] = ["comb9.addWeb"];
 
 /// Label keys of the Settings menu's options (the reference's three toggles).
 pub(crate) const OPTIONS: [&str; 3] = [
@@ -180,7 +180,8 @@ impl EditorWindow {
             } else {
                 format!("{name}.pdf")
             };
-            if let Some(bytes) = self.r.view().and_then(|v| v.doc().snapshot().ok()) {
+            let shown = self.r.view().filter(|_| self.r.showing_doc());
+            if let Some(bytes) = shown.and_then(|v| v.doc().snapshot().ok()) {
                 self.combine9.extend(item(&name, bytes).map(from_tab));
             }
         }
@@ -555,9 +556,15 @@ impl EditorWindow {
             last[3],
         ];
         if c.doc_on {
-            // The document tab the reader drew as selected is shown unselected.
+            // The tab the reader drew as selected (Start without a document) is shown unselected.
             let active = self.r.active_tab();
-            if let Some(r) = tabs.get(active) {
+            let on_start = !self.r.showing_doc();
+            let front = if on_start {
+                Some(&start)
+            } else {
+                tabs.get(active)
+            };
+            if let Some(r) = front {
                 p.fill_rect(r[0], r[1], r[2], r[3] + 1.0, Rgba(0xE0, 0xE0, 0xE0, 255));
                 p.fill_rect(
                     r[0] + 1.0,
@@ -566,9 +573,14 @@ impl EditorWindow {
                     r[3] - 1.0,
                     Rgba(0xF0, 0xF0, 0xF0, 255),
                 );
-                let name = self.r.doc_tab_name(active).unwrap_or_default().to_owned();
-                let modified = self.r.view().is_some_and(crate::ReaderView::modified);
-                let label = if modified { format!("{name}*") } else { name };
+                let name = if on_start {
+                    self.t("pdfReader.start")
+                } else {
+                    self.r.doc_tab_name(active).unwrap_or_default().to_owned()
+                };
+                let shown = self.r.view().filter(|_| !on_start);
+                let modified = shown.is_some_and(crate::ReaderView::modified);
+                let label = if modified { format!("{name} *") } else { name };
                 p.text(
                     &label,
                     r[0] + (8.0 * scale).round(),
@@ -635,7 +647,7 @@ impl EditorWindow {
         // Combine / Cancel at the right of the contextual tab's ribbon.
         c.combine_btn = [0.0; 4];
         c.cancel_btn = [0.0; 4];
-        if self.r.ribbon_tab() == TABS.len() && self.r.showing_doc() {
+        if self.r.ribbon_tab() == TABS.len() {
             let top = self.r.tabs_bottom();
             let bottom = tab[1] - (7.2 * scale).round();
             let (bw, bh) = (q(116.0), q(48.0));
@@ -682,7 +694,7 @@ impl EditorWindow {
         // The list, full width under the document tabs.
         c.rows.clear();
         c.list = [0.0; 4];
-        if c.doc_on && self.r.showing_doc() {
+        if c.doc_on {
             let area = self.r.doc_area();
             let top = tab[1] + tab[3] + 1.0;
             let bottom = area[1] + area[3];

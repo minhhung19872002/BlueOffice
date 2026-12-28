@@ -2,9 +2,9 @@
 //! control, tables split across pages, anchored pictures and footnotes.
 
 use crate::blocks::{
-    auto_frame_width, build_para, deco_items_joined, layout_table, regroup, rewrap_para, row_band,
-    row_notes, split_row, stack_blocks, stack_note, Band, Brk, Ctx, Deco, Joined, ParaBlock, Stack,
-    TableBox,
+    auto_frame_width, build_para, cut_cell, deco_items_joined, grow_rows, layout_table, regroup,
+    rewrap_para, row_band, row_notes, split_row, stack_blocks, stack_note, Band, Brk, CellBox, Ctx,
+    Deco, Joined, ParaBlock, RowBox, Stack, TableBox,
 };
 use crate::drawing::Float;
 use crate::page::page_frame;
@@ -13,9 +13,10 @@ use crate::style::ListCounters;
 use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, Page, PageItem};
 use crate::LayoutError;
 use bo_model::{
-    Block, Color, Document, DropCap, Emu, FrameProps, LineNumberRestart, LineNumbering, NotePos,
-    PageSetup, Paragraph, Section, SectionBreak, Twips, Wrap, WrapText,
+    Block, CellVAlign, Color, Document, DropCap, Emu, FrameProps, LineNumberRestart, LineNumbering,
+    NotePos, PageSetup, Paragraph, Section, SectionBreak, Twips, Wrap, WrapText,
 };
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -115,8 +116,17 @@ pub(crate) fn collapse_spacing(y: &mut f32, added_after: f32, after: f32, before
     after + (before - added_after).max(0.0)
 }
 
-/// (header height, footer height) of a section's default, first and even variants.
-pub(crate) type HfHeights = [(f32, f32); 3];
+/// Header and footer of a section as its pages' text sees them, of the default, first and
+/// even variants.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct HfHeights {
+    /// (header height, footer height).
+    pub heights: [(f32, f32); 3],
+    /// Areas of their floating objects: the body text keeps clear of them as of its own
+    /// (§20.4.2.17–19 wrapSquare, wrapTight, wrapTopAndBottom; 48 cases measured in modes 11,
+    /// 14 and 15, layout round 18).
+    pub zones: [Vec<Excl>; 3],
+}
 
 /// Pagination state between two top-level blocks, without the pages themselves.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,12 +141,16 @@ pub(crate) struct Snap {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
+    note_cols: Vec<(f32, f32)>,
+    col_notes: bool,
     closed_low: f32,
     note_floor: f32,
     foot_h: f32,
     foot_slack: f32,
     page_after: f32,
     carry: Vec<(NoteKey, usize)>,
+    /// Widths the notes of `carry` and `notes_on_page` are broken at.
+    note_widths: Vec<f32>,
     text_bottom: Option<f32>,
     excl: Vec<(f32, f32)>,
     sides: Vec<SideZone>,
@@ -208,11 +222,27 @@ pub(crate) struct Checkpoint {
     pub next_id: u32,
 }
 
+fn note_widths(
+    carry: &[(NoteKey, usize)],
+    on_page: &[NoteKey],
+    cache: &HashMap<NoteKey, Stack>,
+) -> Vec<f32> {
+    let keys = carry.iter().map(|c| &c.0).chain(on_page);
+    keys.map(|k| cache.get(k).map_or(0.0, |s| s.width))
+        .collect()
+}
+
 impl Checkpoint {
     /// Taken on a page laid out again for its multi-column footnote area: a layout
     /// resuming here would keep an area found with the old content.
     pub fn has_note_floor(&self) -> bool {
         self.snap.note_floor > 0.0
+    }
+
+    /// The notes of the page are still broken as they were here: one that later moved to
+    /// columns of another width was broken again, and a layout resuming here would show it so.
+    pub fn keeps_notes(&self, cache: &HashMap<NoteKey, Stack>) -> bool {
+        note_widths(&self.snap.carry, &self.snap.notes_on_page, cache) == self.snap.note_widths
     }
 }
 
@@ -362,6 +392,14 @@ pub(crate) struct Flow {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
+    /// Compatibility mode 15 and later ([`bo_model::Document::modern_layout`]).
+    modern: bool,
+    /// Columns of the current page's footnote area: those of the section of its first note
+    /// (empty before it, see [`Flow::note_columns`]).
+    note_cols: Vec<(f32, f32)>,
+    /// A finished column of the current page has footnotes of its own
+    /// ([`Flow::notes_under_columns`]).
+    col_notes: bool,
     /// Lowest body bottom of the finished columns of the current page (multi-column
     /// footnote area, see [`plan_notes`]).
     closed_low: f32,
@@ -409,6 +447,14 @@ pub(crate) struct Flow {
     back_floats: Vec<(usize, (u32, usize), Excl)>,
     /// A picture above its paragraph overlaps text already on the page: lay the page out again.
     back_restart: bool,
+    /// The first line of its page such a picture catches.
+    caught_line: Option<usize>,
+    /// Pictures of `back_floats` whose paragraph left the page once the text above flowed
+    /// around them: they go to the next page with it and the text above stays as it was
+    /// (page index, anchor key; layout round 18).
+    sent_on: Vec<(usize, (u32, usize))>,
+    /// The page such a picture has just left.
+    left_page: Option<usize>,
     /// Pictures placed so far: (page index, anchor key, top of the paragraph they were
     /// placed from).
     placed_floats: Vec<(usize, (u32, usize), f32)>,
@@ -455,6 +501,8 @@ pub(crate) struct Flow {
     written: Vec<usize>,
     /// Note order of the previous layout (re-synchronisation needs the same prefix).
     pub old_foot_order: Vec<NoteKey>,
+    /// Footnotes with changed text: the layout meets the previous one only past them.
+    pub changed_notes: Vec<NoteKey>,
     /// Re-synchronisation may change the displayed numbers of reused pages.
     pub allow_renumber: bool,
     /// Set when the flow stopped because it re-synchronised.
@@ -590,12 +638,42 @@ pub(crate) fn vertical_setup(
     (v, r)
 }
 
+/// What the place of an object text flows around depends on besides its anchor.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FloatRoom {
+    /// Lowest place of its bottom edge: that of the text area, before compatibility mode 15
+    /// that of the page.
+    bottom: Option<f32>,
+    /// Highest place of its top edge, from compatibility mode 15 on: the top of the text area
+    /// (measured, layout round 19).
+    top: Option<f32>,
+    /// Where the first line of its paragraph starts beside the objects of earlier paragraphs:
+    /// before compatibility mode 15 offsets from the column count from there.
+    pushed: f32,
+}
+
+impl FloatRoom {
+    /// Offset of the anchor `a` from the top `y` of its paragraph for an object `h` high,
+    /// moved up to end inside the room (measured, layout round 18: 960 places near the page
+    /// end). An offset from another place, or an object higher than the room, stays.
+    fn lifted(self, a: &bo_model::Anchor, y: f32, h: f32) -> f32 {
+        let own = a.y.to_pt();
+        match self.bottom {
+            Some(b) if a.wrap != Wrap::None && a.v_relative == "paragraph" && own + h <= b => {
+                own.min((b - h - y).max(-y))
+            }
+            _ => own,
+        }
+    }
+}
+
 /// Position of an anchored picture (§20.4.2.3 anchor, §20.4.2.10 positionH, §20.4.2.11 positionV).
 pub(crate) fn float_item(
     f: &Float,
     setup: &PageSetup,
     col_x: f32,
     para_top: f32,
+    room: FloatRoom,
 ) -> (Vec<PageItem>, Vec<Line>, Option<Excl>) {
     let img = &f.img;
     let w = img.width.to_pt();
@@ -647,11 +725,24 @@ pub(crate) fn float_item(
     };
     let x = match &a.h_align {
         Some(al) => aligned(al, href, w),
+        None if a.h_relative == "column" => href.0 + room.pushed + a.x.to_pt(),
         None => href.0 + a.x.to_pt(),
     };
-    let y = match &a.v_align {
-        Some(al) => aligned(al, vref, h),
-        None => vref.0 + a.y.to_pt(),
+    // An object text flows around stays between the side edges of the page (measured,
+    // layout round 18: offsets from -120 to 480 pt; one without wrapping goes past them).
+    let x = if a.wrap == Wrap::None {
+        x
+    } else {
+        x.min(page_w - w).max(0.0)
+    };
+    let y = if let Some(al) = &a.v_align {
+        aligned(al, vref, h)
+    } else {
+        let y = vref.0 + room.lifted(a, para_top, h);
+        match room.top {
+            Some(t) if a.wrap != Wrap::None && a.v_relative == "paragraph" => y.max(t),
+            _ => y,
+        }
     };
     let (mut items, lines) = draw(x, y, if a.behind { Layer::Back } else { Layer::Front });
     // §20.4.2.3 relativeHeight: the stacking order among floating objects.
@@ -659,13 +750,23 @@ pub(crate) fn float_item(
     for i in &mut items {
         i.set_z(z);
     }
+    let excl = wrap_area(a, (x, y), (w, h));
+    (items, lines, excl)
+}
+
+/// The area text keeps clear of around an object of anchor `a` at (`x`, `y`), `w` × `h`.
+pub(crate) fn wrap_area(
+    a: &bo_model::Anchor,
+    (x, y): (f32, f32),
+    (w, h): (f32, f32),
+) -> Option<Excl> {
     let [dt, db, dl, dr] = a.dist.map(Emu::to_pt);
     // §20.4.2.6 effectExtent: square and top-and-bottom wrapping start from the box with
     // the room its effects take (measured, layout round 14 / r13-29: a text box with a
     // 1.5 pt outline and effectExtent r = 12 700 EMU puts the text beside it 1 pt + distR
     // right of its extent).
     let [el, et, er, eb] = a.effect.map(Emu::to_pt);
-    let excl = match a.wrap {
+    match a.wrap {
         Wrap::None => None,
         // §20.4.2.19 wrapTopAndBottom: no text beside the picture.
         Wrap::TopAndBottom => Some(Excl::Band(y - et - dt, y + h + eb + db)),
@@ -702,8 +803,7 @@ pub(crate) fn float_item(
                 outline,
             }))
         }
-    };
-    (items, lines, excl)
+    }
 }
 
 /// Revision of the run holding floating picture `img` in `p`: (author colour,
@@ -972,6 +1072,9 @@ impl Flow {
             col_has_content: false,
             page_has_content: false,
             notes_on_page: Vec::new(),
+            modern: true,
+            note_cols: Vec::new(),
+            col_notes: false,
             closed_low: 0.0,
             note_floor: 0.0,
             floors: Vec::new(),
@@ -992,6 +1095,9 @@ impl Flow {
             sides: Vec::new(),
             back_floats: Vec::new(),
             back_restart: false,
+            caught_line: None,
+            sent_on: Vec::new(),
+            left_page: None,
             placed_floats: Vec::new(),
             pinned_floats: Vec::new(),
             drop_lines: DropLines::default(),
@@ -1014,6 +1120,7 @@ impl Flow {
             old_moved: Vec::new(),
             written: vec![0; sections],
             old_foot_order: Vec::new(),
+            changed_notes: Vec::new(),
             allow_renumber: false,
             resynced: None,
             beneath: false,
@@ -1046,12 +1153,15 @@ impl Flow {
                 col_has_content: self.col_has_content,
                 page_has_content: self.page_has_content,
                 notes_on_page: self.notes_on_page.clone(),
+                note_cols: self.note_cols.clone(),
+                col_notes: self.col_notes,
                 closed_low: self.closed_low,
                 note_floor: self.note_floor,
                 foot_h: self.foot_h,
                 foot_slack: self.foot_slack,
                 page_after: self.page_after,
                 carry: self.carry.clone(),
+                note_widths: note_widths(&self.carry, &self.notes_on_page, &self.foot_cache),
                 text_bottom: self.text_bottom,
                 excl: self.excl.clone(),
                 sides: self.sides.clone(),
@@ -1097,6 +1207,8 @@ impl Flow {
         self.col_has_content = s.col_has_content;
         self.page_has_content = s.page_has_content;
         self.notes_on_page.clone_from(&s.notes_on_page);
+        self.note_cols.clone_from(&s.note_cols);
+        self.col_notes = s.col_notes;
         self.closed_low = s.closed_low;
         self.note_floor = s.note_floor;
         self.foot_h = s.foot_h;
@@ -1148,8 +1260,9 @@ impl Flow {
         if self.written.len() <= si {
             self.written.resize(si + 1, 0);
         }
-        let eligible =
-            self.resync_from.get(si).is_some_and(|&from| k >= from) && k >= self.written[si];
+        let eligible = self.resync_from.get(si).is_some_and(|&from| k >= from)
+            && k >= self.written[si]
+            && !self.changed_notes.iter().any(|&n| self.on_page(n));
         self.written[si] = self.written[si].max(k + 1);
         let slot = &mut self.cps[si][k];
         if eligible {
@@ -1209,15 +1322,30 @@ impl Flow {
         self.ties.clear();
         self.page_has_content = false;
         self.col_break = false;
-        self.notes_on_page.clear();
+        self.col_notes = false;
         self.closed_low = 0.0;
         let index = self.pages.len().saturating_sub(1);
         self.note_floor = self.floor_of(index);
+        self.open_note_area();
+        self.excl.clear();
+        self.sides.clear();
+        self.seed_back_floats();
+        self.float_tables.clear();
+        self.page_after = self.prev.as_ref().map_or(0.0, |p| p.after);
+        self.prev = None;
+    }
+
+    /// An empty footnote area, but for the notes continued from the previous page or column
+    /// (ECMA-376 Part 1, §17.11.1 continuationSeparator).
+    fn open_note_area(&mut self) {
+        self.notes_on_page.clear();
+        self.note_cols.clear();
         self.foot_h = 0.0;
         self.foot_slack = 0.0;
         self.text_bottom = None;
-        // Footnotes continued from the previous page (ECMA-376 Part 1, §17.11.1
-        // continuationSeparator) open the footnote area.
+        if !self.carry.is_empty() {
+            self.note_cols.clone_from(&self.cols);
+        }
         if self.per_column_notes() {
             self.foot_h = self.flowed_height(&self.carry.clone());
         } else if !self.carry.is_empty() {
@@ -1228,12 +1356,6 @@ impl Flow {
                 self.foot_slack = rem - first;
             }
         }
-        self.excl.clear();
-        self.sides.clear();
-        self.seed_back_floats();
-        self.float_tables.clear();
-        self.page_after = self.prev.as_ref().map_or(0.0, |p| p.after);
-        self.prev = None;
     }
 
     /// Height of note `key` from band `from` on, and of the lines that stay together there
@@ -1335,7 +1457,11 @@ impl Flow {
                 });
             }
         }
-        if n < 2 || self.vertical.is_some() || std::mem::take(&mut self.col_break) {
+        if n < 2
+            || self.vertical.is_some()
+            || std::mem::take(&mut self.col_break)
+            || self.keeps_column_notes()
+        {
             return;
         }
         let top = self.cols_top;
@@ -1522,10 +1648,8 @@ impl Flow {
         let (Some(sec), Some(next)) = (doc.sections.get(si), doc.sections.get(si + 1)) else {
             return Ok(());
         };
-        let continuous = matches!(
-            next.break_type,
-            SectionBreak::Continuous | SectionBreak::NextColumn
-        ) && next.page.width == sec.page.width
+        let continuous = next.break_type == SectionBreak::Continuous
+            && next.page.width == sec.page.width
             && next.page.height == sec.page.height
             && next.text_direction == sec.text_direction;
         let n = self.cols.len();
@@ -1538,6 +1662,7 @@ impl Flow {
             || self.drop.is_some()
             || self.pages.len() != start.page + 1
             || self.notes_on_page != start.snap.notes_on_page
+            || self.keeps_column_notes()
             || !sec.blocks.iter().all(|b| matches!(b, Block::Paragraph(_)))
         {
             return Ok(());
@@ -1598,8 +1723,9 @@ impl Flow {
     /// already on the page: the reference word processor wraps the text above the anchor
     /// around it too (r13-16: a text box anchored three paragraphs down beside the first
     /// lines). Its area is kept for the page and the page is laid out again (once per
-    /// picture, or when it moved by more than a point).
-    fn note_back_float(&mut self, key: (u32, usize), e: &Excl) {
+    /// picture, or when it moved by more than a point). `spaced`: the end of the space after
+    /// that belongs to the line above ([`Flow::catches_line_above`]).
+    fn note_back_float(&mut self, key: (u32, usize), e: &Excl, spaced: Option<f32>) {
         let y0 = excl_top(e);
         let y1 = match e {
             Excl::Band(_, b) => *b,
@@ -1609,17 +1735,56 @@ impl Flow {
             return;
         }
         let page = self.pages.len().saturating_sub(1);
-        let overlaps = self.pages.last().is_some_and(|p| {
-            p.lines.iter().any(|l| {
+        let overlaps = self.pages.last().and_then(|p| {
+            p.lines.iter().position(|l| {
                 matches!(l.source, LineSource::Body(_))
                     && l.top < y1.min(self.y)
                     && l.top + l.height > y0
             })
         });
-        if overlaps {
-            self.back_floats.push((page, key, e.clone()));
-            self.back_restart = true;
+        self.caught_line = overlaps;
+        let e = if overlaps.is_some() {
+            e.clone()
+        } else if let Some(caught) = spaced.and_then(|end| self.catches_line_above(e, end)) {
+            caught
+        } else {
+            return;
+        };
+        self.back_floats.push((page, key, e));
+        self.back_restart = true;
+    }
+
+    /// The area `e` of an object of the paragraph about to be placed, reaching up to the last
+    /// line above when it starts in the space after that line, which ends at `end`: before
+    /// compatibility mode 15 that space belongs to the line (measured, layout round 19;
+    /// rectangular areas).
+    fn catches_line_above(&self, e: &Excl, end: f32) -> Option<Excl> {
+        let line = self
+            .pages
+            .last()?
+            .lines
+            .iter()
+            .rev()
+            .find(|l| matches!(l.source, LineSource::Body(_)))?;
+        let bottom = line.top + line.height;
+        let from = excl_top(e);
+        if from < bottom - EPS || from >= end - EPS {
+            return None;
         }
+        let y0 = line.top + 0.2;
+        match e {
+            Excl::Band(_, y1) => Some(Excl::Band(y0, *y1)),
+            Excl::Side(z) if z.outline.is_none() => Some(Excl::Side(SideZone { y0, ..z.clone() })),
+            Excl::Side(_) => None,
+        }
+    }
+
+    /// Whether an object stands beside a line of the current column from `y0` to `y1`.
+    fn beside_object(&self, y0: f32, y1: f32) -> bool {
+        let (x0, x1) = (self.col_x(), self.col_x() + self.col_w());
+        self.sides
+            .iter()
+            .any(|z| z.y1 > y0 + EPS && z.y0 < y1 - EPS && z.x1 > x0 && z.x0 < x1)
     }
 
     /// The wrap areas of pictures placed above their paragraphs on the current page.
@@ -1685,6 +1850,14 @@ impl Flow {
         Ok(mark)
     }
 
+    /// Whether the empty paragraph `pb` holding a section break does not fit below the text
+    /// of its column.
+    fn overruns(&self, pb: &ParaBlock) -> bool {
+        self.col_has_content
+            && !pb.page_break_before
+            && self.y + pb.space_before + pb.height() > self.bottom - self.foot_h
+    }
+
     /// Place the empty paragraph that only carries a section break before a continuous
     /// section (ECMA-376 Part 1, §17.6.17 sectPr in pPr, §17.6.22 type continuous): the
     /// reference word processor gives it no height and no spacing — the next section's
@@ -1727,6 +1900,10 @@ impl Flow {
     /// Separator lines between the current columns (ECMA-376 Part 1, §17.6.4
     /// `w:sep`), as tall as the longest column on this page.
     fn close_columns(&mut self) {
+        // The columns run down through the notes under them.
+        if self.keeps_column_notes() {
+            self.cols_low = self.cols_low.max(self.bottom);
+        }
         if self.separator && self.cols.len() > 1 && self.cols_low > self.cols_top + EPS {
             let (y1, y2) = (self.cols_top, self.cols_low);
             let xs: Vec<f32> = self
@@ -1779,11 +1956,12 @@ impl Flow {
             self.place_flowed_notes();
             return;
         }
-        let x = self.cols[0].0;
-        let full_w = (self.setup.width.to_pt()
-            - self.setup.margin_left.to_pt()
-            - self.setup.margin_right.to_pt())
-        .max(36.0);
+        let under_columns = self.notes_under_columns();
+        let (x, full_w) = if under_columns {
+            (self.col_x(), self.col_w())
+        } else {
+            (self.cols[0].0, self.text_width())
+        };
         let mut y = self.bottom - self.foot_h;
         let Some(page) = self.pages.last_mut() else {
             return;
@@ -1813,7 +1991,10 @@ impl Flow {
             });
         };
         // §17.11.1 continuationSeparator spans the text width; §17.11.23 separator.
-        sep(page, y, if self.carry.is_empty() { 144.0 } else { full_w });
+        let short = full_w.min(144.0);
+        let sep_w = if self.carry.is_empty() { short } else { full_w };
+        let sep_y = y;
+        let mut placed: Vec<Band> = Vec::new();
         y += self.sep_h;
         let entries: Vec<(NoteKey, usize)> = self
             .carry
@@ -1857,8 +2038,7 @@ impl Flow {
                 let by = y + top - top0;
                 let mut b = band.translated(x, by);
                 b.set_other();
-                page.lines.extend(b.lines);
-                page.items.extend(b.items);
+                placed.push(b);
                 placed_any = true;
             }
             if carry.is_empty() {
@@ -1866,6 +2046,24 @@ impl Flow {
             } else if let Some(&(_, i)) = carry.first() {
                 y += st.bands.get(i).map_or(0.0, |b| b.0) - top0;
             }
+        }
+        // Notes under their column stand on its bottom when lines went on to the next column
+        // (measured, layout round 18); those of a page keep their place under the text.
+        let drop = if split && !carry.is_empty() && under_columns {
+            (limit - y).max(0.0)
+        } else {
+            0.0
+        };
+        y += drop;
+        sep(page, sep_y + drop, sep_w);
+        for b in placed {
+            let b = if drop > 0.0 {
+                b.translated(0.0, drop)
+            } else {
+                b
+            };
+            page.lines.extend(b.lines);
+            page.items.extend(b.items);
         }
         if !carry.is_empty() {
             if let Some(n) = &self.notice {
@@ -1914,7 +2112,7 @@ impl Flow {
         let h = if lines.iter().all(Vec::is_empty) {
             0.0
         } else {
-            self.sep_h + balanced_notes_height(&lines, self.cols.len().max(1))
+            self.sep_h + balanced_notes_height(&lines, self.note_columns().len().max(1))
         };
         h.max(self.note_floor)
     }
@@ -1945,14 +2143,14 @@ impl Flow {
     fn place_flowed_notes(&mut self) {
         let seq = self.page_note_seq();
         let lines = self.note_lines(&seq);
-        let ncols = self.cols.len().max(1);
+        let cols = self.note_columns().to_vec();
+        let ncols = cols.len().max(1);
         let cap = (self.foot_h - self.sep_h).max(0.0);
         let Some((pieces, overflow, _)) = plan_notes(&lines, ncols, cap, false) else {
             return;
         };
         let continued = !self.carry.is_empty();
         let (rule, sep_h, bottom, foot_h) = (self.sep_rule, self.sep_h, self.bottom, self.foot_h);
-        let cols = self.cols.clone();
         let Some(page) = self.pages.last_mut() else {
             return;
         };
@@ -2008,7 +2206,16 @@ impl Flow {
             if self.per_column_notes() {
                 self.closed_low = self.closed_low.max(self.y);
             }
+            let own = self.notes_under_columns();
+            if own {
+                self.flush_drops();
+                self.col_notes = self.keeps_column_notes();
+                self.place_page_notes();
+            }
             self.col += 1;
+            if own {
+                self.open_note_area();
+            }
             // Columns of a section starting on this page begin below the previous one.
             self.y = self.cols_top;
             self.col_has_content = false;
@@ -2084,40 +2291,100 @@ impl Flow {
 
     /// Footnotes flow through the columns at their width (see [`plan_notes`]).
     fn per_column_notes(&self) -> bool {
-        self.cols.len() > 1 && !self.beneath && self.vertical.is_none()
+        self.modern
+            && (self.cols.len() > 1 || self.note_cols.len() > 1)
+            && !self.beneath
+            && self.vertical.is_none()
+    }
+
+    /// The columns the page's footnotes flow through: those of the section its first note
+    /// is in, also for the notes of the sections after it (measured, layout round 18: 27
+    /// pairs of sections of one to three columns).
+    fn note_columns(&self) -> &[(f32, f32)] {
+        if self.note_cols.is_empty() {
+            &self.cols
+        } else {
+            &self.note_cols
+        }
+    }
+
+    /// Before compatibility mode 15 every column has its notes under itself, with a
+    /// separator of its own; what does not fit continues under the next column (measured,
+    /// layout round 18).
+    fn notes_under_columns(&self) -> bool {
+        !self.modern && self.cols.len() > 1 && !self.beneath && self.vertical.is_none()
+    }
+
+    /// Whether the current page has notes placed under its columns.
+    fn keeps_column_notes(&self) -> bool {
+        self.notes_under_columns()
+            && (self.col_notes || !self.notes_on_page.is_empty() || !self.carry.is_empty())
+    }
+
+    /// Width between the margins.
+    fn text_width(&self) -> f32 {
+        (self.setup.width.to_pt()
+            - self.setup.margin_left.to_pt()
+            - self.setup.margin_right.to_pt())
+        .max(36.0)
+    }
+
+    /// Width the current page's notes are broken at.
+    fn note_width(&self) -> f32 {
+        if self.notes_under_columns() || (self.per_column_notes() && self.note_cols.is_empty()) {
+            self.col_w().max(36.0)
+        } else if self.per_column_notes() {
+            // Columns of different widths: the one the note is in, as before.
+            let c = self
+                .note_cols
+                .get(self.col)
+                .filter(|_| self.note_cols == self.cols);
+            c.or(self.note_cols.first()).map_or(36.0, |c| c.1).max(36.0)
+        } else {
+            self.text_width()
+        }
+    }
+
+    /// Whether a note broken at `width` can stand on the current page as it is.
+    fn fits_notes(&self, width: f32) -> bool {
+        let same = |w: f32| (w.max(36.0) - width).abs() < EPS;
+        if self.per_column_notes() {
+            self.note_columns().iter().any(|c| same(c.1))
+        } else {
+            same(self.note_width())
+        }
     }
 
     fn note_stack(&mut self, ctx: &mut Ctx<'_>, key: NoteKey) -> Result<f32, LayoutError> {
-        if let Some(s) = self.foot_cache.get(&key) {
-            return Ok(s.h);
+        let known = self.foot_cache.get(&key).map(|s| (s.h, s.width));
+        if let Some((h, w)) = known {
+            if self.on_page(key) || self.fits_notes(w) {
+                return Ok(h);
+            }
+        } else {
+            self.foot_order.push(key);
         }
+        let width = self.note_width();
         let blocks = if key.0 {
             ctx.doc.endnotes.get(&key.1)
         } else {
             ctx.doc.footnotes.get(&key.1)
         };
         let mark = ctx.notes.get(&key).cloned();
-        self.foot_order.push(key);
-        let st = match blocks {
-            Some(b) => {
-                let width = if self.per_column_notes() {
-                    self.col_w().max(36.0)
-                } else {
-                    (self.setup.width.to_pt()
-                        - self.setup.margin_left.to_pt()
-                        - self.setup.margin_right.to_pt())
-                    .max(36.0)
-                };
-                stack_note(ctx, key, b, width, mark.as_deref())?
-            }
+        let mut st = match blocks {
+            Some(b) => stack_note(ctx, key, b, width, mark.as_deref())?,
             None => Stack::default(),
         };
+        st.width = width;
         let h = st.h;
         self.foot_cache.insert(key, st);
         Ok(h)
     }
 
     fn register_notes(&mut self, ctx: &mut Ctx<'_>, notes: &[NoteKey]) -> Result<(), LayoutError> {
+        if self.note_cols.is_empty() && notes.iter().any(|k| !k.0) {
+            self.note_cols.clone_from(&self.cols);
+        }
         if self.per_column_notes() {
             let mut added = false;
             for key in notes {
@@ -2172,6 +2439,68 @@ impl Flow {
             }
         }
         y
+    }
+
+    /// Where a line `h` high at the current position starts beside the wrapped objects of
+    /// earlier paragraphs on the page, from the column's left edge; `lead` as for
+    /// [`Flow::zones_here`].
+    fn pushed_start(&self, h: f32, lead: f32) -> f32 {
+        let page = self.pages.len().saturating_sub(1);
+        // Objects of this paragraph already have their area when they catch lines above.
+        let own = |z: &SideZone| {
+            self.back_floats.iter().any(|(p, k, e)| {
+                *p == page && k.0 == self.id_base && matches!(e, Excl::Side(s) if s == z)
+            })
+        };
+        let cx = self.col_x();
+        let mut zones: Vec<(f32, f32)> = self
+            .sides
+            .iter()
+            .filter(|z| z.y0 < self.y + h - EPS && z.y1 > self.y - lead + EPS && !own(z))
+            .map(|z| (z.x0 - cx, z.x1 - cx))
+            .collect();
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        zones.iter().fold(0.0, |x, &(left, right)| {
+            if left - x < MIN_SEGMENT && right > x {
+                right
+            } else {
+                x
+            }
+        })
+    }
+
+    /// Whether the picture of anchor `a`, from `at` to `below` the top of its paragraph `pb`,
+    /// leaves no room under it for the lines the paragraph starts with, `lead` its extra space
+    /// before: §20.4.2.19
+    /// wrapTopAndBottom over the first line. The picture then goes to the next page with its
+    /// text. Its distance from the text above may push the last line there under it as well
+    /// (measured, layout round 18: 600 places).
+    fn pushes_text_off(
+        &self,
+        pb: &ParaBlock,
+        a: &bo_model::Anchor,
+        (at, below): (f32, f32),
+        lead: f32,
+    ) -> bool {
+        let origin = self.y - lead;
+        let above = at - a.dist[0].to_pt() - a.effect[1].to_pt();
+        if a.wrap != bo_model::Wrap::TopAndBottom
+            || pb.lines.first().is_none_or(|l| above >= lead + l.h)
+        {
+            return false;
+        }
+        let top = origin + below + a.dist[1].to_pt() + a.effect[3].to_pt() + lead;
+        let caught = |l: &&Line| {
+            matches!(l.source, LineSource::Body(_))
+                && l.top < origin - EPS
+                && l.top + l.height > origin + above + EPS
+        };
+        let over: f32 = match self.pages.last() {
+            Some(p) if above < -0.5 => p.lines.iter().filter(caught).map(|l| l.height).sum(),
+            _ => 0.0,
+        };
+        let head = kept_head(pb, false) + over;
+        head + below <= self.full_height() && !self.fits(top, head, 0.0, self.foot_slack)
     }
 
     /// Emit a band at (current column x, `y`).
@@ -2337,25 +2666,40 @@ impl Flow {
         Ok(())
     }
 
-    /// The wrapped pictures beside a paragraph that starts at the current position.
-    fn zones_here(&self) -> Vec<WrapZone> {
+    /// The wrapped pictures beside a paragraph that starts at the current position. Its extra
+    /// space before, `lead`, belongs to its first line: what stands only beside that space
+    /// stands beside the line (measured, layout round 19: 112 places; rectangular areas).
+    fn zones_here(&self, lead: f32) -> Vec<WrapZone> {
         let (top, cx) = (self.y, self.col_x());
-        self.sides
+        let mut zones: Vec<WrapZone> = self
+            .sides
             .iter()
-            .filter(|z| z.y1 > top)
+            .filter(|z| z.y1 > top || z.outline.is_none() && z.y1 > top - lead + EPS)
             .map(|z| WrapZone {
                 top: z.y0 - top,
-                bottom: z.y1 - top,
+                bottom: (z.y1 - top).max(0.2),
                 left: z.x0 - cx,
                 right: z.x1 - cx,
                 side: z.side,
                 outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
             })
-            .collect()
+            .collect();
+        if !zones.is_empty() {
+            // The lines go around the objects where these leave them.
+            let bands = self.excl.iter().filter(|b| b.1 > top);
+            zones.extend(bands.map(|&(a, b)| WrapZone::band(a - top, b - top)));
+        }
+        zones
     }
 
-    /// How many of `lines` fit from the current position.
-    fn fit_count(&mut self, ctx: &mut Ctx<'_>, lines: &[Band]) -> Result<usize, LayoutError> {
+    /// How many of `lines` fit from the current position; `tail`: the space after that belongs
+    /// to the last of them beside an object.
+    fn fit_count(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        lines: &[Band],
+        tail: f32,
+    ) -> Result<usize, LayoutError> {
         let mut y = self.y;
         let mut foot = self.foot_h;
         let mut slack = self.foot_slack;
@@ -2394,7 +2738,8 @@ impl Flow {
                     seen.push(*key);
                 }
             }
-            let ly = self.skip_excl(y, l.text_h);
+            let own = if i + 1 == lines.len() { tail } else { 0.0 };
+            let ly = self.skip_excl(y, l.text_h + own);
             // The extra space a multiple of single spacing adds below the text may pass the
             // bottom margin (only the text must fit), but not into a footnote area on the
             // page: measured black-box, docs/ui/REPORT.md "Dàn trang vòng 3" (cal-31:
@@ -2441,7 +2786,14 @@ impl Flow {
         src: Option<&Paragraph>,
         joined_below: bool,
     ) -> Result<(), LayoutError> {
+        let modern = ctx.doc.modern_layout();
+        // Before compatibility mode 15 the space before stays after a page break of the
+        // paragraph's own, less the space after above it (measured, layout round 19).
+        let mut kept_after = None;
         if pb.page_break_before && self.page_has_content {
+            if !modern {
+                kept_after = Some(self.prev.as_ref().map_or(0.0, |p| p.after));
+            }
             self.new_page();
         }
         // §17.3.1.24: a paragraph sharing its box with the one above and / or below.
@@ -2455,6 +2807,9 @@ impl Flow {
             (joined_above || joined_below).then(|| regroup(pb, joined_above, joined_below));
         let pb = grouped.as_ref().unwrap_or(pb);
         let mut before = pb.space_before;
+        // The part of the space before that exceeds the space after above. It belongs to the
+        // first line; objects are placed from its top (measured, layout round 19).
+        let mut lead = 0.0;
         if let Some(p) = &self.prev {
             let mut after = p.after;
             if p.style == pb.style {
@@ -2467,13 +2822,17 @@ impl Flow {
                 }
             }
             if self.col_has_content {
+                lead = (before - p.after).max(0.0);
                 before = collapse_spacing(&mut self.y, p.after, after, before);
             }
+        } else if self.col_has_content {
+            lead = before;
         }
         // Space before is dropped at the top of a page or column, except at the start of a
         // section's first page (the document start, a new-page section break): measured
         // black-box in the reference word processor (docs/ui/REPORT.md, Fidelity round 1) —
-        // natural, hard and §17.3.1.23 pageBreakBefore page breaks all drop it.
+        // natural, hard and (from compatibility mode 15 on) §17.3.1.23 pageBreakBefore page
+        // breaks all drop it.
         let section_top = !self.page_has_content
             && self.col == 0
             && self.section_start.get(self.section).copied().flatten()
@@ -2484,7 +2843,11 @@ impl Flow {
             // The previous section's last space after, spent on its page, still counts
             // against this space before (cal-36: after 6 / before 12 pt leaves 6 pt; after
             // 12 / before 12 leaves none).
-            self.y += (before - self.page_after).max(0.0);
+            lead = (before - self.page_after).max(0.0);
+            self.y += lead;
+        } else if let Some(after) = kept_after {
+            lead = (before - after).max(0.0);
+            self.y += lead;
         }
         let total = pb.height();
         let full = self.full_height();
@@ -2496,52 +2859,118 @@ impl Flow {
         });
         if self.room_ahead() && need.is_some_and(|h| !self.fits(self.y, h, 0.0, self.foot_slack)) {
             self.next_room();
+            lead = 0.0;
         }
 
         // A wrapped picture placed relative to the paragraph that would run below the
-        // bottom margin takes its paragraph to the next page (measured black-box in the
-        // reference word processor, gen-16: an 81 pt square-wrapped picture 1 pt too low
-        // moves its paragraph; docs/ui/REPORT.md "Dàn trang vòng 6").
+        // bottom margin is lifted to end there, unless it then stands beside the first line:
+        // that takes its paragraph to the next page (measured black-box in the reference
+        // word processor, gen-16: an 81 pt square-wrapped picture 1 pt too low moves its
+        // paragraph; docs/ui/REPORT.md "Dàn trang vòng 6", "vòng 18"). Before compatibility
+        // mode 15 it stays, inside the page.
+        let room = FloatRoom {
+            top: modern.then_some(self.top),
+            bottom: Some(if modern {
+                self.bottom - self.foot_h
+            } else {
+                self.setup.height.to_pt()
+            }),
+            pushed: 0.0,
+        };
         if self.room_ahead() && !pb.page_break_before {
             let full = self.full_height();
-            let overflows = pb.floats.iter().any(|f| {
-                f.img.anchor.as_ref().is_some_and(|a| {
-                    let below = a.y.to_pt() + f.img.height.to_pt();
-                    a.v_relative == "paragraph"
-                        && a.v_align.is_none()
-                        && !a.behind
-                        && a.wrap != bo_model::Wrap::None
-                        && below <= full
-                        && self.y + below > self.bottom - self.foot_h + 0.01
-                })
+            // One that has its place on this page from the pass before stays there.
+            let page = self.pages.len().saturating_sub(1);
+            let placed = |fi: usize| {
+                let key = (self.id_base, fi);
+                self.pinned_floats
+                    .iter()
+                    .any(|(p, k, _)| *p == page && *k == key)
+            };
+            let overflows = pb.floats.iter().enumerate().any(|(fi, f)| {
+                f.img
+                    .anchor
+                    .as_ref()
+                    .filter(|_| !placed(fi))
+                    .is_some_and(|a| {
+                        let h = f.img.height.to_pt();
+                        let at = room.lifted(a, self.y - lead, h);
+                        let below = at + h;
+                        let first = lead + pb.lines.first().map_or(0.0, |l| l.text_h);
+                        let beside = at - a.dist[0].to_pt() - a.effect[1].to_pt() < first - EPS;
+                        a.v_relative == "paragraph"
+                            && a.v_align.is_none()
+                            && !a.behind
+                            && a.wrap != bo_model::Wrap::None
+                            && below <= full
+                            && (modern && beside && at + 0.01 < a.y.to_pt()
+                                || self.pushes_text_off(pb, a, (at, below), lead))
+                    })
             });
-            if overflows {
+            // Objects go to the next page with the lines their paragraph starts with.
+            let head = kept_head(pb, false);
+            let moves = !pb.floats.is_empty()
+                && head <= full
+                && !self.fits(self.y, head, 0.0, self.foot_slack);
+            if overflows || moves {
                 self.next_room();
+                lead = 0.0;
+            }
+        }
+        if !self.sent_on.is_empty() && self.room_ahead() {
+            let page = self.pages.len().saturating_sub(1);
+            let here = |k: &(u32, usize)| k.0 == self.id_base && k.1 < pb.floats.len();
+            if self.sent_on.iter().any(|(p, k)| *p == page && here(k)) {
+                self.next_room();
+                lead = 0.0;
             }
         }
         if let Some(d) = self.drop.take() {
             self.place_drop(&d, pb);
         }
-        // Anchored pictures are positioned relative to the paragraph's first line.
+        // Anchored pictures are positioned relative to the top of the paragraph, its extra space
+        // before included.
+        let origin = self.y - lead;
         let mut float_items = Vec::new();
         let mut float_lines = Vec::new();
+        let first_h = pb.lines.first().map_or(0.0, |l| l.h);
+        let room = FloatRoom {
+            pushed: if modern {
+                0.0
+            } else {
+                self.pushed_start(first_h, lead)
+            },
+            ..room
+        };
         for (fi, img) in pb.floats.iter().enumerate() {
             let key = (self.id_base, fi);
             let page = self.pages.len().saturating_sub(1);
             // Laid out again for a picture above its paragraph: every picture of the page
             // keeps the place it took in the first pass (the reference does not move them
-            // with the text the wrap pushed down — r13-16).
+            // with the text the wrap pushed down — r13-16), but for those the text does not
+            // flow around: they go with their paragraph (measured, layout round 19).
             let pinned = self
                 .pinned_floats
                 .iter()
                 .find(|(p, k, _)| *p == page && *k == key)
+                .filter(|_| {
+                    let a = img.img.anchor.as_ref();
+                    a.is_some_and(|a| a.wrap != Wrap::None)
+                })
                 .map(|&(_, _, y)| y);
-            let top = pinned.unwrap_or(self.y);
-            let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top);
+            let top = pinned.unwrap_or(origin);
+            let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top, room);
             self.placed_floats.push((page, key, top));
+            let left = |(p, k, _): &(usize, (u32, usize), Excl)| *p < page && *k == key;
+            if let Some(from) = self.back_floats.iter().find(|b| left(b)).map(|b| b.0) {
+                self.back_floats.retain(|b| !left(b));
+                self.sent_on.push((from, key));
+                self.left_page = Some(from);
+                self.back_restart = true;
+            }
             if pinned.is_none() {
                 if let Some(e) = &excl {
-                    self.note_back_float(key, e);
+                    self.note_back_float(key, e, (!modern).then_some(origin));
                 }
             }
             // A tracked floating picture (inserted / deleted, or both sides of a move
@@ -2592,30 +3021,42 @@ impl Flow {
             page.items.extend(float_items);
             page.lines.extend(float_lines);
         }
+        // The first line goes below a top-and-bottom object with its extra space before, also
+        // where the top of a page dropped that space.
+        let at_top = !self.col_has_content && lead <= 0.0;
+        let space = if at_top { pb.space_before } else { lead };
+        if let Some(first) = pb.lines.first().filter(|_| space > 0.0) {
+            let y = self.skip_excl(origin, lead + first.text_h);
+            if y > origin + EPS {
+                self.y = y + space;
+            }
+        }
         // Lines beside square/tight-wrapped pictures are laid out again around them.
+        let mut around: Vec<WrapZone> = Vec::new();
         let rewrapped;
         let pb = match src {
             Some(p)
-                if self.sides.iter().any(|z| z.y1 > self.y)
+                if self.sides.iter().any(|z| z.y1 > self.y - lead)
                     || (self.col_w() - pb.width).abs() > 0.01 =>
             {
-                let zones = self.zones_here();
+                let mut zones = self.zones_here(lead);
+                let mut again = rewrap_para(ctx, p, pb, self.col_w(), &zones)?;
+                if !modern && reach_last_line(&mut zones, &again) {
+                    again = rewrap_para(ctx, p, pb, self.col_w(), &zones)?;
+                }
                 rewrapped = if joined_above || joined_below {
-                    regroup(
-                        &rewrap_para(ctx, p, pb, self.col_w(), &zones)?,
-                        joined_above,
-                        joined_below,
-                    )
+                    regroup(&again, joined_above, joined_below)
                 } else {
-                    rewrap_para(ctx, p, pb, self.col_w(), &zones)?
+                    again
                 };
+                around = zones;
                 &rewrapped
             }
             _ => pb,
         };
 
         let first = pb;
-        let wrapped = self.sides.iter().any(|z| z.y1 > self.y);
+        let wrapped = self.sides.iter().any(|z| z.y1 > self.y - lead);
         // Laid out again when it continues in a column of another width.
         let mut owned: Option<ParaBlock> = None;
         // Placed parts of the paragraph: (top, bottom, width) from its first line's top.
@@ -2647,7 +3088,9 @@ impl Flow {
                 }
             }
             let pb = owned.as_ref().unwrap_or(first);
-            let fit = self.fit_count(ctx, &pb.lines[i..])?;
+            // Before compatibility mode 15 the space after belongs to the last line.
+            let tail = if modern { 0.0 } else { pb.space_after };
+            let fit = self.fit_count(ctx, &pb.lines[i..], tail)?;
             let remaining = n - i;
             let mut take = fit.min(remaining);
             let breaks_inside = pb.lines[i..i + take].iter().any(|l| l.brk != Brk::None);
@@ -2661,6 +3104,18 @@ impl Flow {
                     && !self.fits(self.y, rest + after, 0.0, self.foot_slack)
                 {
                     take = remaining - tail;
+                }
+            }
+            // Before compatibility mode 15 the space after the paragraph belongs to its last
+            // line beside an object: both must fit (measured, layout round 19).
+            if !modern && take == remaining && !breaks_inside && pb.space_after > 0.0 {
+                let rest: f32 = pb.lines[i..].iter().map(|l| l.h).sum();
+                let last = pb.lines.last().map_or(0.0, |l| l.h);
+                let end = self.y + rest;
+                if self.beside_object(end - last, end + pb.space_after)
+                    && !self.fits(self.y, rest + pb.space_after, 0.0, self.foot_slack)
+                {
+                    take -= 1;
                 }
             }
             if take < remaining && !breaks_inside {
@@ -2678,7 +3133,8 @@ impl Flow {
                     // whole paragraph is laid out for the place it starts in (measured,
                     // layout round 17).
                     if let Some(p) = src.filter(|_| i == 0 && wrapped && first.floats.is_empty()) {
-                        let again = rewrap_para(ctx, p, first, self.col_w(), &self.zones_here())?;
+                        let again =
+                            rewrap_para(ctx, p, first, self.col_w(), &self.zones_here(0.0))?;
                         let again = if joined_above || joined_below {
                             regroup(&again, joined_above, joined_below)
                         } else {
@@ -2696,7 +3152,8 @@ impl Flow {
             let col_x = self.col_x();
             let mut y0 = None;
             for line in &pb.lines[i..i + take] {
-                let y = self.skip_excl(self.y, line.text_h);
+                let own = if i + 1 == n { tail } else { 0.0 };
+                let y = self.skip_excl(self.y, line.text_h + own);
                 y0.get_or_insert(y);
                 self.put(ctx, line, y)?;
                 if self.cols.len() > 1 {
@@ -2727,7 +3184,46 @@ impl Flow {
                     self.col_break = true;
                     self.next_column();
                 }
-                Brk::None if i < n => self.next_column(),
+                Brk::None if i < n => {
+                    self.next_column();
+                    // The lines that go on in the next column no longer stand beside the
+                    // pictures of this one (measured, layout round 18).
+                    let cur = owned.as_ref().unwrap_or(first);
+                    let from: f32 = cur.lines[..i].iter().map(|b| b.h).sum();
+                    let same = (self.col_w() - part_w).abs() <= 0.01;
+                    if let Some(p) = src.filter(|_| same && around.iter().any(|z| z.bottom > from))
+                    {
+                        let mut zones: Vec<WrapZone> = around
+                            .iter()
+                            .filter(|z| z.top < from - 0.01)
+                            .map(|z| WrapZone {
+                                bottom: z.bottom.min(from - 0.01),
+                                ..z.clone()
+                            })
+                            .collect();
+                        zones.extend(self.zones_here(0.0).into_iter().map(|z| WrapZone {
+                            top: z.top.max(0.0) + from,
+                            bottom: z.bottom + from,
+                            outline: z.outline.as_ref().map(|o| o.offset(0.0, -from)),
+                            ..z
+                        }));
+                        let again = rewrap_para(ctx, p, cur, part_w, &zones)?;
+                        let end = |b: &ParaBlock| {
+                            let l = b.lines.get(i - 1).and_then(|l| l.lines.last());
+                            l.map(|l| l.end)
+                        };
+                        if again.lines.len() > i && end(&again) == end(cur) {
+                            let again = if joined_above || joined_below {
+                                regroup(&again, joined_above, joined_below)
+                            } else {
+                                again
+                            };
+                            n = again.lines.len();
+                            owned = Some(again);
+                            around = zones;
+                        }
+                    }
+                }
                 Brk::None => {}
             }
         }
@@ -2798,31 +3294,128 @@ impl Flow {
         self.put(ctx, &band, y)
     }
 
-    /// `row` (row `idx` of `tb`, about to be placed at the current position) with each
-    /// vertically merged cell (§17.4.85 vMerge) that runs on past this page measured over
-    /// the rows that still fit here: its content is aligned (§17.4.83 vAlign) within the
-    /// part on this page, as the reference word processor's export shows (office-32,
-    /// docs/ui/REPORT.md "Dàn trang vòng 8").
-    fn merged_part_on_page(
+    /// Fits the vertically merged cells (§17.4.84 vMerge) of row `idx` of `tb`, about to be
+    /// placed at the current position, to the rows and the part of a row that still stand
+    /// on this page: they show the lines that fit there, aligned (§17.4.83 vAlign) within
+    /// that part; the rest is put in `carries` for the next page. The rows measured on this
+    /// page start with `start`.
+    ///
+    /// Measured in the reference word processor (layout round 18: 640 merges of 3 and 5
+    /// rows over a page end, 2 to 26 lines).
+    fn cut_merged(
         &self,
-        tb: &TableBox,
-        idx: usize,
-        mut row: crate::blocks::RowBox,
-    ) -> crate::blocks::RowBox {
+        tb: &mut Cow<'_, TableBox>,
+        (start, idx): (usize, usize),
+        row: &mut RowBox,
+        carries: &mut Vec<Carry>,
+    ) {
+        let mut cut = false;
         for c in &mut row.cells {
             if c.rows_spanned < 2 || c.span_below <= 0.0 {
                 continue;
             }
+            let end = (idx + c.rows_spanned - 1).min(tb.rows.len() - 1);
             let mut below = 0.0f32;
-            for r in tb.rows.iter().skip(idx + 1).take(c.rows_spanned - 1) {
-                if !self.fits(self.y + row.h + below, r.h, 0.0, 0.0) {
-                    break;
+            let mut whole = true;
+            for (k, r) in tb.rows.iter().enumerate().take(end + 1).skip(idx + 1) {
+                let y = self.y + row.h + below;
+                if self.fits(y, r.h + r.closing, 0.0, 0.0) {
+                    below += r.h;
+                    continue;
                 }
-                below += r.h;
+                whole = false;
+                let avail = self.bottom - self.foot_h - y;
+                if k == end && self.fits(y, r.own_h + r.closing, 0.0, 0.0) {
+                    // The last row fits, the merged text does not: it takes the room left.
+                    let limit = row.h + below + avail - r.closing - c.margins[2] - c.margins[3];
+                    let shown = cut_cell(c, limit).0;
+                    let mut part = c.clone();
+                    part.set_part(shown, c.v_align);
+                    below += (part.need() - row.h - below).max(r.own_h);
+                } else if !r.cant_split && avail > 6.0 {
+                    let part = split_row(r, avail).map_or(0.0, |(a, _)| a.h);
+                    if k == end && part > 0.0 {
+                        // The first part of the last row grows with the merged text too.
+                        let limit = row.h + below + avail - r.closing - c.margins[2] - c.margins[3];
+                        let mut shown = c.clone();
+                        shown.set_part(cut_cell(c, limit).0, c.v_align);
+                        below += (shown.need() - row.h - below).max(part);
+                    } else {
+                        below += part;
+                    }
+                }
+                break;
             }
-            c.span_below = c.span_below.min(below);
+            if whole {
+                continue;
+            }
+            let (a, b) = cut_cell(c, row.h + below - c.margins[2] - c.margins[3]);
+            if !b.is_empty() {
+                let mut rest = c.clone();
+                rest.set_part(b, CellVAlign::Top);
+                carries.push(Carry { end, cell: rest });
+                c.set_part(a, c.v_align);
+                cut = true;
+            }
+            c.span_below = below;
         }
-        row
+        if cut {
+            let to = merge_end(&tb.rows, idx);
+            let rows = &mut tb.to_mut().rows;
+            rows[idx] = row.clone();
+            grow_rows(rows, start, idx + 1, to);
+        }
+    }
+
+    /// Rows `start..idx` of `tb` end this column: the merged cells going on below get their
+    /// bottom line.
+    fn close_merged(&mut self, tb: &TableBox, start: usize, idx: usize) {
+        if let (true, Some(page)) = (idx > start, self.pages.last_mut()) {
+            let row = &tb.rows[idx - 1];
+            page.items
+                .extend(crate::blocks::merged_closing(row, tb.x, self.y));
+        }
+    }
+
+    /// Row `idx` of `tb`, or the `row` left of it, goes on in the next column: it takes the
+    /// rest of the vertically merged cells it continues, and the rows they end in are
+    /// measured from here on.
+    fn resume_merged(
+        tb: &mut Cow<'_, TableBox>,
+        idx: usize,
+        row: &mut RowBox,
+        carries: &mut Vec<Carry>,
+    ) {
+        let part = row.h < tb.rows[idx].h - 0.01;
+        let linked = |c: &CellBox| c.continued || (part && c.rows_spanned > 1);
+        if carries.is_empty() && !row.cells.iter().any(linked) {
+            return;
+        }
+        for carry in std::mem::take(carries) {
+            let place = row
+                .cells
+                .iter_mut()
+                .find(|c| c.continued && (c.x - carry.cell.x).abs() < 0.05);
+            let (Some(c), true) = (place, carry.end >= idx) else {
+                carries.push(carry);
+                continue;
+            };
+            let Carry { end, cell } = carry;
+            c.margins = cell.margins;
+            c.set_part(cell.content, CellVAlign::Top);
+            c.continued = false;
+            c.rows_spanned = end - idx + 1;
+            if end == idx {
+                row.own_h = row
+                    .own_h
+                    .max(cell.content_h + cell.margins[2] + cell.margins[3]);
+            }
+        }
+        let to = merge_end(&tb.rows, idx);
+        let rows = &mut tb.to_mut().rows;
+        rows[idx] = row.clone();
+        grow_rows(rows, idx, idx, to);
+        *row = rows[idx].clone();
     }
 
     /// Place a table row by row; rows split across pages unless `cantSplit`, and
@@ -2840,8 +3433,27 @@ impl Flow {
             return self.place_floating_table(ctx, tb, f);
         }
         let header_count = tb.rows.iter().take_while(|r| r.header).count();
+        let mut tb = Cow::Borrowed(tb);
+        // What the merged cells cut at the end of this column show in the next one, and the
+        // first row of the table in this column.
+        let mut carries: Vec<Carry> = Vec::new();
+        let mut start = 0;
         let mut idx = 0;
         while idx < tb.rows.len() {
+            let whole = &tb.rows[idx];
+            let plain = |c: &CellBox| !c.continued && c.rows_spanned < 2;
+            if carries.is_empty() && whole.cells.iter().all(plain) && !row_keeps(ctx.doc, &tb, idx)
+            {
+                // Most rows: placed as they are, without a copy to cut.
+                let (add, slack) = self.notes_need(ctx, &row_notes(whole))?;
+                let y = self.skip_excl(self.y, whole.h);
+                if self.fits(y, whole.h + whole.closing, add, slack) {
+                    self.y = y;
+                    self.place_row(ctx, row_band(whole, whole.h, tb.x, false, false), false)?;
+                    idx += 1;
+                    continue;
+                }
+            }
             let mut row = tb.rows[idx].clone();
             let mut continuation = false;
             // The row (or what is left of it) was moved to this column and nothing of it is
@@ -2854,14 +3466,17 @@ impl Flow {
             // looks again at the table alone (measured, layout round 17: a caption and a
             // table longer than a page stay on one page only before compatibility mode 15).
             let starts = match idx.checked_sub(1) {
-                Some(above) => !row_keeps(ctx.doc, tb, above),
+                Some(above) => !row_keeps(ctx.doc, &tb, above),
                 None => !chained || ctx.doc.modern_layout(),
             };
-            if starts && self.room_ahead() && row_keeps(ctx.doc, tb, idx) {
-                let need = rows_need(ctx.doc, tb, idx, tail, self.full_height());
+            if starts && self.room_ahead() && row_keeps(ctx.doc, &tb, idx) {
+                let need = rows_need(ctx.doc, &tb, idx, tail, self.full_height());
                 if !self.fits(self.y, need, 0.0, self.foot_slack) {
+                    self.close_merged(&tb, start, idx);
                     self.next_room();
-                    self.repeat_headers(ctx, tb, header_count, idx, &row)?;
+                    start = idx;
+                    Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
+                    self.repeat_headers(ctx, &tb, header_count, idx, &row)?;
                     continuation = idx > 0;
                 }
             }
@@ -2869,17 +3484,40 @@ impl Flow {
                 let notes = row_notes(&row);
                 let (add, slack) = self.notes_need(ctx, &notes)?;
                 self.y = self.skip_excl(self.y, row.h);
-                if self.fits(self.y, row.h, add, slack) {
-                    let row = self.merged_part_on_page(tb, idx, row);
+                if self.fits(self.y, row.h + row.closing, add, slack) {
+                    self.cut_merged(&mut tb, (start, idx), &mut row, &mut carries);
                     self.place_row(ctx, row_band(&row, row.h, tb.x, continuation, false), false)?;
-                    break;
+                    // The merged text the last row left no room for goes on alone.
+                    if !carries.iter().any(|c| c.end == idx) {
+                        break;
+                    }
+                    for c in &mut row.cells {
+                        c.set_part(Vec::new(), CellVAlign::Top);
+                        c.continued = true;
+                    }
+                    row.own_h = 1.0;
+                    row.h = 1.0;
+                    self.next_column();
+                    start = idx;
+                    Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
+                    self.repeat_headers(ctx, &tb, header_count, idx, &row)?;
+                    continuation = true;
+                    moved = true;
+                    continue;
                 }
                 let avail = self.bottom - self.foot_h - add + slack - self.y;
-                if !row.cant_split && avail > 6.0 {
-                    if let Some((a, b)) = split_row(&row, avail) {
+                // A heading row (§17.4.78 tblHeader) goes on to the next page whole; one taller
+                // than a page is split there (measured, layout round 19).
+                let whole = row.cant_split || (row.header && !moved && self.col_has_content);
+                if !whole && avail > 6.0 {
+                    if let Some((mut a, mut b)) = split_row(&row, avail) {
+                        a.h =
+                            a.h.max(merged_need(&tb.rows, start, idx).min(avail - row.closing));
                         self.place_row(ctx, row_band(&a, a.h, tb.x, continuation, true), false)?;
                         self.next_column();
-                        self.repeat_headers(ctx, tb, header_count, idx, &b)?;
+                        start = idx;
+                        Self::resume_merged(&mut tb, idx, &mut b, &mut carries);
+                        self.repeat_headers(ctx, &tb, header_count, idx, &b)?;
                         row = b;
                         continuation = true;
                         moved = true;
@@ -2898,8 +3536,11 @@ impl Flow {
                     break;
                 }
                 short = short.saturating_sub(usize::from(pass));
+                self.close_merged(&tb, start, idx);
                 self.next_column();
-                self.repeat_headers(ctx, tb, header_count, idx, &row)?;
+                start = idx;
+                Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
+                self.repeat_headers(ctx, &tb, header_count, idx, &row)?;
                 moved = true;
                 continuation = continuation || idx > 0;
             }
@@ -3052,8 +3693,13 @@ impl Flow {
                 // 20 pt / 20 pt put it at (92, 20) for a frame without `w:y` and at
                 // (92, 92) for `w:y` 1440, over the text beside the frame).
                 let frame_y = frame.y.map_or(0.0, Twips::to_pt);
-                let (mut items, mut lines, _) =
-                    float_item(image, &self.setup, self.col_x(), frame_y);
+                let (mut items, mut lines, _) = float_item(
+                    image,
+                    &self.setup,
+                    self.col_x(),
+                    frame_y,
+                    FloatRoom::default(),
+                );
                 for item in &mut items {
                     if let Some(source) = item.source_mut() {
                         source.rebase(*base);
@@ -3314,7 +3960,7 @@ impl Flow {
         let headers: f32 = tb.rows[..header_count].iter().map(|r| r.h).sum();
         let (add, slack) = self.notes_need(ctx, &row_notes(row))?;
         let y = self.skip_excl(self.y + headers, row.h);
-        if !self.fits(y, row.h, add, slack) {
+        if !self.fits(y, row.h + row.closing, add, slack) {
             let avail = self.bottom - self.foot_h - add + slack - y;
             if row.cant_split || avail <= 6.0 || split_row(row, avail).is_none() {
                 return Ok(());
@@ -3515,22 +4161,29 @@ impl Flow {
             .text_direction
             .map_or(0, bo_model::TextDirection::rotation);
         let same_dir = self.vertical.map_or(0, |v| v.1.degrees as i32) == rot;
+        // §17.18.77: a section starts in the next column only when it has as many columns as
+        // the one before; else on the next page. Before compatibility mode 15 a section
+        // whose last page has footnotes ends that page (measured, layout round 18: 64
+        // pairs of sections in modes 11 to 15).
+        let next_column = sec.break_type == SectionBreak::NextColumn
+            && self.cols.len() > 1
+            && self.cols == columns(&page_frame(doc, sec).0, sec);
+        let has_notes = self.col_notes || !self.notes_on_page.is_empty() || !self.carry.is_empty();
         let continuous = !first
-            && matches!(
-                sec.break_type,
-                SectionBreak::Continuous | SectionBreak::NextColumn
-            )
+            && (next_column
+                || (sec.break_type == SectionBreak::Continuous && (self.modern || !has_notes)))
             && same_size
             && same_dir;
         if !first && !continuous {
             self.finish_page();
-        } else if continuous {
+        } else if continuous && !next_column {
             self.balance_columns(si);
             // The new columns start below the lowest text of the previous ones.
             self.close_columns();
             self.y = self.cols_top;
+            self.closed_low = 0.0;
         }
-        let hf = self.hf_heights.get(si).map_or((0.0, 0.0), |h| h[0]);
+        let hf = self.hf_heights.get(si).map_or((0.0, 0.0), |h| h.heights[0]);
         let (frame, dx) = page_frame(doc, sec);
         self.page_dx = dx;
         self.v_align = sec.layout.v_align;
@@ -3560,13 +4213,16 @@ impl Flow {
         }
         if continuous {
             self.section = si;
+            if next_column {
+                if self.col_has_content {
+                    self.next_column();
+                }
+                return;
+            }
             self.col = 0;
             self.cols_top = self.y;
             self.cols_low = self.y;
             self.col_fresh = true;
-            if sec.break_type == SectionBreak::NextColumn && self.col_has_content {
-                self.next_column();
-            }
             return;
         }
         self.section = si;
@@ -3611,7 +4267,14 @@ impl Flow {
         } else {
             0
         };
-        let (top, bottom) = body_area(&self.setup, hf[v]);
+        let (top, bottom) = body_area(&self.setup, hf.heights[v]);
+        for e in &hf.zones[v] {
+            match e {
+                Excl::Band(a, b) if *b > top && *a < bottom => self.excl.push((*a, *b)),
+                Excl::Side(z) if z.y1 > top && z.y0 < bottom => self.sides.push(z.clone()),
+                _ => {}
+            }
+        }
         self.top = top;
         self.bottom = bottom;
         self.y = top;
@@ -3628,6 +4291,7 @@ impl Flow {
         from: Option<(usize, usize)>,
     ) -> Result<(), LayoutError> {
         let doc = ctx.doc;
+        self.modern = doc.modern_layout();
         if let (Some(blocks), Some(sec)) = (&doc.continuation_notice, doc.sections.first()) {
             let f = page_frame(doc, sec).0;
             let w = (f.width.to_pt() - f.margin_left.to_pt() - f.margin_right.to_pt()).max(36.0);
@@ -3649,6 +4313,7 @@ impl Flow {
             // The first block that starts on the current page and the flow before it: a
             // picture found above its paragraph lays the page out again from there.
             let mut page_start: Option<(usize, Checkpoint)> = None;
+            let mut page_before: Option<(usize, Checkpoint)> = None;
             // Times the current page was laid out again: a page whose floats or notes never
             // settle keeps its last layout.
             let mut again = (usize::MAX, 0u32);
@@ -3665,20 +4330,22 @@ impl Flow {
                     && self.drop.is_none()
                     && page_start.as_ref().is_none_or(|(_, cp)| cp.page != here)
                 {
-                    page_start = Some((k, self.checkpoint(ctx)));
+                    let start = (k, self.checkpoint(ctx));
+                    page_before = page_start.replace(start);
                 }
                 let (cur, base) = match next.pop_front() {
                     Some(b) => b,
                     None => self.build(ctx, si, k, &sec.blocks[k])?,
                 };
                 // §17.3.1.14 keepNext: the blocks kept together from here on move together.
-                let chained = k > 0 && keeps_next(ctx.doc, &sec.blocks[k - 1]);
+                let doc = ctx.doc;
+                let chained = || k > 0 && keeps_next(doc, &sec.blocks[k - 1]);
                 let mut keep = Keep::default();
                 match &cur {
                     Built::Para(pb)
                         if pb.keep_next && pb.frame.is_none() && pb.floating_frame.is_none() =>
                     {
-                        if !chained {
+                        if !chained() {
                             keep =
                                 self.chain_need(ctx, si, &sec.blocks, k, Some(&cur), &mut next)?;
                         }
@@ -3768,45 +4435,74 @@ impl Flow {
                         let continuous_next = doc
                             .sections
                             .get(si + 1)
-                            .is_some_and(|n| matches!(n.break_type, SectionBreak::Continuous));
+                            .is_some_and(|n| n.break_type == SectionBreak::Continuous);
                         let mark_only = k + 1 == sec.blocks.len()
                             && si + 1 < doc.sections.len()
                             && is_mark_only(pb, src);
                         if mark_only && continuous_next {
                             self.place_section_mark(ctx, pb, src)?;
-                        } else if mark_only && pb.numbered {
+                        } else if mark_only && (pb.numbered || self.overruns(pb)) {
                             // The empty paragraph holding a section break is not counted by
                             // line numbering (§17.6.8 lnNumType; measured, layout round 14
                             // r14-04: the next section continues from the last text line).
-                            let mut unnumbered = (**pb).clone();
-                            unnumbered.numbered = false;
-                            self.place_para(ctx, &unnumbered, &keep, src, joined_below)?;
+                            let mut mark = (**pb).clone();
+                            mark.numbered = false;
+                            if self.overruns(pb) {
+                                // It takes the room there is: it never starts a page of its
+                                // own (measured in modes 11 to 15, layout round 18).
+                                let bottom = self.bottom - self.foot_h;
+                                self.y = self.y.min(bottom);
+                                mark.space_before = 0.0;
+                                for l in &mut mark.lines {
+                                    l.h = l.h.min(bottom - self.y);
+                                    l.text_h = l.text_h.min(l.h);
+                                }
+                            }
+                            self.place_para(ctx, &mark, &Keep::default(), src, joined_below)?;
                         } else {
                             self.place_para(ctx, pb, &keep, src, joined_below)?;
                         }
                     }
                     Built::Table(tb) => {
-                        self.place_table(ctx, tb, chained, keep.total.unwrap_or(0.0))?;
+                        self.place_table(ctx, tb, chained(), keep.total.unwrap_or(0.0))?;
                     }
                     Built::Skip => {}
                 }
                 k += 1;
                 if std::mem::take(&mut self.back_restart) {
+                    // The page a picture left (`sent_on`) may be the one before this.
+                    let left = self.left_page.take();
+                    if left.is_some() && page_before.as_ref().map(|p| p.1.page) == left {
+                        page_start = page_before.take();
+                    }
+                    // Lines of a paragraph the page starts with are laid out again from the
+                    // page before (measured, layout round 19).
+                    let mut last = page_start.as_ref().map_or(0, |p| p.1.page);
+                    let caught = self.caught_line.take().filter(|_| left.is_none());
+                    let above = page_start
+                        .as_ref()
+                        .is_some_and(|(_, cp)| caught.is_some_and(|line| line < cp.lines));
+                    if above && page_before.as_ref().is_some_and(|p| p.1.page + 1 == last) {
+                        page_start = page_before.take();
+                    } else if let Some((_, cp)) = &page_start {
+                        last = cp.page;
+                    }
                     if let Some((k0, cp)) = page_start.clone().filter(|p| may_restart(p.1.page)) {
                         let page = cp.page;
+                        self.placed_floats.retain(|(p, ..)| *p <= last);
                         let first: Vec<_> = self
                             .placed_floats
                             .iter()
-                            .filter(|(p, ..)| *p == page)
+                            .filter(|(p, ..)| (page..=last).contains(p))
                             .copied()
                             .collect();
                         self.pinned_floats.extend(first);
                         self.rewind(ctx, &cp);
-                        self.moved.push(Moved {
+                        self.moved.extend((page..=last).map(|page| Moved {
                             page,
                             from: 0,
                             before: usize::MAX,
-                        });
+                        }));
                         self.seed_back_floats();
                         next.clear();
                         k = k0;
@@ -3869,6 +4565,7 @@ impl Flow {
         // flow in columns below them, balanced too (measured, layout round 14 r14-24).
         let in_columns = self.cols.len() > 1
             && self.vertical.is_none()
+            && !self.keeps_column_notes()
             && rest.iter().any(|id| doc.endnotes.contains_key(id));
         if in_columns {
             self.balance_columns(usize::MAX);
@@ -3938,6 +4635,28 @@ impl Flow {
     }
 }
 
+/// Before compatibility mode 15 the space after a paragraph belongs to its last line: objects
+/// that start in it stand beside that line (measured, layout round 19: 144 places). Lowers the
+/// tops of such `zones` of the paragraph `pb`; whether there are any.
+fn reach_last_line(zones: &mut [WrapZone], pb: &ParaBlock) -> bool {
+    let bottom = pb.height();
+    let Some(last) = pb.lines.last().filter(|l| l.brk == Brk::None) else {
+        return false;
+    };
+    let mut any = false;
+    for z in zones {
+        if !z.is_band()
+            && z.outline.is_none()
+            && z.top >= bottom - EPS
+            && z.top < bottom + pb.space_after - EPS
+        {
+            z.top = bottom - last.h + 0.2;
+            any = true;
+        }
+    }
+    any
+}
+
 /// Top of a picture's wrap area.
 fn excl_top(e: &Excl) -> f32 {
     match e {
@@ -3959,6 +4678,36 @@ fn keeps_next(doc: &Document, b: &Block) -> bool {
         }
         Block::Opaque(_) => false,
     }
+}
+
+/// The rest of a vertically merged cell that goes on in the next column, and the last row of
+/// the merge.
+struct Carry {
+    end: usize,
+    cell: CellBox,
+}
+
+/// Height row `idx` needs for the vertically merged cells (§17.4.84) of the rows from
+/// `start` on that end in it.
+fn merged_need(rows: &[RowBox], start: usize, idx: usize) -> f32 {
+    let mut need = 0.0f32;
+    for s in start..idx {
+        let above: f32 = rows[s..idx].iter().map(|r| r.h).sum();
+        for c in &rows[s].cells {
+            if c.rows_spanned > 1 && s + c.rows_spanned - 1 == idx {
+                need = need.max(c.need() - above);
+            }
+        }
+    }
+    need
+}
+
+/// The last of the rows joined to row `idx` by vertically merged cells (§17.4.84 vMerge).
+fn merge_end(rows: &[RowBox], idx: usize) -> usize {
+    let joined = rows[idx..]
+        .iter()
+        .take_while(|r| r.cells.iter().any(|c| c.merged_below));
+    (idx + joined.count()).min(rows.len() - 1)
 }
 
 /// Whether row `i` stays on the page of the row after it: the first paragraph of its first

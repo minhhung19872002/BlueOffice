@@ -6,7 +6,7 @@
 //! fingerprint matches its source is emitted verbatim; changed blocks are
 //! regenerated, keeping unknown property children in schema order.
 
-use crate::{Result, CT_DOCUMENT, CT_STYLES};
+use crate::{plain_controls, story_end, Result, CT_DOCUMENT, CT_STYLES};
 use bo_model::{
     fingerprint, Alignment, Block, Border, Borders, Cell, CellVAlign, ContentControl, ControlKind,
     Document, HeightRule, Image, Lang, LineSpacing, ParaProps, Paragraph, Raw, RevisionInfo, Run,
@@ -57,6 +57,7 @@ const CT_COMMENTS_EXT: &str =
 const CT_COMMENTS_IDS: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsIds+xml";
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const W15_NS: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const W16CID_NS: &str = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
 const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -109,6 +110,8 @@ struct Writer<'d> {
     in_endnote: bool,
     /// Inline content controls open in the paragraph being written.
     sdt_depth: usize,
+    /// The inline content controls of that paragraph still to come ([`plain_controls::inline`]).
+    sdt_rich: std::collections::VecDeque<Option<ContentControl>>,
     /// Form fields (§17.16.17) begun and not yet ended in the current paragraph.
     form_depth: usize,
     /// Parts of the new / edited SmartArt diagrams written so far, with the bytes to store
@@ -120,6 +123,8 @@ struct Writer<'d> {
     chart_media: std::collections::BTreeSet<String>,
     /// Ink parts ([MS-ODRAWXML] §2.1.4) of the ink frames written anew: name → InkML.
     ink_parts: std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    /// The body is as it was read: closing paragraphs the reader added ([`story_end`]) stay out.
+    as_read: bool,
 }
 
 /// Serialize a document to `.docx` bytes.
@@ -132,6 +137,8 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         ),
         None => (Package::new(), "/word/document.xml".to_owned()),
     };
+    let as_read = bo_opc::links::as_read(&pkg);
+    let body = pkg.part(&main).map(|p| p.data.clone());
     let existing = pkg.relationships(&main)?;
     let mut w = Writer {
         doc,
@@ -145,13 +152,18 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         drawing_id: 1000,
         in_endnote: false,
         sdt_depth: 0,
+        sdt_rich: std::collections::VecDeque::new(),
         form_depth: 0,
         diagram_parts: std::collections::BTreeMap::new(),
         picture_media: std::collections::BTreeSet::new(),
         chart_media: std::collections::BTreeSet::new(),
         ink_parts: std::collections::BTreeMap::new(),
+        as_read: false,
     };
     w.write_main(&main)?;
+    let trimmed = without_unshown(doc, &w.pkg, &main, body.as_deref())?;
+    let doc = trimmed.as_ref().unwrap_or(doc);
+    w.doc = doc;
     w.write_styles(&main)?;
     w.write_numbering(&main)?;
     w.write_comments(&main)?;
@@ -168,6 +180,8 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                     doc.design.borders_do_not_surround_footer,
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
+            || src.math != doc.design.math
+            || src.merge_kind != doc.design.merge_kind
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -202,6 +216,16 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         let rels = w.rels.list.clone();
         w.pkg.set_relationships(&main, &rels);
     }
+    // What was cut or deleted does not go along unseen.
+    if body.is_some() && body.as_ref() != w.pkg.part(&main).map(|p| &p.data) {
+        if bo_opc::links::has_preview(&w.pkg) {
+            bo_opc::links::drop_preview(&mut w.pkg)?;
+        }
+        if titles_gone(&body.unwrap_or_default(), &w.pkg, &main) {
+            bo_opc::links::drop_titles(&mut w.pkg);
+        }
+    }
+    bo_opc::links::drop_unused(&as_read, &mut w.pkg)?;
     bo_opc::chart_style::complete(&mut w.pkg)?;
     let fixed: Vec<(String, String)> = (w.pkg.parts().iter())
         .filter(|p| p.name.starts_with("/word/") && p.name.ends_with(".xml"))
@@ -210,10 +234,161 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
             Some((p.name.clone(), complex_marker_fields(xml)?))
         })
         .collect();
-    for (name, xml) in fixed {
-        w.pkg.put_part(&name, xml.into_bytes());
+    let fixed = with_unique_ids(doc, &w.pkg, fixed)?;
+    // Nothing else changed in a signed file: its signature stays valid.
+    if fixed.is_empty() || !signed_as_read(doc, &w.pkg)? {
+        for (name, xml) in fixed {
+            w.pkg.put_part(&name, xml.into_bytes());
+        }
     }
     Ok(w.pkg.write()?)
+}
+
+/// The ids (§17.11.14 footnoteReference `w:id` and alike) on the elements `name` of `xml`.
+fn ids_on(xml: &[u8], name: &str) -> std::collections::BTreeSet<i32> {
+    let xml = String::from_utf8_lossy(xml);
+    let open = format!("<w:{name} ");
+    (xml.split(open.as_str()).skip(1))
+        .filter_map(|t| {
+            let tag = t.split('>').next()?;
+            let at = tag.find("w:id=")? + "w:id=".len() + 1;
+            let value = tag.get(at..)?;
+            value.split(['"', '\'']).next()?.trim().parse().ok()
+        })
+        .collect()
+}
+
+/// `doc` without the notes and comments whose place in the text was deleted; `None` when there
+/// are none. `body` is the main part as it was read. Those without a place already then stay.
+fn without_unshown(
+    doc: &Document,
+    pkg: &Package,
+    main: &str,
+    body: Option<&[u8]>,
+) -> Result<Option<Document>> {
+    if doc.footnotes.is_empty() && doc.endnotes.is_empty() && doc.comments.is_empty() {
+        return Ok(None);
+    }
+    let now = pkg.part(main).map(|p| p.data.as_slice());
+    if body.is_some() && body == now {
+        return Ok(None);
+    }
+    let now = now.unwrap_or_default();
+    let gone = |mark: &str, rel: &str, item: &str| -> Result<_> {
+        let shown = ids_on(now, mark);
+        let before = ids_on(body.unwrap_or_default(), mark);
+        let part = pkg.related_part(main, rel)?.and_then(|n| pkg.part(&n));
+        let kept = part.map(|p| ids_on(&p.data, item)).unwrap_or_default();
+        Ok(move |id: i32| {
+            (
+                !shown.contains(&id) && before.contains(&id),
+                !shown.contains(&id) && !kept.contains(&id),
+            )
+        })
+    };
+    let foot = gone("footnoteReference", REL_FOOTNOTES, "footnote")?;
+    let end = gone("endnoteReference", REL_ENDNOTES, "endnote")?;
+    let comment = gone("commentReference", crate::reader::REL_COMMENTS, "comment")?;
+    let either = |(deleted, new): (bool, bool)| deleted || new;
+    // A reply goes with what it answers; one without a mark of its own is no error.
+    let mut lost: Vec<(i32, Option<&String>)> = Vec::new();
+    for c in &doc.comments {
+        let (deleted, new) = comment(c.id);
+        let parent = c.parent_para_id.as_ref();
+        let answered = parent.is_some() && lost.iter().any(|(_, p)| *p == parent);
+        if deleted || answered || (new && parent.is_none()) {
+            lost.push((c.id, c.para_id.as_ref()));
+        }
+    }
+    let lost: Vec<i32> = lost.into_iter().map(|(id, _)| id).collect();
+    let mut out = None;
+    if doc.footnotes.keys().any(|i| either(foot(*i)))
+        || doc.endnotes.keys().any(|i| either(end(*i)))
+        || !lost.is_empty()
+    {
+        let mut d = doc.clone();
+        d.footnotes.retain(|i, _| !either(foot(*i)));
+        d.endnotes.retain(|i, _| !either(end(*i)));
+        d.comments.retain(|c| !lost.contains(&c.id));
+        out = Some(d);
+    }
+    Ok(out)
+}
+
+/// Whether the extended properties list a title that stood in the text (`before`) and is gone.
+fn titles_gone(before: &[u8], pkg: &Package, main: &str) -> bool {
+    let words = |xml: &str| {
+        let mut out = String::new();
+        for piece in xml.split('<') {
+            out.push_str(piece.split_once('>').map_or("", |(_, t)| t));
+        }
+        out
+    };
+    let Some(titles) = bo_opc::links::titles(pkg) else {
+        return false;
+    };
+    let now = (pkg.part(main)).map(|p| words(&String::from_utf8_lossy(&p.data)));
+    let before = words(&String::from_utf8_lossy(before));
+    titles
+        .split('<')
+        .filter_map(|t| Some(t.split_once('>')?.1.trim()))
+        .any(|t| {
+            !t.is_empty() && before.contains(t) && !now.as_ref().is_some_and(|n| n.contains(t))
+        })
+}
+
+/// `fixed` (parts to write differently, by name) with the repeated ids of the parts that are
+/// not as they were read made unique ([`unique_part_ids`]).
+fn with_unique_ids(
+    doc: &Document,
+    pkg: &Package,
+    mut fixed: Vec<(String, String)>,
+) -> Result<Vec<(String, String)>> {
+    let mut read = None;
+    for p in pkg.parts() {
+        if !(p.name.starts_with("/word/") && p.name.ends_with(".xml")) {
+            continue;
+        }
+        let at = fixed.iter().position(|(name, _)| *name == p.name);
+        let xml = match at {
+            Some(i) => fixed[i].1.as_str(),
+            None => std::str::from_utf8(&p.data).unwrap_or_default(),
+        };
+        let ids = unique_part_ids(xml);
+        let shapes = crate::shape_ids::unique(ids.as_deref().unwrap_or(xml));
+        let Some(xml) = shapes.or(ids) else {
+            continue;
+        };
+        if let Some(src) = &doc.source {
+            if read.is_none() {
+                read = Some(Package::read(&src.bytes, &Limits::default())?);
+            }
+            let as_read = |r: &Package| r.part(&p.name).is_some_and(|q| q.data == p.data);
+            if read.as_ref().is_some_and(as_read) {
+                continue;
+            }
+        }
+        match at {
+            Some(i) => fixed[i].1 = xml,
+            None => fixed.push((p.name.clone(), xml)),
+        }
+    }
+    Ok(fixed)
+}
+
+/// `pkg` has a digital signature (ECMA-376 Part 2, §12.2.1) and the parts `doc` was read from.
+fn signed_as_read(doc: &Document, pkg: &Package) -> Result<bool> {
+    let signed = |p: &bo_opc::Part| p.name.starts_with("/_xmlsignatures/");
+    let Some(src) = doc
+        .source
+        .as_ref()
+        .filter(|_| pkg.parts().iter().any(signed))
+    else {
+        return Ok(false);
+    };
+    let read = Package::read(&src.bytes, &Limits::default())?;
+    Ok(read.parts().len() == pkg.parts().len()
+        && (read.parts().iter()).all(|p| pkg.part(&p.name).is_some_and(|q| q.data == p.data)))
 }
 
 /// `o:signatureline` (ECMA-376 Part 4, §19.2.2.30; `CT_SignatureLine`): the
@@ -435,12 +610,22 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
 
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
 /// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
-/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them.
+/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them. The same for
+/// attributes (`w14:paraId`), and the namespace of equations (ECMA-376 Part 1, §22.1) is declared.
 fn ignorable_ext(xml: &str, root: &str, content: &str) -> String {
     let mut out = xml.to_owned();
     for (prefix, ns) in [("w14", W14_NS), ("w15", W15_NS)] {
-        if content.contains(&format!("<{prefix}:")) {
+        if content.contains(&format!("<{prefix}:")) || content.contains(&format!(" {prefix}:")) {
             out = ignorable(&out, root, prefix, ns);
+        }
+    }
+    if content.contains("<m:") {
+        if let Some(at) = find_element(&out, root) {
+            let end = out[at..].find('>').map_or(out.len(), |e| at + e);
+            if !out[at..end].contains("xmlns:m=") {
+                let ns = format!(" xmlns:m=\"{M_NS}\"");
+                out.insert_str(at + 1 + root.len(), &ns);
+            }
         }
     }
     out
@@ -547,6 +732,31 @@ const AFTER_HYPHENATION: &[&str] = &[
     "listSeparator",
 ];
 
+/// `w:mailMerge` (§17.14.20) of a main document that names no data source: the recipients are
+/// chosen when the merge is done.
+fn merge_xml(kind: bo_model::MergeKind) -> String {
+    format!(
+        "<w:mailMerge><w:mainDocumentType w:val=\"{}\"/><w:dataType w:val=\"textFile\"/></w:mailMerge>",
+        kind.xml()
+    )
+}
+
+/// Settings `s` with the main document type `kind`; `None` ends the merge (§17.14.20).
+fn with_merge_kind(s: &str, kind: Option<bo_model::MergeKind>) -> String {
+    const TYPE: &str = "<w:mainDocumentType w:val=\"";
+    if let (Some(k), Some(at)) = (kind, s.find(TYPE)) {
+        let from = at + TYPE.len();
+        if let Some(len) = s[from..].find('"') {
+            return format!("{}{}{}", &s[..from], k.xml(), &s[from + len..]);
+        }
+    }
+    let s = remove_empty_element(s, "w:mailMerge");
+    match kind {
+        Some(k) => insert_setting(&s, &merge_xml(k), settings_after("mailMerge")),
+        None => s,
+    }
+}
+
 /// Hyphenation settings in CT_Settings order: §17.15.1.10 autoHyphenation,
 /// §17.15.1.21 consecutiveHyphenLimit, §17.15.1.52 hyphenationZone, §17.15.1.40
 /// doNotHyphenateCaps (defaults omitted).
@@ -583,6 +793,29 @@ fn file_uri(path: &str) -> String {
     }
 }
 
+/// §22.1.2.62 mathPr, its children in schema order (CT_MathPr).
+fn math_settings_xml(m: &bo_model::MathSettings) -> String {
+    let on = |v: bool| if v { "" } else { " m:val=\"0\"" };
+    let wrap = if m.wrap_right {
+        "<m:wrapRight/>".to_owned()
+    } else {
+        format!("<m:wrapIndent m:val=\"{}\"/>", m.wrap_indent.0)
+    };
+    format!(
+        "<m:mathPr xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:mathFont m:val=\"{}\"/><m:brkBin m:val=\"{}\"/><m:brkBinSub m:val=\"{}\"/><m:smallFrac{}/><m:dispDef{}/><m:lMargin m:val=\"{}\"/><m:rMargin m:val=\"{}\"/><m:defJc m:val=\"{}\"/>{wrap}<m:intLim m:val=\"{}\"/><m:naryLim m:val=\"{}\"/></m:mathPr>",
+        escape(&m.font),
+        escape(&m.break_bin),
+        escape(&m.break_bin_sub),
+        on(m.small_frac),
+        on(m.display_defaults),
+        m.left_margin.0,
+        m.right_margin.0,
+        escape(&m.justify),
+        escape(&m.int_limits),
+        escape(&m.nary_limits),
+    )
+}
+
 fn remove_empty_element(xml: &str, tag: &str) -> String {
     let mut s = xml.to_owned();
     while let Some(at) = find_element(&s, tag) {
@@ -600,6 +833,22 @@ fn remove_empty_element(xml: &str, tag: &str) -> String {
     s
 }
 
+/// The texts of kept run content, as a phonetic guide (§17.3.3.25 ruby), in a deleted run are `w:delText`
+/// (§17.3.3.7) too, and `w:t` again when the deletion is rejected: with `w:t` inside `w:del`
+/// the document is refused.
+fn deleted_text(xml: &str, deleted: bool) -> String {
+    let (from, to) = if deleted {
+        ("w:t", "w:delText")
+    } else {
+        ("w:delText", "w:t")
+    };
+    let mut out = xml.to_owned();
+    for (open, end) in [("<", ">"), ("<", " "), ("</", ">")] {
+        out = out.replace(&format!("{open}{from}{end}"), &format!("{open}{to}{end}"));
+    }
+    out
+}
+
 impl Writer<'_> {
     fn write_main(&mut self, main: &str) -> Result<()> {
         let (prefix, suffix) = match &self.doc.source {
@@ -611,6 +860,7 @@ impl Writer<'_> {
                 "</w:body></w:document>".to_owned(),
             ),
         };
+        self.as_read = self.body_as_read(main, &prefix, &suffix);
         let mut body = String::new();
         let mut cc_depth = 0;
         let n = self.doc.sections.len();
@@ -624,14 +874,15 @@ impl Writer<'_> {
             for (bi, b) in sec.blocks.iter().enumerate() {
                 let carries_sect = !last && bi + 1 == count;
                 // §17.5.2.29 block-level sdt around paragraphs.
-                open_block_controls(&mut body, b, &mut cc_depth);
+                open_block_controls(&mut body, &sec.blocks[bi..], &mut cc_depth);
                 match b {
                     Block::Paragraph(p) if carries_sect => {
                         // The paragraph mark holds this section's sectPr (§17.6.17).
                         let para_unchanged = p
                             .src
                             .as_ref()
-                            .is_some_and(|r| r.fingerprint == p.content_fingerprint());
+                            .is_some_and(|r| r.fingerprint == p.content_fingerprint())
+                            && !story_end::is_added(p);
                         if para_unchanged && sect_unchanged {
                             body.push_str(
                                 &p.src
@@ -661,6 +912,7 @@ impl Writer<'_> {
                 body.push_str(&sp);
             }
         }
+        self.as_read = false;
         let bg = self.doc.design.background;
         let fill = self.doc.design.background_fill.as_ref();
         let prefix = match &self.doc.source {
@@ -699,8 +951,66 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// The body has closing paragraphs of the reader and is otherwise what the file has.
+    fn body_as_read(&self, main: &str, prefix: &str, suffix: &str) -> bool {
+        let sections = &self.doc.sections;
+        if !sections.iter().any(|s| story_end::any_added(&s.blocks)) {
+            return false;
+        }
+        let mut xml = prefix.to_owned();
+        let mut depth = 0;
+        for (i, sec) in sections.iter().enumerate() {
+            for (k, b) in sec.blocks.iter().enumerate() {
+                open_block_controls(&mut xml, &sec.blocks[k..], &mut depth);
+                match b {
+                    Block::Paragraph(p) => match &p.src {
+                        Some(r) if r.fingerprint == p.content_fingerprint() => xml.push_str(&r.xml),
+                        _ => return false,
+                    },
+                    Block::Table(t) => match &t.src {
+                        Some(r) if r.fingerprint == t.content_fingerprint() => xml.push_str(&r.xml),
+                        _ => return false,
+                    },
+                    Block::Opaque(r) => xml.push_str(&r.xml),
+                }
+                close_block_controls(&mut xml, b, &mut depth);
+            }
+            close_all_block_controls(&mut xml, &mut depth);
+            match &sec.src {
+                Some(r) if r.fingerprint == sec.props_fingerprint() => {
+                    // Those of the other sections are in their last paragraph.
+                    if i + 1 == sections.len() {
+                        xml.push_str(&r.xml);
+                    }
+                }
+                Some(_) => return false,
+                // A body without section properties.
+                None => {}
+            }
+        }
+        xml.push_str(suffix);
+        (self.pkg.part(main))
+            .and_then(|p| std::str::from_utf8(&p.data).ok())
+            .is_some_and(|read| story_end::same_markup(&xml, read))
+    }
+
     fn block(&mut self, b: &Block) -> String {
         match b {
+            Block::Paragraph(p) if story_end::is_added(p) => {
+                if self.as_read {
+                    String::new()
+                } else {
+                    self.paragraph(p, None)
+                }
+            }
+            // A cell of it ends with a table: word processors refuse the file as it was.
+            Block::Table(t)
+                if !self.as_read
+                    && (t.rows.iter().flat_map(|r| &r.cells))
+                        .any(|c| story_end::any_added(&c.blocks)) =>
+            {
+                self.table(t)
+            }
             Block::Paragraph(p) => match &p.src {
                 Some(r) if r.fingerprint == p.content_fingerprint() => r.xml.to_string(),
                 _ => self.paragraph(p, None),
@@ -716,8 +1026,8 @@ impl Writer<'_> {
     fn blocks(&mut self, blocks: &[Block]) -> String {
         let mut s = String::new();
         let mut depth = 0;
-        for b in blocks {
-            open_block_controls(&mut s, b, &mut depth);
+        for (i, b) in blocks.iter().enumerate() {
+            open_block_controls(&mut s, &blocks[i..], &mut depth);
             s.push_str(&self.block(b));
             close_block_controls(&mut s, b, &mut depth);
         }
@@ -729,6 +1039,7 @@ impl Writer<'_> {
 
     fn paragraph(&mut self, p: &Paragraph, sect_pr: Option<&str>) -> String {
         let outer_sdt = std::mem::take(&mut self.sdt_depth);
+        let outer_rich = std::mem::replace(&mut self.sdt_rich, plain_controls::inline(&p.runs));
         let outer_form = std::mem::take(&mut self.form_depth);
         let mut s = String::from("<w:p>");
         let mut props = ppr_children(&p.props);
@@ -795,6 +1106,7 @@ impl Writer<'_> {
             s.push_str("</w:sdtContent></w:sdt>");
         }
         self.sdt_depth = outer_sdt;
+        self.sdt_rich = outer_rich;
         s.push_str("</w:p>");
         s
     }
@@ -891,6 +1203,19 @@ impl Writer<'_> {
                 } else {
                     "<w:footnoteRef/>"
                 }),
+                RunContent::Opaque(r) if bo_model::index::is_ruby_xml(&r.xml) => {
+                    // One `w:ruby` stands alone in its run: a second one, or text beside it, is
+                    // refused although CT_R (§17.3.2.25) has them as a choice.
+                    flush(&mut out, &mut cur);
+                    cur.push_str(&deleted_text(&r.xml, deleted));
+                    flush(&mut out, &mut cur);
+                }
+                // The text of a kept `mc:Choice`; text boxes have runs of their own.
+                RunContent::Opaque(r)
+                    if r.xml.contains("AlternateContent") && !r.xml.contains("txbxContent") =>
+                {
+                    cur.push_str(&deleted_text(&r.xml, deleted));
+                }
                 RunContent::Opaque(r) => cur.push_str(&r.xml),
                 // §17.3.3.19 object (CORE-EMBED-001); a new linked object goes into the
                 // result of a §17.16.5.32 LINK field naming its source.
@@ -927,7 +1252,13 @@ impl Writer<'_> {
                                         && !self.is_canvas(img)
                                         && !bo_model::chart_part::is_chart_name(&img.media))) =>
                         {
-                            self.patched_picture(&r.xml, img)
+                            let xml = self.patched_picture(&r.xml, img);
+                            // Text in the choice the picture stands for.
+                            if xml.contains("txbxContent") {
+                                xml
+                            } else {
+                                deleted_text(&xml, deleted)
+                            }
                         }
                         _ => self.drawing(img),
                     };
@@ -1029,7 +1360,9 @@ impl Writer<'_> {
                 RunContent::ControlStart(cc) => {
                     flush(&mut out, &mut cur);
                     if !cc.block {
-                        let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+                        let rich = self.sdt_rich.pop_front().flatten();
+                        let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+                        let _ = write!(out, "<w:sdt>{pr}<w:sdtContent>");
                         self.sdt_depth += 1;
                     }
                 }
@@ -1089,7 +1422,7 @@ impl Writer<'_> {
         let x = &src.xml;
         // A moved floating picture (§20.4.2.3 anchor position) is written again; the
         // reader stores the fingerprint of the position it read.
-        let moved = src.fingerprint != 0 && src.fingerprint != fingerprint(&img.anchor);
+        let moved = src.fingerprint != 0 && src.fingerprint != crate::frame::fingerprint(img);
         // The drawing the reader took the picture from.
         let in_choice = bo_model::chart_part::is_chart_name(&img.media)
             || bo_model::diagram::is_group_name(&img.media);
@@ -1237,7 +1570,8 @@ impl Writer<'_> {
                 .id_for(bo_model::ole::REL_PACKAGE, &ole.package, false),
         };
         self.drawing_id += 1;
-        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id)
+        let place = Self::vml_place(img, self.drawing_id);
+        crate::ole::object_xml(img, &image_rid, &object_rid, self.drawing_id, &place)
     }
 
     /// Generate a `w:drawing` for a picture (§20.4.2.8 inline / §20.4.2.3 anchor).
@@ -1272,7 +1606,7 @@ impl Writer<'_> {
                     self.rels.id_for(REL_IMAGE, &p.media, false)
                 });
             let graphic = crate::shape::shape_graphic(img, s, id, txbx.as_deref(), rid.as_deref());
-            return Self::frame(img, id, "Shape", &graphic);
+            return self.frame(img, id, "Shape", &graphic);
         }
         if bo_model::diagram::is_group_name(&img.media) {
             if let Some(xml) = self.shape_group(img) {
@@ -1383,7 +1717,7 @@ impl Writer<'_> {
         let graphic = format!(
             "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{PIC_NS}\"><pic:pic xmlns:pic=\"{PIC_NS}\"><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r=\"{R_NS}\" r:embed=\"{rid}\">{fx}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{rot}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"{prst}\"><a:avLst/></a:prstGeom>{style}</pic:spPr></pic:pic></a:graphicData></a:graphic>"
         );
-        Self::frame(img, id, "Picture", &graphic)
+        self.frame(img, id, "Picture", &graphic)
     }
 
     /// A drawing canvas: resized, what is on it is written anew at its new size.
@@ -1444,14 +1778,14 @@ impl Writer<'_> {
         self.picture_media.extend(pictures);
         self.chart_media.extend(charts);
         if canvas {
-            let frame = Self::frame(img, id, "Canvas", &graphic);
+            let frame = self.frame(img, id, "Canvas", &graphic);
             let part = |n: &str| self.doc.media.get(n).map(|b| b.to_vec());
             let place = Self::vml_place(img, id);
             return Some(crate::canvas::alternate(
                 &frame, &bytes, size, id, &place, &part,
             ));
         }
-        Some(Self::frame(img, id, "Group", &graphic))
+        Some(self.frame(img, id, "Group", &graphic))
     }
 
     /// A SmartArt frame BlueOffice created or edited (CORE-SMART-005): `a:graphicData` with
@@ -1463,7 +1797,14 @@ impl Writer<'_> {
         let ids: Vec<String> = DiagramPart::ALL
             .iter()
             .zip(names)
-            .map(|(k, n)| self.rels.id_for(&k.rel_type(), n, false))
+            .map(|(k, n)| {
+                if self.doc.media.contains_key(n) {
+                    self.rels.id_for(&k.rel_type(), n, false)
+                } else {
+                    // A diagram without a drawing part, laid out when it is opened.
+                    String::new()
+                }
+            })
             .collect();
         for (k, n) in DiagramPart::ALL.iter().zip(names) {
             let Some(bytes) = self.doc.media.get(n) else {
@@ -1489,7 +1830,7 @@ impl Writer<'_> {
             diagram::URI_DIAGRAM,
             diagram::rel_ids_xml(&ids[0], &ids[1], &ids[2], &ids[3])
         );
-        Self::frame(img, id, "Diagram", &graphic)
+        self.frame(img, id, "Diagram", &graphic)
     }
 
     /// A chart frame (ECMA-376 Part 1, §21.2.2.27 chart in `a:graphicData`); a chartex frame
@@ -1522,7 +1863,7 @@ impl Writer<'_> {
         let graphic = format!(
             "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{uri}\">{inner}</a:graphicData></a:graphic>"
         );
-        let frame = Self::frame(img, id, "Chart", &graphic);
+        let frame = self.frame(img, id, "Chart", &graphic);
         if !ex {
             return frame;
         }
@@ -1570,7 +1911,7 @@ impl Writer<'_> {
         let rid = self.ink_rel(&img.media, &bytes);
         self.drawing_id += 1;
         let id = self.drawing_id;
-        let frame = Self::frame(img, id, "Ink", &crate::ink::ink_graphic(img, &rid));
+        let frame = self.frame(img, id, "Ink", &crate::ink::ink_graphic(img, &rid));
         let place = Self::vml_place(img, id);
         let fallback = crate::ink::fallback_vml(&bytes, img, id, &place).unwrap_or_default();
         crate::ink::alternate(&frame, &fallback)
@@ -1728,7 +2069,7 @@ impl Writer<'_> {
     }
 
     /// `w:drawing` with `graphic` placed inline (§20.4.2.8) or anchored (§20.4.2.3).
-    fn frame(img: &Image, id: u32, kind: &str, graphic: &str) -> String {
+    fn frame(&mut self, img: &Image, id: u32, kind: &str, graphic: &str) -> String {
         let (cx, cy) = (img.width.0, img.height.0);
         let descr = escape(&img.description);
         // §20.4.2.5 docPr: the object's own name, and whether it is hidden.
@@ -1742,6 +2083,19 @@ impl Writer<'_> {
         } else {
             ""
         };
+        // §21.1.2.3.5 hlinkClick: the link of the object.
+        let link = img.link().map_or(String::new(), |l| {
+            let rid = self.rels.id_for(REL_HYPERLINK, &l.target, true);
+            let mut more = String::new();
+            if let Some(x) = &l.extra {
+                for (name, v) in [("tgtFrame", &x.frame), ("tooltip", &x.tip)] {
+                    if let Some(v) = v {
+                        let _ = write!(more, " {name}=\"{}\"", escape(v));
+                    }
+                }
+            }
+            format!("<a:hlinkClick xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"{more}/>")
+        });
         // Round 19: §20.4.2.6 effectExtent, the room the picture's effects take.
         let [el, et, er, eb] = img
             .format
@@ -1765,7 +2119,7 @@ impl Writer<'_> {
         });
         match &img.anchor {
             None => format!(
-                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{}{graphic}</wp:inline></w:drawing>",
+                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}>{link}</wp:docPr>{}{graphic}</wp:inline></w:drawing>",
                 locks.unwrap_or_default()
             ),
             Some(a) => {
@@ -1855,7 +2209,7 @@ impl Writer<'_> {
                     pos(&a.v_align, a.y.0)
                 );
                 format!(
-                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\"{ns} distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/>{}{}<wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{}{graphic}{}{}</wp:anchor></w:drawing>",
+                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\"{ns} distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/>{}{}<wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}>{link}</wp:docPr>{}{graphic}{}{}</wp:anchor></w:drawing>",
                     u8::from(a.behind),
                     u8::from(a.flags.locked),
                     u8::from(!a.flags.out_of_cell),
@@ -1898,7 +2252,9 @@ impl Writer<'_> {
         let mut open_rows = 0usize;
         for row in &t.rows {
             for cc in &row.props.controls {
-                let _ = write!(s, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+                let rich = plain_controls::row(cc);
+                let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+                let _ = write!(s, "<w:sdt>{pr}<w:sdtContent>");
                 open_rows += 1;
             }
             self.table_row(&mut s, row);
@@ -1918,6 +2274,14 @@ impl Writer<'_> {
     fn table_row(&mut self, s: &mut String, row: &bo_model::Row) {
         {
             s.push_str("<w:tr>");
+            // CT_Row (§17.4.79): the exceptions (§17.4.61 tblPrEx) come before w:trPr, what
+            // stood between the cells (bookmarks, moved ranges) after it.
+            let unknown = |kind: RowPart| {
+                (row.props.unknown.iter())
+                    .filter(move |r| row_part(&raw_local_name(&r.xml)) == Some(kind))
+                    .map(|r| r.xml.to_string())
+            };
+            s.extend(unknown(RowPart::Exceptions));
             // CT_TrPrBase children (§17.4.82 trPr).
             let base =
                 |header: bool, cant_split: bool, height: Option<(bo_model::Twips, HeightRule)>| {
@@ -1942,13 +2306,16 @@ impl Writer<'_> {
                     v
                 };
             let mut trpr = base(row.props.header, row.props.cant_split, row.props.height);
-            trpr.extend(
-                row.props
-                    .unknown
-                    .iter()
-                    .filter(|r| raw_local_name(&r.xml) != "trPrChange")
-                    .map(|r| r.xml.to_string()),
-            );
+            for (skip, grid, width) in [
+                (row.props.before, "gridBefore", "wBefore"),
+                (row.props.after, "gridAfter", "wAfter"),
+            ] {
+                if skip.cols > 0 {
+                    trpr.push(format!("<w:{grid} w:val=\"{}\"/>", skip.cols));
+                    trpr.extend(skip.width.map(|w| width_xml(width, w)));
+                }
+            }
+            trpr.extend(unknown(RowPart::Properties));
             // CT_TrPr: §17.13.5.19 ins, §17.13.5.12 del, then §17.13.5.37 trPrChange.
             if let Some(m) = &row.props.ins {
                 trpr.push(format!("<w:ins{}/>", rev_attrs(&m.info)));
@@ -1966,6 +2333,7 @@ impl Writer<'_> {
             if !trpr.is_empty() {
                 let _ = write!(s, "<w:trPr>{}</w:trPr>", trpr.concat());
             }
+            s.extend(unknown(RowPart::Content));
             for c in &row.cells {
                 s.push_str(&self.cell(c));
             }
@@ -1987,13 +2355,32 @@ impl Writer<'_> {
         let mut out = String::new();
         // §17.5.2.32 cell-level content controls (CT_SdtCell) around the cell.
         for cc in &c.props.controls {
-            let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+            let rich = plain_controls::cell(cc, &c.blocks);
+            let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+            let _ = write!(out, "<w:sdt>{pr}<w:sdtContent>");
         }
         let _ = write!(out, "<w:tc><w:tcPr>{tcpr}</w:tcPr>{content}</w:tc>");
         for _ in &c.props.controls {
             out.push_str("</w:sdtContent></w:sdt>");
         }
         out
+    }
+
+    /// Root start tag of a part written again: that of the part it was read from (its
+    /// namespace declarations serve the verbatim content), completed with the ones
+    /// generated content uses.
+    fn part_root(&self, src_part: Option<&str>, tag: &str) -> String {
+        let read = src_part.and_then(|src| self.pkg.part(src)).and_then(|p| {
+            let x = String::from_utf8_lossy(&p.data).into_owned();
+            let at = find_element(&x, &format!("w:{tag}"))?;
+            let end = at + x[at..].find('>')?;
+            Some(x[at..end].trim_end_matches('/').to_owned() + ">")
+        });
+        let mut root = read.unwrap_or_else(|| format!("<w:{tag} xmlns:w=\"{W_NS}\">"));
+        for (prefix, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
+            root = with_namespace(&root, prefix, ns);
+        }
+        root
     }
 
     // ------------------------------------------------------------ sections
@@ -2052,18 +2439,8 @@ impl Writer<'_> {
             };
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
-            let mut root = src_part
-                .and_then(|src| self.pkg.part(src))
-                .and_then(|p| {
-                    let x = String::from_utf8_lossy(&p.data).into_owned();
-                    let at = find_element(&x, &format!("w:{tag}"))?;
-                    let end = at + x[at..].find('>')?;
-                    Some(x[at..end].trim_end_matches('/').to_owned() + ">")
-                })
-                .unwrap_or_else(|| format!("<w:{tag} xmlns:w=\"{W_NS}\">"));
-            for (prefix, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
-                root = with_namespace(&root, prefix, ns);
-            }
+            let root = self.part_root(src_part, tag);
+            let root = ignorable_ext(&root, &format!("w:{tag}"), &body);
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2252,6 +2629,27 @@ impl Writer<'_> {
             return Ok(());
         }
         let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"{W_NS}\">");
+        // §17.9.20 numPicBullet: one for every picture the levels show.
+        let mut bullets: Vec<&bo_model::PictureBullet> = Vec::new();
+        for p in doc
+            .numbering
+            .abstracts
+            .iter()
+            .flat_map(|a| &a.levels)
+            .filter_map(|l| l.picture.as_deref())
+        {
+            if !bullets.contains(&p) {
+                let _ = write!(
+                    s,
+                    "<w:numPicBullet w:numPicBulletId=\"{0}\"><w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\" id=\"_x0000_i{1}\" style=\"width:{2}pt;height:{3}pt\"><v:imagedata xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rIdBullet{0}\"/></v:shape></w:pict></w:numPicBullet>",
+                    bullets.len(),
+                    1025 + bullets.len(),
+                    p.width.to_pt(),
+                    p.height.to_pt(),
+                );
+                bullets.push(p);
+            }
+        }
         for a in &doc.numbering.abstracts {
             let _ = write!(s, "<w:abstractNum w:abstractNumId=\"{}\">", a.id);
             // §17.9.27 styleLink / §17.9.21 numStyleLink stand before the levels; a list that
@@ -2292,12 +2690,16 @@ impl Writer<'_> {
                 if l.suffix != "tab" {
                     let _ = write!(s, "<w:suff w:val=\"{}\"/>", escape(&l.suffix));
                 }
-                let _ = write!(
-                    s,
-                    "<w:lvlText w:val=\"{}\"/><w:lvlJc w:val=\"{}\"/>",
-                    escape(&l.text),
-                    jc(l.align)
-                );
+                let _ = write!(s, "<w:lvlText w:val=\"{}\"/>", escape(&l.text));
+                // §17.9.9 lvlPicBulletId.
+                if let Some(i) = l
+                    .picture
+                    .as_deref()
+                    .and_then(|p| bullets.iter().position(|b| *b == p))
+                {
+                    let _ = write!(s, "<w:lvlPicBulletId w:val=\"{i}\"/>");
+                }
+                let _ = write!(s, "<w:lvlJc w:val=\"{}\"/>", jc(l.align));
                 let ppr = ordered(PPR_ORDER, ppr_children(&l.ppr));
                 if !ppr.is_empty() {
                     let _ = write!(s, "<w:pPr>{ppr}</w:pPr>");
@@ -2326,6 +2728,17 @@ impl Writer<'_> {
             .pkg
             .related_part(main, REL_NUMBERING)?
             .unwrap_or_else(|| "/word/numbering.xml".into());
+        if !bullets.is_empty() {
+            let mut rels = self.pkg.relationships(&part)?;
+            rels.retain(|r| !r.id.starts_with("rIdBullet"));
+            rels.extend(bullets.iter().enumerate().map(|(i, p)| Relationship {
+                id: format!("rIdBullet{i}"),
+                rel_type: REL_IMAGE.into(),
+                target: p.media.clone(),
+                mode: TargetMode::Internal,
+            }));
+            self.pkg.set_relationships(&part, &rels);
+        }
         self.pkg.add_part(&part, CT_NUMBERING, s.into_bytes())?;
         self.rels.id_for(REL_NUMBERING, &part, false);
         Ok(())
@@ -2336,7 +2749,9 @@ impl Writer<'_> {
     fn write_notes(&mut self, main: &str) -> Result<()> {
         let doc = self.doc;
         for (end, notes) in [(false, &doc.footnotes), (true, &doc.endnotes)] {
-            if notes.is_empty() {
+            // Without notes the part of the file keeps the separators the settings name.
+            let rel = if end { REL_ENDNOTES } else { REL_FOOTNOTES };
+            if notes.is_empty() && self.pkg.related_part(main, rel)?.is_none() {
                 continue;
             }
             let (root, item, ct, rel, default_part) = if end {
@@ -2363,12 +2778,22 @@ impl Writer<'_> {
             let part = part.as_str();
             self.in_endnote = end;
             let mut s = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:{root} xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\" xmlns:wp=\"{WP_NS}\" xmlns:a=\"{A_NS}\" xmlns:pic=\"{PIC_NS}\">"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{}",
+                self.part_root(Some(part), root)
             );
-            // §17.11.23 separator / §17.11.1 continuationSeparator.
+            // Links and pictures of notes are relationships of the notes part (OPC §9.3).
+            let note_rels = Rels {
+                part: part.to_owned(),
+                list: self.pkg.relationships(part)?,
+                changed: false,
+            };
+            let main_rels = std::mem::replace(&mut self.rels, note_rels);
+            // §17.11.23 separator / §17.11.1 continuationSeparator, without the spacing the
+            // default style may have, as the word processor writes them.
+            let tight = r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#;
             let _ = write!(
                 s,
-                "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"
+                "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p>{tight}<w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p>{tight}<w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"
             );
             // §17.18.33 continuationNotice (footnotes only in the model): the first
             // id ≥ 1 no note uses (Word files give it 1 and number notes from 2).
@@ -2390,6 +2815,11 @@ impl Writer<'_> {
                 let _ = write!(s, "<w:{item} w:id=\"{id}\">{body}</w:{item}>");
             }
             let _ = write!(s, "</w:{root}>");
+            let note_rels = std::mem::replace(&mut self.rels, main_rels);
+            if note_rels.changed {
+                self.pkg.set_relationships(part, &note_rels.list);
+            }
+            let s = ignorable_ext(&s, &format!("w:{root}"), &s);
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }
@@ -2448,7 +2878,7 @@ impl Writer<'_> {
                 .rposition(|b| matches!(b, Block::Paragraph(_)));
             let mut cc_depth = 0;
             for (i, b) in c.blocks.iter().enumerate() {
-                open_block_controls(&mut s, b, &mut cc_depth);
+                open_block_controls(&mut s, &c.blocks[i..], &mut cc_depth);
                 let xml = self.block(b);
                 match (&c.para_id, Some(i) == last) {
                     (Some(pid), true) => s.push_str(&with_para_id(&xml, pid)),
@@ -2658,6 +3088,17 @@ impl Writer<'_> {
                 s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
             }
         }
+        // §22.1.2.62 mathPr at its CT_Settings place.
+        if src.is_none_or(|p| p.math != self.doc.design.math) {
+            s = remove_empty_element(&s, "m:mathPr");
+            let after = settings_after_even_odd("mathPr");
+            s = insert_setting(&s, &math_settings_xml(&self.doc.design.math), after);
+        }
+        // §17.14.20 mailMerge at its CT_Settings place; the data source of the file stays.
+        let kind = self.doc.design.merge_kind;
+        if src.is_none_or(|p| p.merge_kind != kind) {
+            s = with_merge_kind(&s, kind);
+        }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
         // place (§17.15.1.78).
@@ -2851,8 +3292,23 @@ impl Writer<'_> {
                 }
                 model_theme_xml(&fonts, &self.doc.theme_slots()).into()
             }
-            None => return Ok(()),
+            // Only the look of new shapes changed: the source's theme with it.
+            None => {
+                let part = self.pkg.related_part(main, REL_THEME)?;
+                let own = part.and_then(|n| self.pkg.part(&n));
+                let set = &self.doc.design.shape_defaults;
+                match own {
+                    Some(p) => match crate::shape_defaults::with(&p.data, set) {
+                        Some(x) => x.into(),
+                        None => return Ok(()),
+                    },
+                    None if set.is_empty() => return Ok(()),
+                    None => model_theme_xml(&self.doc.theme_fonts, &self.doc.theme_slots()).into(),
+                }
+            }
         };
+        let xml = crate::shape_defaults::with(xml.as_bytes(), &self.doc.design.shape_defaults)
+            .map_or(xml, Into::into);
         let existing = if self.doc.source.is_some() {
             self.pkg.related_part(main, REL_THEME)?
         } else {
@@ -2919,6 +3375,10 @@ impl Writer<'_> {
         if self.doc.pages.gutter_at_top {
             s.push_str("<w:gutterAtTop/>");
         }
+        // §17.14.20 mailMerge precedes trackRevisions.
+        if let Some(k) = self.doc.design.merge_kind {
+            s.push_str(&merge_xml(k));
+        }
         // §17.15.1.89 trackRevisions precedes documentProtection.
         if self.doc.track_revisions {
             s.push_str("<w:trackRevisions/>");
@@ -2953,20 +3413,26 @@ impl Writer<'_> {
         // [MS-DOCX] §2.3.1 compatSetting compatibilityMode: a new document is 15; a read
         // file keeps its own mode (none named: no compat element, laid out as older files).
         // §17.15.3 doNotExpandShiftReturn comes before the compatSetting elements.
-        let shift = if self.doc.do_not_expand_shift_return {
-            "<w:doNotExpandShiftReturn/>"
-        } else {
-            ""
-        };
+        let mut options = String::new();
+        for name in &self.doc.compat_options {
+            let _ = write!(options, "<w:{name}/>");
+        }
+        if options.is_empty() && self.doc.do_not_expand_shift_return {
+            options.push_str("<w:doNotExpandShiftReturn/>");
+        }
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => s.push_str("</w:settings>"),
+            Some(0) if options.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat></w:settings>");
+                let _ = write!(s, "<w:compat>{options}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat></w:settings>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{options}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
+        if !self.doc.design.math.is_default() {
+            s.push_str(&math_settings_xml(&self.doc.design.math));
+        }
+        s.push_str("</w:settings>");
         self.pkg
             .add_part("/word/settings.xml", CT_SETTINGS, s.into_bytes())?;
         self.rels.id_for(REL_SETTINGS, "/word/settings.xml", false);
@@ -2974,7 +3440,7 @@ impl Writer<'_> {
     }
 
     fn write_media(&mut self) -> Result<()> {
-        self.drop_removed_media();
+        self.drop_removed_ink();
         let mut ct = self.pkg.content_types()?;
         // Chart parts BlueOffice wrote (§21.2.2.29 chartSpace, [MS-ODRAWXML] chartex) with their
         // content types and the relationship to the embedded workbook (§21.2.2.63 externalData,
@@ -2995,19 +3461,7 @@ impl Writer<'_> {
                     bo_model::chart_part::CT_CHART
                 },
             );
-            let book = bo_model::chart_part::workbook_of(name);
-            if self.doc.media.contains_key(&book) {
-                let file = book.rsplit('/').next().unwrap_or_default();
-                self.pkg.set_relationships(
-                    name,
-                    &[Relationship {
-                        id: bo_model::chart_part::WORKBOOK_REL_ID.into(),
-                        rel_type: bo_model::ole::REL_PACKAGE.into(),
-                        target: format!("../embeddings/{file}"),
-                        mode: TargetMode::Internal,
-                    }],
-                );
-            }
+            chart_rels(&self.doc.media, &mut self.pkg, &mut ct, name, 0);
         }
         // Ink parts of the ink frames written anew ([MS-ODRAWXML] §2.1.4); others are left out,
         // and so are the content types of the parts just dropped.
@@ -3051,6 +3505,7 @@ impl Writer<'_> {
             // Relationships parts kept as media belong to diagram parts and are written with them.
             // A shape group's tree is written as a `wpg:wgp`, not as a part.
             if name.contains("/_rels/")
+                || (is_chart_child(name) && self.pkg.part(name).is_none())
                 || bo_model::diagram::is_group_name(name)
                 || self.diagram_parts.contains_key(name)
                 || self.chart_media.contains(name)
@@ -3063,6 +3518,12 @@ impl Writer<'_> {
             {
                 continue;
             }
+            let part = if chart_owner.is_some() {
+                book_part(name, data)
+            } else {
+                name.clone()
+            };
+            let name = &part;
             // A re-embedded object (CORE-EMBED-001) replaces its part; other parts of
             // the source stay (e.g. a SmartArt drawing part whose rendering lives here).
             let reembedded = name.starts_with("/word/embeddings/")
@@ -3088,6 +3549,7 @@ impl Writer<'_> {
                 // Embedded objects (§15.2.11 package, §15.2.15 oleObject).
                 "xlsx" => bo_model::ole::CT_XLSX,
                 "bin" => bo_model::ole::CT_OLE_BIN,
+                e if embedded_type(e).is_some() => embedded_type(e).unwrap_or_default(),
                 _ => "application/octet-stream",
             };
             if ct.get(name).is_none() && !ext.is_empty() {
@@ -3098,11 +3560,10 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Pictures of the source package that the document no longer holds (replaced by
-    /// "Compress pictures" / "Change picture", CORE-PIC-001) are left out together
-    /// with the main part's relationships to them, unless the written main part or
-    /// another part still refers to them.
-    fn drop_removed_media(&mut self) {
+    /// Ink of the source package that was erased or edited is left out together with the main
+    /// part's relationships to it, before what replaces it is written, unless the written main
+    /// part or another part still refers to it. Other content: [`bo_opc::links`].
+    fn drop_removed_ink(&mut self) {
         if self.doc.source.is_none() {
             return;
         }
@@ -3111,11 +3572,7 @@ impl Writer<'_> {
             .parts()
             .iter()
             .map(|p| p.name.clone())
-            // Ink that was erased or edited does not stay behind in the file.
-            .filter(|n| {
-                (n.starts_with("/word/media/") && !self.doc.media.contains_key(n))
-                    || (bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
-            })
+            .filter(|n| bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
             .collect();
         for name in gone {
             let other = self
@@ -3238,6 +3695,97 @@ fn style_child_slot(xml: &str) -> u8 {
         "aliases" => 0,
         "trPr" | "tcPr" | "tblStylePr" => 2,
         _ => 1,
+    }
+}
+
+/// Content types of embedded files (Part 1, §15.2.11: any package) other than workbooks.
+fn embedded_type(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "sldx" => "application/vnd.openxmlformats-officedocument.presentationml.slide",
+        "xlsm" => "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "xlsb" => "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+        "docm" => "application/vnd.ms-word.document.macroEnabled.12",
+        "pptm" => "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "sldm" => "application/vnd.ms-powerpoint.slide.macroEnabled.12",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+/// A part only a chart uses: its drawing or the theme it overrides (a copied chart brings them).
+fn is_chart_child(name: &str) -> bool {
+    name.ends_with(".xml")
+        && (name.starts_with("/word/drawings/") || name.starts_with("/word/theme/"))
+}
+
+/// The part of the workbook of a chart, kept as `name` (`.xlsx`): one with macros or a binary one
+/// has the extension of its kind, or Office does not open it.
+fn book_part(name: &str, data: &[u8]) -> String {
+    match (name.strip_suffix(".xlsx"), bo_opc::embedded_book(data)) {
+        (Some(stem), bo_opc::EmbeddedBook::Known(ext)) => format!("{stem}.{ext}"),
+        _ => name.to_owned(),
+    }
+}
+
+/// The relationships of part `name` of a chart BlueOffice writes, with the parts they lead to:
+/// those kept with it (a copied chart brings its style, colours and drawing), else the workbook
+/// (§21.2.2.63 externalData, §15.2.11 package).
+fn chart_rels(
+    media: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
+    pkg: &mut Package,
+    ct: &mut bo_opc::ContentTypes,
+    name: &str,
+    depth: usize,
+) {
+    use bo_model::chart_part::{is_chart_name, workbook_of, WORKBOOK_REL_ID};
+    let kept = bo_opc::rels_part_name(name);
+    let mut rels = (media.get(&kept))
+        .and_then(|b| bo_opc::parse_relationships(b, &kept).ok())
+        .unwrap_or_default();
+    let book = workbook_of(name);
+    if let Some(data) = (media.get(&book)).filter(|_| depth == 0 && is_chart_name(name)) {
+        rels.retain(|r| r.id != WORKBOOK_REL_ID);
+        let book = book_part(&book, data);
+        let file = book.rsplit('/').next().unwrap_or_default();
+        rels.insert(
+            0,
+            Relationship {
+                id: WORKBOOK_REL_ID.into(),
+                rel_type: bo_model::ole::REL_PACKAGE.into(),
+                target: format!("../embeddings/{file}"),
+                mode: TargetMode::Internal,
+            },
+        );
+    }
+    if rels.is_empty() {
+        return;
+    }
+    pkg.set_relationships(name, &rels);
+    for r in &rels {
+        let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
+        let content = match kind {
+            "chartStyle" => "application/vnd.ms-office.chartstyle+xml",
+            "chartColorStyle" => "application/vnd.ms-office.chartcolorstyle+xml",
+            "chartUserShapes" => {
+                "application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml"
+            }
+            "themeOverride" => "application/vnd.openxmlformats-officedocument.themeOverride+xml",
+            _ => continue,
+        };
+        let child = bo_opc::resolve_target(name, &r.target);
+        let Some(data) = media.get(&child).filter(|_| depth < 4) else {
+            continue;
+        };
+        if pkg.part(&child).is_none() {
+            pkg.put_part(&child, data.as_ref().clone());
+            ct.set_override(&child, content);
+            chart_rels(media, pkg, ct, &child, depth + 1);
+        }
     }
 }
 
@@ -3876,6 +4424,129 @@ fn rev_attrs(info: &RevisionInfo) -> String {
     s
 }
 
+/// Where a verbatim child of a table row belongs (§17.4.79 `CT_Row`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowPart {
+    /// `w:tblPrEx`, before the row properties.
+    Exceptions,
+    /// Inside `w:trPr` (`CT_TrPrBase`, §17.4.82).
+    Properties,
+    /// Beside the cells (range markup).
+    Content,
+}
+
+/// The place of the row child `name`; `None` for one written from the model.
+fn row_part(name: &str) -> Option<RowPart> {
+    match name {
+        "trPrChange" => None,
+        "tblPrEx" => Some(RowPart::Exceptions),
+        "bookmarkStart"
+        | "bookmarkEnd"
+        | "commentRangeStart"
+        | "commentRangeEnd"
+        | "permStart"
+        | "permEnd"
+        | "proofErr"
+        | "moveFromRangeStart"
+        | "moveFromRangeEnd"
+        | "moveToRangeStart"
+        | "moveToRangeEnd"
+        | "customXml"
+        | "customXmlInsRangeStart"
+        | "customXmlInsRangeEnd"
+        | "customXmlDelRangeStart"
+        | "customXmlDelRangeEnd"
+        | "customXmlMoveFromRangeStart"
+        | "customXmlMoveFromRangeEnd"
+        | "customXmlMoveToRangeStart"
+        | "customXmlMoveToRangeEnd" => Some(RowPart::Content),
+        _ => Some(RowPart::Properties),
+    }
+}
+
+/// Elements whose id must be the only one of its kind in the part: tracked changes
+/// (§17.13.5 `CT_TrackChange`; the ranges of a move share theirs) and §20.4.2.5 `wp:docPr`.
+const UNIQUE_ID_TAGS: &[&str] = &[
+    "w:ins",
+    "w:del",
+    "w:moveFrom",
+    "w:moveTo",
+    "w:rPrChange",
+    "w:pPrChange",
+    "w:sectPrChange",
+    "w:tblPrChange",
+    "w:tblPrExChange",
+    "w:trPrChange",
+    "w:tcPrChange",
+    "w:cellIns",
+    "w:cellDel",
+    "w:cellMerge",
+    "w:numberingChange",
+    "wp:docPr",
+];
+
+/// `xml` with a new id for every later element of [`UNIQUE_ID_TAGS`] that repeats one:
+/// a copied paragraph keeps its text verbatim, a new picture is numbered without knowing
+/// the ones kept verbatim. `None` when nothing repeats. The two forms of one text box
+/// (`mc:Choice`, `mc:Fallback`) hold the same ids on purpose.
+fn unique_part_ids(xml: &str) -> Option<String> {
+    let mut found: Vec<(bool, std::ops::Range<usize>, u32)> = Vec::new();
+    let mut at = 0;
+    while let Some(i) = xml[at..].find('<') {
+        let start = at + i;
+        if xml[start..].starts_with("<mc:Fallback") {
+            let Some(end) = xml[start..].find("</mc:Fallback>") else {
+                break;
+            };
+            at = start + end + 1;
+            continue;
+        }
+        let Some(len) = xml[start..].find('>') else {
+            break;
+        };
+        let tag = &xml[start + 1..start + len];
+        at = start + len;
+        let name = tag.split([' ', '/', '\n']).next().unwrap_or_default();
+        if !name.starts_with('w') || !UNIQUE_ID_TAGS.contains(&name) {
+            continue;
+        }
+        let drawing = name == "wp:docPr";
+        let attr = if drawing { " id=\"" } else { " w:id=\"" };
+        let Some(v) = tag.find(attr).map(|p| p + attr.len()) else {
+            continue;
+        };
+        let Some(n) = tag[v..].find('"') else {
+            continue;
+        };
+        if let Ok(id) = tag[v..v + n].parse() {
+            found.push((drawing, start + 1 + v..start + 1 + v + n, id));
+        }
+    }
+    let mut used: std::collections::HashSet<(bool, u32)> =
+        found.iter().map(|(d, _, id)| (*d, *id)).collect();
+    if used.len() == found.len() {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut next = [900_000_000u32, 1000];
+    let mut out = String::with_capacity(xml.len() + 64);
+    let mut from = 0;
+    for (drawing, range, id) in found {
+        if seen.insert((drawing, id)) {
+            continue;
+        }
+        let n = &mut next[usize::from(drawing)];
+        while !used.insert((drawing, *n)) {
+            *n += 1;
+        }
+        out.push_str(&xml[from..range.start]);
+        let _ = write!(out, "{n}");
+        from = range.end;
+    }
+    out.push_str(&xml[from..]);
+    Some(out)
+}
+
 /// A run-level track-change container around `inner`.
 fn rev_wrap(tag: &str, info: &RevisionInfo, inner: &str) -> String {
     format!("<w:{tag}{}>{inner}</w:{tag}>", rev_attrs(info))
@@ -3884,14 +4555,14 @@ fn rev_wrap(tag: &str, info: &RevisionInfo, inner: &str) -> String {
 /// Paragraph-mark revisions (§17.13.5.16 ins / §17.13.5.15 del in `w:pPr/w:rPr`).
 fn mark_revisions(p: &ParaProps) -> String {
     let mut s = String::new();
-    for (m, ins) in [(&p.mark_ins, true), (&p.mark_del, false)] {
-        if let Some(m) = m {
-            let tag = match (ins, m.moved) {
-                (true, false) => "ins",
-                (true, true) => "moveTo",
-                (false, false) => "del",
-                (false, true) => "moveFrom",
-            };
+    // EG_ParaRPrTrackChanges is a sequence: ins, del, moveFrom, moveTo.
+    for (tag, m, moved) in [
+        ("ins", &p.mark_ins, false),
+        ("del", &p.mark_del, false),
+        ("moveFrom", &p.mark_del, true),
+        ("moveTo", &p.mark_ins, true),
+    ] {
+        if let Some(m) = m.as_ref().filter(|m| m.moved == moved) {
             let _ = write!(s, "<w:{tag}{}/>", rev_attrs(&m.info));
         }
     }
@@ -4406,6 +5077,8 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
         s.push_str("/>");
         v.push(("ind".into(), s));
     }
+    v.extend(flag("autoSpaceDE", p.auto_space_de)); // §17.3.1.2
+    v.extend(flag("autoSpaceDN", p.auto_space_dn)); // §17.3.1.3
     v.extend(flag("contextualSpacing", p.contextual_spacing));
     // §17.3.1.18 mirrorIndents (after contextualSpacing in CT_PPrBase).
     v.extend(flag("mirrorIndents", p.mirror_indents));
@@ -4458,6 +5131,13 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
             v.push((name, xml));
         } else {
             v.push((name, xml));
+        }
+    }
+    // The look of the mark, where no source element holds it.
+    if !has_rpr && !v.iter().any(|(name, _)| name == "rPr") {
+        if let Some(m) = &p.mark_run {
+            let own = rpr_children(m).into_iter();
+            extra.extend(own.filter(|(name, _)| !matches!(name.as_str(), "noProof" | "lang")));
         }
     }
     if !has_rpr && (!marks.is_empty() || !extra.is_empty()) {
@@ -4771,13 +5451,18 @@ fn tblpr_children(t: &TableProps) -> Vec<(String, String)> {
     v
 }
 
-/// §17.5.2.29 sdt around paragraphs: each block-level start marker in `b` opens one before it.
-fn open_block_controls(out: &mut String, b: &Block, depth: &mut usize) {
-    let Block::Paragraph(p) = b else { return };
-    for c in p.runs.iter().flat_map(|r| &r.content) {
+/// §17.5.2.29 sdt around paragraphs: each block-level start marker in the first of `blocks` opens
+/// one before it.
+fn open_block_controls(out: &mut String, blocks: &[Block], depth: &mut usize) {
+    let Some(Block::Paragraph(p)) = blocks.first() else {
+        return;
+    };
+    for (i, c) in p.runs.iter().flat_map(|r| &r.content).enumerate() {
         if let RunContent::ControlStart(cc) = c {
             if cc.block {
-                let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+                let rich = plain_controls::block(cc, blocks, i);
+                let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+                let _ = write!(out, "<w:sdt>{pr}<w:sdtContent>");
                 *depth += 1;
             }
         }
@@ -5162,6 +5847,8 @@ mod tests {
             }
         }
         d.source = None;
+        // Read from the default fonts.
+        d.no_east_asian_default = false;
         // A new document is written in compatibility mode 15.
         if d.compat_mode == Some(15) {
             d.compat_mode = None;
@@ -5199,6 +5886,15 @@ mod tests {
             l.restart = Some(0);
             l.is_lgl = true;
         }
+        // §17.9.20 numPicBullet, §17.9.9 lvlPicBulletId.
+        let media = "/word/media/bullet.png".to_owned();
+        doc.media
+            .insert(media.clone(), std::sync::Arc::new(vec![1, 2, 3]));
+        doc.numbering.abstracts[0].levels[0].picture = Some(Box::new(bo_model::PictureBullet {
+            media,
+            width: bo_model::Emu(152_400),
+            height: bo_model::Emu(114_300),
+        }));
         doc.numbering.nums.push(bo_model::Num {
             id: id + 1,
             abstract_id: doc.numbering.nums[0].abstract_id,
@@ -5218,6 +5914,7 @@ mod tests {
         let back = strip(read_docx(&bytes).unwrap());
         assert_eq!(back.numbering, doc.numbering);
         assert_eq!(back.styles, doc.styles);
+        assert_eq!(back.media, doc.media);
         let pkg = Package::read(&bytes, &Limits::default()).unwrap();
         let xml = String::from_utf8(pkg.part("/word/numbering.xml").unwrap().data.clone()).unwrap();
         // CT_Lvl order: start, numFmt, (lvlRestart), pStyle, …, lvlText.
@@ -5295,6 +5992,19 @@ mod tests {
             read_docx(&out).unwrap().plain_text().lines().next(),
             Some("ĐÃ SỬA")
         );
+    }
+
+    #[test]
+    fn roots_declare_what_the_content_uses() {
+        let of = |xml: &str, body: &str| ignorable_ext(xml, "w:hdr", body);
+        let root = "<w:hdr xmlns:w=\"w\">";
+        assert_eq!(of(root, "<w:p/>"), root);
+        let math = of(root, "<w:p><m:oMath/></w:p>");
+        assert_eq!(math, format!("<w:hdr xmlns:m=\"{M_NS}\" xmlns:w=\"w\">"));
+        assert_eq!(of(&math, "<m:oMath/>"), math);
+        let id = of(root, "<w:p w14:paraId=\"1\"/>");
+        assert!(id.contains(&format!("xmlns:w14=\"{W14_NS}\"")), "{id}");
+        assert!(id.contains("mc:Ignorable=\"w14\""), "{id}");
     }
 
     #[test]

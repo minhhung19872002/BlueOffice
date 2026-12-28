@@ -35,6 +35,7 @@ export function UnderlineMenu({
   underlined = false,
   color,
   onPick,
+  onMore,
 }: {
   disabled: boolean;
   /** The selection is underlined: a colour keeps its style, else it adds a single line. */
@@ -42,6 +43,8 @@ export function UnderlineMenu({
   /** Its colour now (absent: not known). */
   color?: string | null;
   onPick: (format: CharFormat) => void;
+  /** More Underlines…: the Font dialog. */
+  onMore?: () => void;
 }) {
   const { t } = useTranslation();
   const label = t('underlineMenu.label');
@@ -92,6 +95,20 @@ export function UnderlineMenu({
             >
               {t('underlineMenu.none')}
             </button>
+            {onMore && (
+              <button
+                type="button"
+                role="menuitem"
+                data-underline="more"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  close();
+                  onMore();
+                }}
+              >
+                {t('underlineMenu.more')}
+              </button>
+            )}
           </div>
           {/* Underline Color (§17.3.2.40 u@w:color): automatic or a colour. */}
           <div

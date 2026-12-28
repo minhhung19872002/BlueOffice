@@ -45,7 +45,7 @@ struct Opened {
 }
 
 /// The embedded workbook of a chart part: its relationship and its part.
-fn book_of(pres: &Presentation, part: &str) -> Option<(String, String)> {
+pub(super) fn book_of(pres: &Presentation, part: &str) -> Option<(String, String)> {
     read_rels(pres, part)
         .into_iter()
         .find(|r| r.rel_type == REL_PACKAGE && r.mode == TargetMode::Internal)
@@ -58,7 +58,7 @@ fn open(pres: &Presentation, slide: usize, id: u32) -> Option<Opened> {
     let part = chart_part_of(pres, slide, n)?;
     let mut chart = bo_xlsx::chart_write::parse_chart_part(pres.part_data(&part)?, &part)?;
     let book = book_of(pres, &part)
-        .and_then(|(rid, name)| Some((rid, bo_xlsx::read_xlsx(pres.part_data(&name)?).ok()?)));
+        .and_then(|(rid, name)| Some((rid, crate::slide_edit::chart_book::read(pres, &name)?)));
     if let Some((rid, wb)) = book {
         return Some(Opened {
             part,
@@ -134,6 +134,10 @@ pub(super) fn cmd_set_chart_source(
     )
     .map_err(|_| EditError::Refused("badRange"))?;
     if o.rid.is_none() {
+        let book = book_of(tx.pres, &o.part).and_then(|(_, name)| tx.pres.part_data(&name));
+        if book.is_some_and(super::chart_book::keeps) {
+            return Err(EditError::Refused(super::chart_book::LOCKED));
+        }
         // The chart gets the workbook its values were read from.
         store(tx, &o.part, &o.chart, &data_of(&o.chart))?;
         o.rid = book_of(tx.pres, &o.part).map(|(rid, _)| rid);
@@ -166,6 +170,15 @@ pub(super) fn keep_source(
     let Some((rid, _)) = book_of(tx.pres, part) else {
         return Ok(false);
     };
+    let Some(c) = kept(old, new, order) else {
+        return Ok(false);
+    };
+    write(tx, part, &c, &rid)?;
+    Ok(true)
+}
+
+/// `new` with the cells `old` plots; `None` = its series are others.
+pub(crate) fn kept(old: &Chart, new: &Chart, order: &[usize]) -> Option<Chart> {
     let mut c = new.clone();
     let was: Vec<_> = old.plots.iter().flat_map(|p| &p.series).collect();
     let before: Vec<_> = order.iter().filter_map(|&i| was.get(i)).collect();
@@ -179,7 +192,7 @@ pub(super) fn keep_source(
             }
         });
     if !same {
-        return Ok(false);
+        return None;
     }
     for (a, b) in after.into_iter().zip(before) {
         a.name_ref.clone_from(&b.name_ref);
@@ -188,6 +201,5 @@ pub(super) fn keep_source(
         a.name.clone_from(&b.name);
         a.categories.clone_from(&b.categories);
     }
-    write(tx, part, &c, &rid)?;
-    Ok(true)
+    Some(c)
 }

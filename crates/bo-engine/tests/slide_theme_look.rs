@@ -9,7 +9,10 @@ use bo_model::slide::{Background, Color, Fill, Presentation, ShapeNode};
 use bo_pptx::build::{build_pptx, DeckSpec, LayoutKind, ShapeSpec, SlideSpec};
 use serde_json::{json, Value};
 
-const THEMES: [&str; 5] = ["harbor", "lotus", "bamboo", "ember", "slate"];
+const THEMES: [&str; 11] = [
+    "harbor", "lotus", "bamboo", "ember", "slate", "tide", "lantern", "granite", "meadow", "ocean",
+    "sunset",
+];
 
 fn open() -> Engine {
     let slide = |layout| SlideSpec {
@@ -29,6 +32,7 @@ fn open() -> Engine {
         height: 6_858_000,
         title: None,
         slides: vec![slide(LayoutKind::Title), slide(LayoutKind::TitleContent)],
+        ..DeckSpec::default()
     })
     .unwrap();
     let mut e = Engine::with_bundled_fonts();

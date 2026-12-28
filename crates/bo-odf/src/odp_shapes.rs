@@ -10,14 +10,17 @@
 //! `fo:text-align`) and slide backgrounds.
 
 use crate::dom::{self, Element, Node};
-use crate::ns::{DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
-use crate::package::OdfPackage;
+use crate::ns::{BO, DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
+use crate::package::{link_from_document, OdfPackage};
 use crate::units::parse_length;
 use crate::{OdfError, Result, MIME_ODP};
 use std::collections::HashMap;
 
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const SCRIPT: &str = "urn:oasis:names:tc:opendocument:xmlns:script:1.0";
+const MATHML: &str = "http://www.w3.org/1998/Math/MathML";
+/// `officeooo`: where LibreOffice has the comments of slides, which ODF 1.3 gives no place.
+pub(crate) const OFFICE_EXT: &str = "http://openoffice.org/2009/office";
 /// Shapes kept per slide.
 const MAX_SHAPES: usize = 4096;
 /// Style inheritance followed at most this deep.
@@ -32,6 +35,47 @@ pub struct OdpDeck {
     pub height: i64,
     /// Slides in document order.
     pub slides: Vec<OdpSlide>,
+    /// The master pages (§16.9 `style:master-page`) that have something on them.
+    pub masters: Vec<OdpMaster>,
+}
+
+/// A master page.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpMaster {
+    /// Its shapes and placeholders.
+    pub shapes: Vec<OdpShape>,
+    /// Its background: what the page style says.
+    pub background: OdpBackground,
+    /// Text of titles.
+    pub title: Option<OdpLevel>,
+    /// Text of subtitles.
+    pub subtitle: Vec<OdpLevel>,
+    /// Text of outlines by level.
+    pub body: Vec<OdpLevel>,
+}
+
+/// What a page is filled with: a colour, a gradient or a picture that is repeated or not.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpBackground {
+    /// `RRGGBB`.
+    pub color: Option<String>,
+    /// Gradient over the colour.
+    pub gradient: Option<OdpGradient>,
+    /// Picture over both.
+    pub picture: Option<OdpFillPicture>,
+}
+
+/// The bytes and extension of a picture that fills a shape, and whether it is repeated
+/// (§20.355 `style:repeat`).
+pub type OdpFillPicture = ((Vec<u8>, String), bool);
+
+/// The formatting of a level of text.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpLevel {
+    /// Of its paragraphs (no runs).
+    pub paragraph: OdpParagraph,
+    /// Of its characters (no text).
+    pub run: OdpRun,
 }
 
 /// One `draw:page`.
@@ -53,6 +97,31 @@ pub struct OdpSlide {
     pub transition: Option<OdpTransition>,
     /// Main-sequence entrance and exit effects (§19 `anim:*`).
     pub animations: Vec<crate::OdpAnim>,
+    /// Index of its master page in [`OdpDeck::masters`].
+    pub master: Option<usize>,
+    /// `presentation:background-objects-visible="false"`: no shapes of the master.
+    pub hide_master_shapes: bool,
+    /// Picture that fills the background.
+    pub background_picture: Option<OdpFillPicture>,
+    /// Comments (§14.1 `office:annotation`); a reply follows what it answers.
+    pub comments: Vec<OdpComment>,
+}
+
+/// A comment on a slide.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OdpComment {
+    /// `dc:creator`.
+    pub author: String,
+    /// `dc:date`.
+    pub date: String,
+    /// Its paragraphs, a line each.
+    pub text: String,
+    /// Where it is on the slide in EMU (`svg:x`, `svg:y`).
+    pub pos: Option<(i64, i64)>,
+    /// It answers the last one that is no reply (`bo:reply`: the format has no threads).
+    pub reply: bool,
+    /// The thread is settled (`bo:resolved`).
+    pub resolved: bool,
 }
 
 /// A slide transition (ODF §16.?: the transition attributes of a drawing-page style,
@@ -151,6 +220,8 @@ pub struct OdpDash {
     pub dots2_length: u32,
     /// §20.93 `draw:distance` between dashes.
     pub distance: u32,
+    /// Another program wrote it.
+    pub foreign: bool,
 }
 
 /// A line end (§16.37 `draw:marker`, §20.120 `draw:marker-start` / §20.118 `marker-end`).
@@ -210,9 +281,30 @@ pub enum Paint {
     Solid(String),
 }
 
+/// What a group of shapes (§10.3.15 `draw:g`) is itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OdpGroup {
+    /// Its number in [`OdpShape::group`].
+    pub number: u32,
+    /// Its name (§19.197 `draw:name`).
+    pub name: String,
+    /// Title and description (§10.3.17 `svg:title`, §10.3.18 `svg:desc`).
+    pub alt: [String; 2],
+}
+
 /// A shape, in EMU.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdpShape {
+    /// `draw:name`.
+    pub name: String,
+    /// Title and description for people who do not see it (§10.3.17 `svg:title`, §10.3.18
+    /// `svg:desc`).
+    pub alt: [String; 2],
+    /// Columns of the text and the space between them in EMU (§17.12 `style:columns`).
+    pub columns: Option<(u32, i64)>,
+    /// The formula in the frame (§10.4.6 `draw:object`), a MathML document; `image` is what
+    /// programs show that do not know it.
+    pub math: Option<String>,
     /// DrawingML preset geometry name (ECMA-376 §20.1.10.56).
     pub geometry: String,
     /// `presentation:class` of a placeholder frame.
@@ -265,15 +357,37 @@ pub struct OdpShape {
     /// Free outline (§19.145 `draw:enhanced-path` of a `draw:custom-shape`), in EMU from the
     /// shape's top-left corner; over `geometry`.
     pub path: Option<Vec<OdpPath>>,
+    /// Where the text stands in `path` (§19.227 `draw:text-areas`): left, top, right, bottom in
+    /// EMU; `None`: the whole box.
+    pub text_area: Option<[i64; 4]>,
+    /// Adjust values of a preset (ECMA-376 Part 1, §20.1.9.5 avLst): ODF has none for them, so
+    /// they stand beside the outline in attributes of our own.
+    pub adjust: Vec<(String, i64)>,
+    /// A placeholder to be filled in (§19.401 `presentation:placeholder`).
+    pub vacant: bool,
     /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
     /// own on the slide. The shapes of a group follow each other.
     pub group: Vec<u32>,
+    /// What the groups that start with this shape are themselves.
+    pub group_looks: Vec<OdpGroup>,
     /// Address a click leads to (`xlink:href` of a §10.9.2 `presentation:event-listener` or a
     /// §10.4.12 `draw:a`); `#` and the name of a page in this file.
     pub link: Option<String>,
     /// What else a click does in the show: `presentation:action` of the listener (`next-page`,
     /// `previous-page`, `first-page`, `last-page`, `last-visited-page`, `stop`).
     pub action: Option<String>,
+    /// Space around the text left, top, right, bottom (`fo:padding`).
+    pub insets: Option<[i64; 4]>,
+    /// `fo:wrap-option="no-wrap"`.
+    pub no_wrap: bool,
+    /// Opacity of the fill in 1/1000 % (`draw:opacity`), when not full.
+    pub fill_opacity: Option<i32>,
+    /// Picture that fills the shape.
+    pub fill_picture: Option<OdpFillPicture>,
+    /// Parts of the image cut off left, top, right, bottom in 1/1000 % (`fo:clip`).
+    pub crop: [i32; 4],
+    /// The chart in the frame (§10.4.6 `draw:object`).
+    pub chart: Option<crate::OdpChart>,
 }
 
 /// One sub-path set of an enhanced path, ended by `N` (§19.145 `draw:enhanced-path`).
@@ -303,121 +417,6 @@ pub enum OdpSeg {
     Close,
 }
 
-/// An enhanced path (§19.145) of numbers only — `M L C Q Z N F S`; formulas (`?f`),
-/// modifiers (`$`) and arcs give `None` — scaled from `view` (§19.570 `svg:viewBox`) to
-/// `w × h` EMU.
-fn parse_enhanced_path(d: &str, view: [f64; 4], w: i64, h: i64) -> Option<Vec<OdpPath>> {
-    #[allow(clippy::cast_precision_loss)]
-    let (sx, sy) = (
-        w as f64 / view[2].max(f64::MIN_POSITIVE),
-        h as f64 / view[3].max(f64::MIN_POSITIVE),
-    );
-    #[allow(clippy::cast_possible_truncation)]
-    let pt = |x: f64, y: f64| {
-        (
-            ((x - view[0]) * sx).round() as i64,
-            ((y - view[1]) * sy).round() as i64,
-        )
-    };
-    // Tokens: command letters and numbers.
-    let mut tokens: Vec<std::result::Result<char, f64>> = Vec::new();
-    let mut num = String::new();
-    let flush =
-        |num: &mut String, tokens: &mut Vec<std::result::Result<char, f64>>| -> Option<()> {
-            if !num.is_empty() {
-                tokens.push(Err(num.parse().ok()?));
-                num.clear();
-            }
-            Some(())
-        };
-    for c in d.chars() {
-        if c.is_ascii_digit() || c == '.' || ((c == '-' || c == '+') && num.is_empty()) {
-            num.push(c);
-        } else if c == '-' || c == '+' {
-            flush(&mut num, &mut tokens)?;
-            num.push(c);
-        } else if c.is_whitespace() || c == ',' {
-            flush(&mut num, &mut tokens)?;
-        } else if matches!(c, 'M' | 'L' | 'C' | 'Q' | 'Z' | 'N' | 'F' | 'S') {
-            flush(&mut num, &mut tokens)?;
-            tokens.push(Ok(c));
-        } else {
-            return None;
-        }
-    }
-    flush(&mut num, &mut tokens)?;
-    let mut out = Vec::new();
-    let mut cur = OdpPath {
-        fill: true,
-        stroke: true,
-        segs: Vec::new(),
-    };
-    let mut i = 0;
-    let mut cmd = None;
-    while i < tokens.len() {
-        let c = match tokens[i] {
-            Ok(c) => {
-                i += 1;
-                c
-            }
-            // Numbers after a command repeat it (an `M` goes on as `L`).
-            Err(_) => match cmd {
-                Some('M') => 'L',
-                Some(c @ ('L' | 'C' | 'Q')) => c,
-                _ => return None,
-            },
-        };
-        let mut take = |n: usize| -> Option<Vec<f64>> {
-            let v: Option<Vec<f64>> = tokens.get(i..i + n)?.iter().map(|t| t.err()).collect();
-            i += n;
-            v
-        };
-        match c {
-            'M' | 'L' => {
-                let v = take(2)?;
-                let (x, y) = pt(v[0], v[1]);
-                cur.segs.push(if c == 'M' {
-                    OdpSeg::Move(x, y)
-                } else {
-                    OdpSeg::Line(x, y)
-                });
-            }
-            'Q' => {
-                let v = take(4)?;
-                let (a, b) = pt(v[0], v[1]);
-                let (x, y) = pt(v[2], v[3]);
-                cur.segs.push(OdpSeg::Quad(a, b, x, y));
-            }
-            'C' => {
-                let v = take(6)?;
-                let (a, b) = pt(v[0], v[1]);
-                let (c2, d2) = pt(v[2], v[3]);
-                let (x, y) = pt(v[4], v[5]);
-                cur.segs.push(OdpSeg::Cubic(a, b, c2, d2, x, y));
-            }
-            'Z' => cur.segs.push(OdpSeg::Close),
-            'F' => cur.fill = false,
-            'S' => cur.stroke = false,
-            _ => {
-                // 'N': end of this sub-path set.
-                if !cur.segs.is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-                cur = OdpPath {
-                    fill: true,
-                    stroke: true,
-                    segs: Vec::new(),
-                };
-            }
-        }
-        cmd = Some(c);
-    }
-    if !cur.segs.is_empty() {
-        out.push(cur);
-    }
-    (!out.is_empty()).then_some(out)
-}
-
 /// A table of a slide, in EMU.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdpTable {
@@ -425,6 +424,11 @@ pub struct OdpTable {
     pub columns: Vec<i64>,
     /// Rows.
     pub rows: Vec<OdpRow>,
+    /// `table:template-name`: the look the cells take what they do not say from.
+    pub template: Option<String>,
+    /// Which parts of the look are used: first row, last row, first column, last column, rows
+    /// and columns in turn (§19.735 `table:use-first-row-styles` …).
+    pub parts: [bool; 6],
 }
 
 /// A table row (§9.1.3 `table:table-row`).
@@ -483,6 +487,43 @@ pub struct OdpParagraph {
     /// First-line indent in EMU from that margin, negative for hanging (§20.225
     /// `fo:text-indent` less the label width).
     pub indent: Option<i64>,
+    /// Height of the lines (`fo:line-height`).
+    pub line_spacing: Option<OdpSpacing>,
+    /// `fo:margin-top`.
+    pub space_before: Option<OdpSpacing>,
+    /// `fo:margin-bottom`.
+    pub space_after: Option<OdpSpacing>,
+    /// Bullet (`text:bullet-char`) when the list style names one.
+    pub bullet_char: Option<String>,
+    /// Font of the bullet.
+    pub bullet_font: Option<String>,
+    /// Colour of the bullet, `RRGGBB`.
+    pub bullet_color: Option<String>,
+    /// Size of the bullet in percent of the text, when not 100.
+    pub bullet_size: Option<i32>,
+}
+
+/// A height of lines or space between paragraphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OdpSpacing {
+    /// 1/1000 % of the line.
+    Percent(i32),
+    /// 1/100 pt.
+    Points(i32),
+}
+
+fn spacing(v: &str) -> Option<OdpSpacing> {
+    let v = v.trim();
+    #[allow(clippy::cast_possible_truncation)]
+    if let Some(p) = v.strip_suffix('%') {
+        let p = p.trim().parse::<f64>().ok()?;
+        return (0.0..=1_000.0)
+            .contains(&p)
+            .then(|| OdpSpacing::Percent((p * 1000.0).round() as i32));
+    }
+    // Twips.
+    let t = parse_length(v)?.0;
+    (0..=31_680).contains(&t).then(|| OdpSpacing::Points(t * 5))
 }
 
 /// How the text of a shape and the shape fit each other.
@@ -553,6 +594,11 @@ struct ListLevel {
     indents: Option<(i64, i64)>,
     /// §20.431 `label-alignment`: a paragraph's own indents replace the level's.
     replaced: bool,
+    /// Bullet and its font, colour and size.
+    bullet: Option<String>,
+    font: Option<String>,
+    color: Option<String>,
+    size: Option<i32>,
 }
 
 /// `text:start-value`, as DrawingML counts (ECMA-376 Part 1, §20.1.10.68: 1–32767).
@@ -578,6 +624,26 @@ fn read_list_level(l: &Element) -> ListLevel {
         out.start = start_value(l);
     } else {
         out.mark = true;
+        // §19.758 text:bullet-char, §19.762 text:bullet-relative-size, §17.7 text properties.
+        // A character of a private area means nothing without its font, and some writers put
+        // U+FFFD for one they cannot name.
+        out.bullet = l
+            .attr(TEXT, "bullet-char")
+            .filter(|c| c.chars().count() == 1 && !c.starts_with(['\u{FFFD}', ' ', '\u{2022}']))
+            .map(str::to_owned);
+        let t = l.child(STYLE, "text-properties");
+        let t = |ns, a| t.and_then(|t| t.attr(ns, a));
+        out.font = t(FO, "font-family")
+            .filter(|_| out.bullet.is_some())
+            .map(|f| f.trim_matches(['\'', '"']).to_owned());
+        out.color = t(FO, "color").and_then(hex);
+        out.size = l
+            .attr(TEXT, "bullet-relative-size")
+            .or_else(|| t(FO, "font-size"))
+            .and_then(|v| v.trim().strip_suffix('%')?.trim().parse::<f64>().ok())
+            .filter(|v| (25.0..=400.0).contains(v))
+            .map(|v| v.round() as i32)
+            .filter(|v| *v != 100);
     }
     // Indents our writer chose for a deck that names none stay unsaid.
     if let Some(p) = l
@@ -636,6 +702,34 @@ pub struct OdpRun {
     pub font: Option<String>,
     /// Address of the hyperlink around the run (§6.1.8 `text:a`, `xlink:href`).
     pub link: Option<String>,
+    /// Raised (positive) or lowered in percent (`style:text-position`); 0: neither.
+    pub position: i32,
+    /// Shadow of the letters (`fo:text-shadow`): right, down and blur in EMU, colour.
+    pub shadow: Option<(i64, i64, i64, String)>,
+    /// The run stands for this; `text` is what it shows.
+    pub field: Option<OdpField>,
+    /// `single` or `double` line through the text (`style:text-line-through-style`, `-type`).
+    pub strike: Option<String>,
+    /// Colour behind the text (`fo:background-color`), `RRGGBB`.
+    pub highlight: Option<String>,
+    /// `small` (`fo:font-variant`) or `all` (`fo:text-transform`) capitals.
+    pub caps: Option<String>,
+    /// Space between the characters in hundredths of a point (`fo:letter-spacing`).
+    pub spacing: i32,
+    /// The run is an equation, `text` its linear form: Office Math in `bo:omml`, which other
+    /// programs pass over.
+    pub omml: Option<String>,
+}
+
+/// Fields of a slide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OdpField {
+    /// `text:page-number` (§7.3.3).
+    PageNumber,
+    /// `text:date` (§7.3.2) that is not fixed, or `presentation:date-time` (§10.9.3.5).
+    Date,
+    /// `presentation:footer` (§10.9.3.3).
+    Footer,
 }
 
 /// Properties collected from one style (and its parents).
@@ -668,6 +762,12 @@ struct Props {
     size: Option<u32>,
     color: Option<String>,
     font: Option<String>,
+    /// Line through the text, colour behind it and capitals; empty: explicitly none.
+    strike: Option<String>,
+    highlight: Option<String>,
+    caps: Option<String>,
+    letter_spacing: Option<i32>,
+    columns: Option<(u32, i64)>,
     align: Option<String>,
     anchor: Option<String>,
     margin_left: Option<i64>,
@@ -676,6 +776,22 @@ struct Props {
     shrink: Option<(bool, Option<i32>, Option<i32>)>,
     /// `draw:auto-grow-height`.
     grow: Option<bool>,
+    /// `draw:opacity` in 1/1000 %.
+    opacity: Option<i32>,
+    /// Address of the picture of a `draw:fill="bitmap"` and whether it is repeated.
+    picture: Option<(String, bool)>,
+    no_wrap: Option<bool>,
+    clip: Option<String>,
+    position: Option<i32>,
+    #[allow(clippy::option_option)] // unset (inherit) / no shadow / a shadow
+    text_shadow: Option<Option<(i64, i64, i64, String)>>,
+    line_spacing: Option<OdpSpacing>,
+    space_before: Option<OdpSpacing>,
+    space_after: Option<OdpSpacing>,
+    /// `presentation:background-objects-visible` of a drawing-page style.
+    master_shapes: Option<bool>,
+    /// `presentation:display-date-time`, `-footer`, `-page-number` of a drawing-page style.
+    feet: [Option<bool>; 3],
     /// Cell borders left, right, top, bottom: `Some(None)` = explicitly none.
     #[allow(clippy::option_option)] // unset (inherit) / no border / a border
     borders: [Option<Option<(String, i64)>>; 4],
@@ -764,12 +880,35 @@ impl Props {
             size: self.size.or(base.size),
             color: self.color.clone().or_else(|| base.color.clone()),
             font: self.font.clone().or_else(|| base.font.clone()),
+            strike: self.strike.clone().or_else(|| base.strike.clone()),
+            highlight: self.highlight.clone().or_else(|| base.highlight.clone()),
+            caps: self.caps.clone().or_else(|| base.caps.clone()),
+            letter_spacing: self.letter_spacing.or(base.letter_spacing),
+            columns: self.columns.or(base.columns),
             align: self.align.clone().or_else(|| base.align.clone()),
             anchor: self.anchor.clone().or_else(|| base.anchor.clone()),
             margin_left: self.margin_left.or(base.margin_left),
             indent: self.indent.or(base.indent),
             shrink: self.shrink.or(base.shrink),
             grow: self.grow.or(base.grow),
+            opacity: self.opacity.or(base.opacity),
+            picture: if self.fill == Paint::Inherit {
+                base.picture.clone()
+            } else {
+                self.picture.clone()
+            },
+            no_wrap: self.no_wrap.or(base.no_wrap),
+            clip: self.clip.clone().or_else(|| base.clip.clone()),
+            position: self.position.or(base.position),
+            text_shadow: self
+                .text_shadow
+                .clone()
+                .or_else(|| base.text_shadow.clone()),
+            line_spacing: self.line_spacing.or(base.line_spacing),
+            space_before: self.space_before.or(base.space_before),
+            space_after: self.space_after.or(base.space_after),
+            master_shapes: self.master_shapes.or(base.master_shapes),
+            feet: std::array::from_fn(|i| self.feet[i].or(base.feet[i])),
             borders: std::array::from_fn(|i| {
                 self.borders[i].clone().or_else(|| base.borders[i].clone())
             }),
@@ -792,7 +931,10 @@ struct Styles {
     /// Hatch name → hatch (§16.39 `draw:hatch`, without its background).
     hatches: HashMap<String, OdpHatch>,
     /// Dash name → dash (§16.38 `draw:stroke-dash`).
-    dashes: HashMap<String, OdpDash>,
+    /// Whether it has lengths of its own rather than parts of the line's width.
+    dashes: HashMap<String, (OdpDash, bool)>,
+    /// Fill image name → address of the picture (§16.42 `draw:fill-image`).
+    images: HashMap<String, String>,
     /// Marker name → (kind, length / width), §16.37 `draw:marker`.
     markers: HashMap<String, (String, f64)>,
 }
@@ -824,25 +966,19 @@ fn read_dash(d: &Element) -> OdpDash {
         dots2: count("dots2"),
         dots2_length: len("dots2-length"),
         distance: len("distance"),
+        foreign: !d
+            .attr(DRAW, "name")
+            .and_then(|n| n.strip_prefix("Dash_"))
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())),
     }
 }
 
 /// A `draw:marker` (§16.37): its shape from the name this writer gives (`BO_<kind>_…`) or
-/// guessed from another producer's name, and its length / width from `svg:viewBox`.
+/// `foreign` of another producer, and its length / width from `svg:viewBox`.
 fn read_marker(m: &Element) -> (String, f64) {
     let name = m.attr(DRAW, "name").unwrap_or_default();
-    let lower = name.to_ascii_lowercase();
-    let kind = if let Some(k) = name.strip_prefix("BO_").and_then(|r| r.split('_').next()) {
-        k.to_owned()
-    } else if lower.contains("circle") || lower.contains("oval") || lower.contains("dot") {
-        "oval".into()
-    } else if lower.contains("square") || lower.contains("diamond") {
-        "diamond".into()
-    } else if lower.contains("line") || lower.contains("open") {
-        "arrow".into()
-    } else {
-        "triangle".into()
-    };
+    let own = name.strip_prefix("BO_").and_then(|r| r.split('_').next());
+    let kind = own.unwrap_or("foreign").to_owned();
     let aspect = m
         .attr(SVG, "viewBox")
         .map(|v| {
@@ -944,12 +1080,23 @@ impl Styles {
             }
             for d in container.children_named(DRAW, "stroke-dash") {
                 if let Some(name) = d.attr(DRAW, "name") {
-                    self.dashes.insert(name.to_owned(), read_dash(d));
+                    let own = ["dots1-length", "dots2-length", "distance"]
+                        .iter()
+                        .filter_map(|a| d.attr(DRAW, a))
+                        .any(|v| {
+                            !v.trim().ends_with('%') && parse_length(v).is_some_and(|l| l.0 > 0)
+                        });
+                    self.dashes.insert(name.to_owned(), (read_dash(d), own));
                 }
             }
             for m in container.children_named(DRAW, "marker") {
                 if let Some(name) = m.attr(DRAW, "name") {
                     self.markers.insert(name.to_owned(), read_marker(m));
+                }
+            }
+            for i in container.children_named(DRAW, "fill-image") {
+                if let (Some(name), Some(href)) = (i.attr(DRAW, "name"), i.attr(XLINK, "href")) {
+                    self.images.insert(name.to_owned(), href.to_owned());
                 }
             }
             for h in container.children_named(DRAW, "hatch") {
@@ -1050,6 +1197,17 @@ impl Styles {
                             Paint::Solid(h.background.clone().unwrap_or_else(|| h.color.clone()))
                         })
                     }
+                    Some("bitmap") => {
+                        p.picture = e
+                            .attr(DRAW, "fill-image-name")
+                            .and_then(|n| self.images.get(n))
+                            .map(|h| (h.clone(), e.attr(STYLE, "repeat") == Some("repeat")));
+                        if p.picture.is_some() {
+                            Paint::None
+                        } else {
+                            Paint::Inherit
+                        }
+                    }
                     Some(v) if v != "solid" => Paint::Inherit,
                     // `solid`, or a fill colour without `draw:fill`.
                     _ => e
@@ -1057,6 +1215,17 @@ impl Styles {
                         .and_then(hex)
                         .map_or(Paint::Inherit, Paint::Solid),
                 };
+                p.opacity = e
+                    .attr(DRAW, "opacity")
+                    .and_then(|v| v.trim().strip_suffix('%')?.trim().parse::<f64>().ok())
+                    .map(|v| (v.clamp(0.0, 100.0) * 1000.0).round() as i32);
+                p.no_wrap = e.attr(FO, "wrap-option").map(|v| v == "no-wrap");
+                p.columns = e.child(STYLE, "columns").and_then(|c| {
+                    let n = c.attr(FO, "column-count")?.trim().parse::<u32>().ok()?;
+                    let gap = emu(c.attr(FO, "column-gap")).unwrap_or(0);
+                    Some((n.clamp(1, 16), gap.max(0)))
+                });
+                p.clip = e.attr(FO, "clip").map(str::to_owned);
                 p.stroke = match e.attr(DRAW, "stroke") {
                     Some("none") => Paint::None,
                     Some(_) | None => e
@@ -1069,18 +1238,32 @@ impl Styles {
                 }
                 p.stroke_width = emu(e.attr(SVG, "stroke-width"));
                 p.dash = match e.attr(DRAW, "stroke") {
-                    Some("dash") => Some(
-                        e.attr(DRAW, "stroke-dash")
-                            .and_then(|n| self.dashes.get(n))
-                            .cloned(),
-                    ),
+                    Some("dash") => Some(e.attr(DRAW, "stroke-dash").and_then(|n| {
+                        let (dash, lengths) = self.dashes.get(n)?;
+                        Some(match (lengths, p.stroke_width) {
+                            (true, Some(w)) if w > 0 => {
+                                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                                let part =
+                                    |v: u32| (i64::from(v) * 12_700 / w).clamp(0, 1_000_000) as u32;
+                                OdpDash {
+                                    dots1_length: part(dash.dots1_length),
+                                    dots2_length: part(dash.dots2_length),
+                                    distance: part(dash.distance),
+                                    ..dash.clone()
+                                }
+                            }
+                            _ => dash.clone(),
+                        })
+                    })),
                     Some(_) => Some(None),
                     None => None,
                 };
                 // §20.120 / §20.118 markers with their widths (§20.121 / §20.119).
                 let marker = |name: &str, width: &str| {
                     let (kind, aspect) = self.markers.get(e.attr(DRAW, name)?)?;
-                    let w = emu(e.attr(DRAW, width)).unwrap_or(76_200);
+                    // Without a width three times the line's.
+                    let w = emu(e.attr(DRAW, width))
+                        .unwrap_or_else(|| p.stroke_width.map_or(76_200, |w| w * 3));
                     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
                     let length = (w as f64 * aspect).round() as i64;
                     Some(OdpMarker {
@@ -1112,6 +1295,13 @@ impl Styles {
                 };
                 if e.is(STYLE, "drawing-page-properties") {
                     p.page_hidden = e.attr(PRESENTATION, "visibility").map(|v| v == "hidden");
+                    let yes = |a: &str| e.attr(PRESENTATION, a).map(|v| v == "true");
+                    p.master_shapes = yes("background-objects-visible");
+                    p.feet = [
+                        yes("display-date-time"),
+                        yes("display-footer"),
+                        yes("display-page-number"),
+                    ];
                     let smil = |a: &str| e.attr(crate::ns::SMIL, a);
                     let advance = (e.attr(PRESENTATION, "transition-type") == Some("automatic"))
                         .then(|| e.attr(PRESENTATION, "duration").and_then(duration_ms))
@@ -1179,6 +1369,48 @@ impl Styles {
                     // ECMA-376 Part 1, §20.1.10.72 ST_TextFontSize: at most 4000 pt.
                     .map(|tw| tw.min(80_000) * 5);
                 p.color = e.attr(FO, "color").and_then(hex);
+                p.strike = match e.attr(STYLE, "text-line-through-style") {
+                    Some("none") => Some(String::new()),
+                    Some(_) => Some(
+                        match e.attr(STYLE, "text-line-through-type") {
+                            Some("none") => "",
+                            Some("double") => "double",
+                            _ => "single",
+                        }
+                        .into(),
+                    ),
+                    None => None,
+                };
+                p.highlight = e
+                    .attr(FO, "background-color")
+                    .map(|c| hex(c).unwrap_or_default());
+                p.caps = match (e.attr(FO, "text-transform"), e.attr(FO, "font-variant")) {
+                    (Some("uppercase"), _) => Some("all".into()),
+                    (_, Some("small-caps")) => Some("small".into()),
+                    (None, None) => None,
+                    _ => Some(String::new()),
+                };
+                p.letter_spacing = e.attr(FO, "letter-spacing").and_then(|v| {
+                    if v == "normal" {
+                        return Some(0);
+                    }
+                    // A point is 12 700 EMU.
+                    i32::try_from(emu(Some(v))? / 127).ok()
+                });
+                p.text_shadow = e.attr(FO, "text-shadow").map(text_shadow);
+                // §20.384 text-position: how far, then the size of the characters.
+                p.position = e.attr(STYLE, "text-position").and_then(|v| {
+                    Some(match v.split_whitespace().next()? {
+                        "super" => 30,
+                        "sub" => -25,
+                        v => v
+                            .strip_suffix('%')?
+                            .parse::<f64>()
+                            .ok()?
+                            .clamp(-100.0, 100.0)
+                            .round() as i32,
+                    })
+                });
                 p.font = e
                     .attr(STYLE, "font-name")
                     .and_then(|n| self.fonts.get(n).cloned())
@@ -1199,6 +1431,12 @@ impl Styles {
             if e.is(STYLE, "paragraph-properties") {
                 p.margin_left = emu(e.attr(FO, "margin-left"));
                 p.indent = emu(e.attr(FO, "text-indent"));
+                let gap = |a: &str| e.attr(FO, a).and_then(spacing);
+                p.line_spacing = gap("line-height");
+                // A margin in percent is one of the parent style's.
+                let margin = |a: &str| gap(a).filter(|g| matches!(g, OdpSpacing::Points(_)));
+                p.space_before = margin("margin-top");
+                p.space_after = margin("margin-bottom");
                 p.align = e.attr(FO, "text-align").map(|a| {
                     match a {
                         "center" => "ctr",
@@ -1227,6 +1465,26 @@ impl Styles {
         }
         out
     }
+}
+
+/// The preset and its adjust values that the writer put beside the outline.
+fn own_preset(geo: &Element) -> Option<(String, Vec<(String, i64)>)> {
+    let word = |s: &str| {
+        (1..40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    let name = geo.attr(BO, "preset").filter(|n| word(n))?;
+    if matches!(name, "table" | "chart" | "line") {
+        return None;
+    }
+    let adjust = geo.attr(BO, "adjust").unwrap_or_default();
+    let adjust = adjust
+        .split_ascii_whitespace()
+        .filter_map(|p| {
+            let (n, v) = p.split_once('=')?;
+            word(n).then_some((n.to_owned(), v.parse().ok()?))
+        })
+        .collect();
+    Some((name.to_owned(), adjust))
 }
 
 /// DrawingML preset for an enhanced-geometry `draw:type` (ODF §19.145).
@@ -1308,6 +1566,26 @@ pub(crate) fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
     (angle, tr)
 }
 
+/// The steps of `draw:transform` in turn on a point of a shape at the origin: the angle it is
+/// turned by, and where the point comes to when something moves it.
+#[allow(clippy::cast_precision_loss)]
+fn turned(t: &str, point: (f64, f64)) -> (f64, Option<(f64, f64)>) {
+    let mut at = point;
+    let mut moved = false;
+    let mut angle = 0.0;
+    for step in t.split_inclusive(')') {
+        let (a, tr) = transform(step);
+        if let Some((x, y)) = tr {
+            at = (at.0 + x as f64, at.1 + y as f64);
+            moved = true;
+        }
+        let (s, c) = f64::sin_cos(a);
+        at = (at.0 * c + at.1 * s, at.1 * c - at.0 * s);
+        angle += a;
+    }
+    (angle, moved.then_some(at))
+}
+
 /// Most table cells of a deck made by repeating one, a long text counted as several.
 const MAX_REPEATED: usize = 500_000;
 
@@ -1330,10 +1608,138 @@ impl Ctx<'_> {
             "gif"
         } else if data.starts_with(b"BM") {
             "bmp"
+        } else if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
+            "tiff"
+        } else if data.get(40..44) == Some(b" EMF") {
+            // [MS-EMF] 2.3.4.2 EMR_HEADER: its signature.
+            "emf"
+        } else if data.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
+            // [MS-WMF] 2.3.2.3 META_PLACEABLE.
+            "wmf"
         } else {
             return None;
         };
         Some((data, ext.to_owned()))
+    }
+
+    fn fill_picture(&self, p: &Props) -> Option<OdpFillPicture> {
+        let (href, tile) = p.picture.as_ref()?;
+        Some((self.picture(href)?, *tile))
+    }
+
+    /// The formula of a `draw:object` (§14.5 `math:math`), as the MathML document it is.
+    fn formula(&self, o: &Element) -> Option<String> {
+        let dir = o
+            .attr(XLINK, "href")?
+            .trim_start_matches("./")
+            .trim_end_matches('/');
+        let part = format!("{dir}/content.xml");
+        let data = self.pkg.file(&part)?;
+        let root = dom::parse(data, &part).ok()?;
+        (root.ns == MATHML && root.name == "math")
+            .then(|| String::from_utf8_lossy(data).into_owned())
+    }
+
+    /// The chart of a `draw:object`: the document in the package it names.
+    fn chart(&self, o: &Element) -> Option<crate::OdpChart> {
+        let dir = o
+            .attr(XLINK, "href")?
+            .trim_start_matches("./")
+            .trim_end_matches('/');
+        let part = format!("{dir}/content.xml");
+        crate::ods_chart::own_chart(&dom::parse(self.pkg.file(&part)?, &part).ok()?)
+    }
+
+    /// The formatting of text with the properties `p`.
+    fn level(p: &Props) -> OdpLevel {
+        OdpLevel {
+            paragraph: OdpParagraph {
+                align: p.align.clone(),
+                margin_left: p.margin_left,
+                indent: p.indent,
+                line_spacing: p.line_spacing,
+                space_before: p.space_before,
+                space_after: p.space_after,
+                ..OdpParagraph::default()
+            },
+            run: run_of(p),
+        }
+    }
+
+    /// A master page (§16.9): its shapes, and how its placeholders write.
+    fn master(&self, m: &Element) -> OdpMaster {
+        let mut out = OdpMaster::default();
+        self.shapes(m, &mut out.shapes, 0);
+        let bg = self.styles.resolve(m.attr(DRAW, "style-name"));
+        out.background = self.background(&bg);
+        let named = |class: &str| {
+            m.children_named(DRAW, "frame")
+                .find(|f| f.attr(PRESENTATION, "class") == Some(class))
+                .and_then(|f| f.attr(PRESENTATION, "style-name"))
+        };
+        let shown = |class: &str| -> Vec<OdpLevel> {
+            let mut levels: Vec<OdpLevel> = Vec::new();
+            let shape = out
+                .shapes
+                .iter()
+                .find(|s| s.class.as_deref() == Some(class));
+            for p in shape.iter().flat_map(|s| &s.paragraphs) {
+                if usize::from(p.level) == levels.len() && levels.len() < 9 {
+                    let mut run = p.runs.first().cloned().unwrap_or_default();
+                    run.text.clear();
+                    levels.push(OdpLevel {
+                        paragraph: OdpParagraph {
+                            runs: Vec::new(),
+                            ..p.clone()
+                        },
+                        run,
+                    });
+                }
+            }
+            levels
+        };
+        // Without sample text, the style of the placeholder and, for an outline, those named
+        // after it by level (`…outline1`, `…outline2`).
+        let styled = |class: &str| -> Vec<OdpLevel> {
+            let Some(name) = named(class) else {
+                return Vec::new();
+            };
+            let Some(stem) = name.strip_suffix('1').filter(|_| class == "outline") else {
+                return vec![Self::level(&self.styles.resolve(Some(name)))];
+            };
+            (1..=9u8)
+                .map(|n| (n, format!("{stem}{n}")))
+                .take_while(|(_, n)| self.styles.map.contains_key(n))
+                .map(|(n, name)| {
+                    let mut l = Self::level(&self.styles.resolve(Some(&name)));
+                    l.paragraph.level = n - 1;
+                    l
+                })
+                .collect()
+        };
+        let levels = |class: &str| {
+            let l = shown(class);
+            if l.is_empty() {
+                styled(class)
+            } else {
+                l
+            }
+        };
+        let (title, body, subtitle) = (levels("title"), levels("outline"), levels("subtitle"));
+        out.title = title.into_iter().next();
+        (out.body, out.subtitle) = (body, subtitle);
+        out
+    }
+
+    fn background(&self, bg: &Props) -> OdpBackground {
+        OdpBackground {
+            color: match &bg.fill {
+                Paint::Solid(c) => Some(c.clone()),
+                _ => None,
+            },
+            gradient: bg.gradient.clone(),
+            picture: self.fill_picture(bg),
+        }
     }
 
     /// Runs of a paragraph-like element with the inherited `base` style.
@@ -1361,6 +1767,14 @@ impl Ctx<'_> {
                 }
                 Node::Element(e) if e.is(TEXT, "span") => {
                     let p = self.styles.resolve(e.attr(TEXT, "style-name")).over(base);
+                    if let Some(m) = e.attr(crate::ns::BO, "omml") {
+                        out.push(OdpRun {
+                            text: plain_text(e),
+                            omml: Some(m.to_owned()),
+                            ..run_of(&p)
+                        });
+                        continue;
+                    }
                     self.runs(e, &p, out, depth + 1);
                 }
                 Node::Element(e) if e.is(TEXT, "s") => {
@@ -1383,10 +1797,23 @@ impl Ctx<'_> {
                     p.link = e
                         .attr(XLINK, "href")
                         .filter(|h| !h.trim().is_empty())
-                        .map(str::to_owned);
+                        .map(|h| link_from_document(h).to_owned());
                     self.runs(e, &p, out, depth + 1);
                 }
                 Node::Element(e) if e.ns == TEXT && e.name == "note" => {}
+                Node::Element(e) if field_of(e).is_some() => {
+                    let mut shown = Vec::new();
+                    for n in &e.children {
+                        if let Node::Text(t) = n {
+                            shown.push(t.trim());
+                        }
+                    }
+                    out.push(OdpRun {
+                        text: shown.concat(),
+                        field: field_of(e),
+                        ..run_of(base)
+                    });
+                }
                 Node::Element(e) => self.runs(e, base, out, depth + 1),
             }
         }
@@ -1412,11 +1839,12 @@ impl Ctx<'_> {
                     let t = last.text.trim_end_matches(' ').len();
                     last.text.truncate(t);
                 }
-                let level = (at.level > 0)
-                    .then(|| at.style.and_then(|l| self.styles.lists.get(l)))
-                    .flatten()
-                    .and_then(|l| l[usize::from(at.level - 1).min(9)].as_ref());
-                let mark = at.level > 0 && at.mark && level.is_none_or(|l| l.mark);
+                let list = at.style.and_then(|l| self.styles.lists.get(l));
+                let level = list
+                    .filter(|_| at.level > 0)
+                    .and_then(|l| l[usize::from(at.level.max(1) - 1).min(9)].as_ref());
+                // A list style without this level has no mark for it.
+                let mark = at.level > 0 && at.mark && level.map_or(list.is_none(), |l| l.mark);
                 let number = level.filter(|_| mark).filter(|l| l.scheme.is_some());
                 // §20.435: the level's space comes on top of the paragraph's margin.
                 let (margin_left, indent) = match level.and_then(|l| Some((l.indents?, l.replaced)))
@@ -1425,6 +1853,11 @@ impl Ctx<'_> {
                         Some(ps.margin_left.unwrap_or(m)),
                         Some(ps.indent.unwrap_or(i)),
                     ),
+                    // A hanging first line of the paragraph's own is where the label stands
+                    // already: its writer says the place in both.
+                    Some(_) if mark && ps.indent.is_some_and(|i| i < 0) => {
+                        (ps.margin_left, ps.indent)
+                    }
                     // Only the paragraph with the label has its first line at the label.
                     Some(((m, i), false)) => (
                         Some(m + ps.margin_left.unwrap_or(0)),
@@ -1446,6 +1879,13 @@ impl Ctx<'_> {
                         .filter(|n| *n != 1),
                     margin_left,
                     indent,
+                    line_spacing: ps.line_spacing,
+                    space_before: ps.space_before,
+                    space_after: ps.space_after,
+                    bullet_char: level.filter(|_| mark).and_then(|l| l.bullet.clone()),
+                    bullet_font: level.filter(|_| mark).and_then(|l| l.font.clone()),
+                    bullet_color: level.filter(|_| mark).and_then(|l| l.color.clone()),
+                    bullet_size: level.filter(|_| mark).and_then(|l| l.size),
                 });
                 at.mark = false;
             } else if e.is(TEXT, "list") {
@@ -1502,6 +1942,13 @@ impl Ctx<'_> {
                     for s in &mut out[first..] {
                         s.group.insert(0, id);
                     }
+                    if let Some(s) = out.get_mut(first) {
+                        s.group_looks.push(OdpGroup {
+                            number: id,
+                            name: e.attr(DRAW, "name").unwrap_or_default().to_owned(),
+                            alt: alt_of(e),
+                        });
+                    }
                     // A click on the group is one on each of its shapes without one of its own.
                     let (link, action) = click(e);
                     clicked(&mut out[first..], link.as_ref(), action.as_ref());
@@ -1510,9 +1957,14 @@ impl Ctx<'_> {
                 "a" => {
                     self.shapes_with_ids(e, out, ids, depth + 1);
                     let href = e.attr(XLINK, "href").filter(|h| !h.trim().is_empty());
-                    clicked(&mut out[first..], href.map(str::to_owned).as_ref(), None);
+                    clicked(
+                        &mut out[first..],
+                        href.map(|h| link_from_document(h).to_owned()).as_ref(),
+                        None,
+                    );
                 }
-                "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
+                "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "connector"
+                | "polygon" | "polyline" | "path" => {
                     if let Some(s) = self.shape(e, depth) {
                         // An effect on a paragraph targets the paragraph's own id.
                         crate::odp_anim::paragraph_ids(e, out.len(), s.paragraphs.len(), ids);
@@ -1538,7 +1990,19 @@ impl Ctx<'_> {
     /// text.
     fn table(&self, t: &Element, depth: usize) -> OdpTable {
         const MAX_CELLS: usize = 1 << 16;
-        let mut table = OdpTable::default();
+        let uses = |part: &str| t.attr(TABLE, &format!("use-{part}-styles")) == Some("true");
+        let mut table = OdpTable {
+            template: t.attr(TABLE, "template-name").map(str::to_owned),
+            parts: [
+                uses("first-row"),
+                uses("last-row"),
+                uses("first-column"),
+                uses("last-column"),
+                uses("banding-rows"),
+                uses("banding-columns"),
+            ],
+            ..OdpTable::default()
+        };
         if depth > dom::MAX_DEPTH {
             return table;
         }
@@ -1641,6 +2105,10 @@ impl Ctx<'_> {
             .over(&self.styles.resolve(e.attr(DRAW, "style-name")));
         let mut s = OdpShape {
             class: e.attr(PRESENTATION, "class").map(str::to_owned),
+            vacant: e.attr(PRESENTATION, "placeholder") == Some("true"),
+            name: e.attr(DRAW, "name").unwrap_or_default().to_owned(),
+            alt: alt_of(e),
+            columns: style.columns.filter(|(n, _)| *n > 1),
             fill: style.fill.clone(),
             stroke: style.stroke.clone(),
             stroke_width: style.stroke_width,
@@ -1661,6 +2129,13 @@ impl Ctx<'_> {
             marker_start: style.marker_start.clone(),
             marker_end: style.marker_end.clone(),
             shadow: style.shadow.clone().flatten(),
+            no_wrap: style.no_wrap == Some(true),
+            fill_opacity: style.opacity.filter(|o| *o < 100_000),
+            fill_picture: self.fill_picture(&style),
+            insets: style.padding.iter().any(Option::is_some).then(|| {
+                // Left, right, top, bottom in the style.
+                [0, 2, 1, 3].map(|i| style.padding[i].unwrap_or(0).max(0))
+            }),
             ..OdpShape::default()
         };
         (s.link, s.action) = click(e);
@@ -1676,7 +2151,7 @@ impl Ctx<'_> {
         let mut cx = w;
         let mut cy = h;
         match e.name.as_str() {
-            "line" => {
+            "line" | "connector" => {
                 let x1 = emu(e.attr(SVG, "x1")).unwrap_or(0);
                 let y1 = emu(e.attr(SVG, "y1")).unwrap_or(0);
                 let x2 = emu(e.attr(SVG, "x2")).unwrap_or(0);
@@ -1688,6 +2163,24 @@ impl Ctx<'_> {
                 s.flip_h = x2 < x1;
                 s.flip_v = y2 < y1;
                 s.geometry = "line".into();
+                // §19.156 draw:type of a connector; `standard` when it is not said.
+                let kind = e.attr(DRAW, "type").unwrap_or("standard");
+                if e.name == "connector" && kind != "line" && cx > 0 && cy > 0 {
+                    s.geometry = if kind == "curve" {
+                        "curvedConnector3"
+                    } else {
+                        "bentConnector3"
+                    }
+                    .into();
+                    // §19.192 start-glue-point 0 and 2: it leaves upwards or downwards, as the
+                    // preset turned by a quarter does.
+                    if matches!(e.attr(DRAW, "start-glue-point"), Some("0" | "2")) {
+                        s.rotation = 5_400_000;
+                        (x, y) = (x + (cx - cy) / 2, y + (cy - cx) / 2);
+                        (cx, cy) = (cy, cx);
+                        (s.flip_h, s.flip_v) = (y2 < y1, x2 > x1);
+                    }
+                }
                 if s.stroke == Paint::Inherit {
                     s.stroke = Paint::Solid("000000".into());
                 }
@@ -1699,31 +2192,42 @@ impl Ctx<'_> {
                 s.flip_v = geo.and_then(|g| g.attr(DRAW, "mirror-vertical")) == Some("true");
                 let kind = geo.and_then(|g| g.attr(DRAW, "type"));
                 s.geometry = preset_of(kind.unwrap_or("rectangle")).into();
+                if let Some((name, adjust)) = geo.and_then(own_preset) {
+                    (s.geometry, s.adjust) = (name, adjust);
+                } else
                 // A free outline: no shape type of its own, or one this reader has no preset for.
                 if kind.is_none_or(|k| k == "non-primitive" || s.geometry == "rect") {
-                    let view = geo
-                        .and_then(|g| g.attr(SVG, "viewBox"))
-                        .map(|v| {
-                            v.split([' ', ','])
-                                .filter(|t| !t.is_empty())
-                                .filter_map(|t| t.parse::<f64>().ok())
-                                .collect::<Vec<_>>()
-                        })
-                        .filter(|v| v.len() == 4)
-                        .map_or([0.0, 0.0, 21600.0, 21600.0], |v| [v[0], v[1], v[2], v[3]]);
-                    s.path = geo
-                        .and_then(|g| g.attr(DRAW, "enhanced-path"))
-                        .and_then(|d| parse_enhanced_path(d, view, cx, cy));
+                    let own = geo.and_then(|g| crate::odp_geom::outline(g, cx, cy));
+                    if let Some((path, text)) = own {
+                        if !crate::odp_geom::is_box(&path, cx, cy) {
+                            (s.path, s.text_area) = (Some(path), text);
+                        }
+                    }
                 }
+            }
+            "polygon" | "polyline" | "path" => {
+                s.geometry = "rect".into();
+                s.path = crate::odp_geom::drawn(e, cx, cy);
             }
             "frame" => {
                 s.geometry = "rect".into();
                 if let Some(t) = e.child(TABLE, "table") {
                     s.geometry = "table".into();
                     s.table = Some(self.table(t, depth + 1));
+                } else if let Some(c) = e.child(DRAW, "object").and_then(|o| self.chart(o)) {
+                    s.geometry = "chart".into();
+                    s.chart = Some(c);
+                    // What it looks like, for a kind the reader has no chart for.
+                    let href = e.child(DRAW, "image").and_then(|i| i.attr(XLINK, "href"));
+                    s.image = href.and_then(|h| self.picture(h));
+                } else if let Some(m) = e.child(DRAW, "object").and_then(|o| self.formula(o)) {
+                    s.math = Some(m);
                 } else if let Some(img) = e.child(DRAW, "image") {
                     if let Some(href) = img.attr(XLINK, "href") {
                         s.image = self.picture(href);
+                    }
+                    if let (Some(clip), Some((data, _))) = (&style.clip, &s.image) {
+                        s.crop = crate::picture::crop(clip, data).unwrap_or_default();
                     }
                     // §10.4.7 draw:plugin: a clip in the package, the image its poster.
                     s.media = e.child(DRAW, "plugin").and_then(|pl| {
@@ -1743,17 +2247,10 @@ impl Ctx<'_> {
             _ => s.geometry = "rect".into(),
         }
         if let Some(t) = e.attr(DRAW, "transform") {
-            let (angle, tr) = transform(t);
-            if let Some((tx, ty)) = tr {
-                // Centre of the rotated box, then the unrotated box about it.
-                #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-                let (ccx, ccy) = {
-                    let (hw, hh) = (cx as f64 / 2.0, cy as f64 / 2.0);
-                    (
-                        tx as f64 + hw * angle.cos() + hh * angle.sin(),
-                        ty as f64 - hw * angle.sin() + hh * angle.cos(),
-                    )
-                };
+            // Centre of the rotated box, then the unrotated box about it.
+            #[allow(clippy::cast_precision_loss)]
+            let (angle, centre) = turned(t, (cx as f64 / 2.0, cy as f64 / 2.0));
+            if let Some((ccx, ccy)) = centre {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
                 {
                     x = (ccx - cx as f64 / 2.0).round() as i64;
@@ -1778,6 +2275,8 @@ impl Ctx<'_> {
         if e.name == "frame"
             && s.image.is_none()
             && s.table.is_none()
+            && s.chart.is_none()
+            && s.math.is_none()
             && s.paragraphs.is_empty()
             && s.class.is_none()
         {
@@ -1785,6 +2284,51 @@ impl Ctx<'_> {
         }
         Some(s)
     }
+}
+
+/// All text in an element.
+fn plain_text(e: &Element) -> String {
+    fn add(e: &Element, out: &mut String, depth: usize) {
+        for n in &e.children {
+            match n {
+                Node::Text(t) => out.push_str(t),
+                Node::Element(e) if e.is(TEXT, "s") => {
+                    let c = e.attr(TEXT, "c").and_then(|c| c.parse().ok());
+                    out.push_str(&" ".repeat(c.unwrap_or(1usize).clamp(1, 1000)));
+                }
+                Node::Element(e) if e.is(TEXT, "tab") => out.push('\t'),
+                Node::Element(e) if depth < dom::MAX_DEPTH => add(e, out, depth + 1),
+                Node::Element(_) => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    add(e, &mut out, 0);
+    out
+}
+
+/// §14.1 `office:annotation` of a page.
+fn comment(e: &Element) -> OdpComment {
+    use crate::ns::{BO, DC};
+    let of = |name: &str| e.child(DC, name).map(plain_text).unwrap_or_default();
+    let lines: Vec<String> = e
+        .elements()
+        .filter(|p| p.ns == TEXT)
+        .map(plain_text)
+        .collect();
+    OdpComment {
+        author: of("creator"),
+        date: of("date"),
+        text: lines.join("\n"),
+        pos: emu(e.attr(SVG, "x")).zip(emu(e.attr(SVG, "y"))),
+        reply: e.attr(BO, "reply") == Some("true"),
+        resolved: e.attr(BO, "resolved") == Some("true"),
+    }
+}
+
+/// Title and description of a shape or group (§10.3.17 `svg:title`, §10.3.18 `svg:desc`).
+fn alt_of(e: &Element) -> [String; 2] {
+    ["title", "desc"].map(|n| e.child(SVG, n).map(plain_text).unwrap_or_default())
 }
 
 /// Address and action of the click listener of a shape or group (§10.3.19
@@ -1805,7 +2349,7 @@ fn click(e: &Element) -> (Option<String>, Option<String>) {
         Some("show") => (
             l.attr(XLINK, "href")
                 .filter(|h| !h.trim().is_empty())
-                .map(str::to_owned),
+                .map(|h| link_from_document(h).to_owned()),
             None,
         ),
         Some(a) => (None, SHOW_ACTIONS.contains(&a).then(|| a.to_owned())),
@@ -1871,12 +2415,39 @@ fn linked<'a>(e: &Element, base: &'a Props) -> std::borrow::Cow<'a, Props> {
     }
 }
 
-fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
-    if text.is_empty() {
-        return;
+/// The field an element stands for.
+fn field_of(e: &Element) -> Option<OdpField> {
+    let fixed = e.attr(TEXT, "fixed") == Some("true");
+    match (e.ns.as_str(), e.name.as_str()) {
+        (TEXT, "page-number") => Some(OdpField::PageNumber),
+        (TEXT, "date" | "time") if !fixed => Some(OdpField::Date),
+        (PRESENTATION, "date-time") => Some(OdpField::Date),
+        (PRESENTATION, "footer") => Some(OdpField::Footer),
+        _ => None,
     }
-    let run = OdpRun {
-        text,
+}
+
+/// A run without text.
+/// `fo:text-shadow` (§20.226): how far right and down, then the blur, and the colour
+/// before or after them (black without one); the first of a list.
+fn text_shadow(v: &str) -> Option<(i64, i64, i64, String)> {
+    let first = v.split(',').next()?;
+    let mut lengths = Vec::new();
+    let mut color = None;
+    for part in first.split_whitespace() {
+        match hex(part) {
+            Some(c) => color = Some(c),
+            None => lengths.push(emu(Some(part))?),
+        }
+    }
+    let (dx, dy) = (*lengths.first()?, *lengths.get(1)?);
+    let blur = lengths.get(2).copied().unwrap_or(0).max(0);
+    Some((dx, dy, blur, color.unwrap_or_else(|| "000000".into())))
+}
+
+fn run_of(p: &Props) -> OdpRun {
+    OdpRun {
+        text: String::new(),
         bold: p.bold.unwrap_or(false),
         italic: p.italic.unwrap_or(false),
         underline: p.underline.unwrap_or(false),
@@ -1884,15 +2455,29 @@ fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
         color: p.color.clone(),
         font: p.font.clone(),
         link: p.link.clone(),
-    };
+        position: p.position.unwrap_or(0),
+        shadow: p.text_shadow.clone().flatten(),
+        field: None,
+        strike: p.strike.clone().filter(|v| !v.is_empty()),
+        highlight: p.highlight.clone().filter(|v| !v.is_empty()),
+        caps: p.caps.clone().filter(|v| !v.is_empty()),
+        spacing: p.letter_spacing.unwrap_or(0),
+        omml: None,
+    }
+}
+
+fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
+    if text.is_empty() {
+        return;
+    }
+    let run = OdpRun { text, ..run_of(p) };
     if let Some(last) = out.last_mut() {
-        let same = last.bold == run.bold
-            && last.italic == run.italic
-            && last.underline == run.underline
-            && last.size == run.size
-            && last.color == run.color
-            && last.font == run.font
-            && last.link == run.link;
+        // An equation or field is never the same as text.
+        let same = *last
+            == OdpRun {
+                text: last.text.clone(),
+                ..run.clone()
+            };
         if same {
             last.text.push_str(&run.text);
             return;
@@ -1920,6 +2505,7 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         width: 28 * 360_000,
         height: 15_750 * 360,
         slides: Vec::new(),
+        masters: Vec::new(),
     };
     if let Some(sd) = &styles_doc {
         let layouts: HashMap<&str, &Element> = sd
@@ -1954,21 +2540,102 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         styles: &styles,
         pkg: &pkg,
     };
-    for page in pres.children_named(DRAW, "page") {
+    // Only the masters in use, and of these the ones with something on them.
+    let master_pages: HashMap<&str, &Element> = styles_doc
+        .iter()
+        .filter_map(|sd| sd.child(OFFICE, "master-styles"))
+        .flat_map(|m| m.children_named(STYLE, "master-page"))
+        .filter_map(|m| Some((m.attr(STYLE, "name")?, m)))
+        .collect();
+    let mut masters: HashMap<&str, Option<usize>> = HashMap::new();
+    // §10.9.3.2 presentation:footer-decl and §10.9.3.4 presentation:date-time-decl.
+    let declared = |decl: &str, name: Option<&str>| {
+        pres.children_named(PRESENTATION, decl)
+            .find(|d| name.is_some() && d.attr(PRESENTATION, "name") == name)
+            .filter(|d| d.attr(PRESENTATION, "source") != Some("current-date"))
+            .map(|d| {
+                d.children
+                    .iter()
+                    .filter_map(|n| match n {
+                        Node::Text(t) => Some(t.as_str()),
+                        Node::Element(_) => None,
+                    })
+                    .collect::<String>()
+            })
+    };
+    for (number, page) in (1..).zip(pres.children_named(DRAW, "page")) {
         let mut slide = OdpSlide {
             name: page.attr(DRAW, "name").unwrap_or_default().to_owned(),
             ..OdpSlide::default()
         };
         let bg = styles.resolve(page.attr(DRAW, "style-name"));
+        slide.background_picture = ctx.fill_picture(&bg);
         if let Paint::Solid(c) = bg.fill {
             slide.background = Some(c);
         }
         slide.background_gradient = bg.gradient;
         slide.transition = bg.transition;
         slide.hidden = bg.page_hidden == Some(true);
+        slide.hide_master_shapes = bg.master_shapes == Some(false);
+        if let Some((name, m)) = page
+            .attr(DRAW, "master-page-name")
+            .and_then(|n| master_pages.get_key_value(n))
+        {
+            slide.master = *masters.entry(name).or_insert_with(|| {
+                let m = ctx.master(m);
+                (!m.shapes.is_empty() || m.background != OdpBackground::default()).then(|| {
+                    deck.masters.push(m);
+                    deck.masters.len() - 1
+                })
+            });
+        }
         let mut ids = Vec::new();
         ctx.shapes_with_ids(page, &mut slide.shapes, &mut ids, 0);
         slide.animations = crate::odp_anim::read_animations(page, &ids);
+        slide.comments = page
+            .elements()
+            .filter(|e| e.name == "annotation" && (e.ns == OFFICE || e.ns == OFFICE_EXT))
+            .take(MAX_SHAPES)
+            .map(comment)
+            .collect();
+        // The date, footer and number of the master this page shows.
+        let feet = ["date-time", "footer", "page-number"];
+        let texts = [
+            declared(
+                "date-time-decl",
+                page.attr(PRESENTATION, "use-date-time-name"),
+            ),
+            declared("footer-decl", page.attr(PRESENTATION, "use-footer-name")),
+        ];
+        let master = slide.master.and_then(|i| deck.masters.get(i));
+        for (class, _) in feet.iter().zip(bg.feet).filter(|(_, on)| *on == Some(true)) {
+            let of_master = master.iter().flat_map(|m| &m.shapes);
+            slide.shapes.extend(
+                of_master
+                    .filter(|s| s.class.as_deref() == Some(class))
+                    .cloned(),
+            );
+        }
+        let runs = slide
+            .shapes
+            .iter_mut()
+            .flat_map(|s| &mut s.paragraphs)
+            .flat_map(|p| &mut p.runs);
+        for r in runs {
+            let text = match r.field {
+                Some(OdpField::PageNumber) => {
+                    r.text = number.to_string();
+                    None
+                }
+                Some(OdpField::Date) => texts[0].clone(),
+                Some(OdpField::Footer) => Some(texts[1].clone().unwrap_or_default()),
+                None => None,
+            };
+            if let Some(t) = text {
+                r.text = t;
+                r.field = None;
+            }
+        }
         if let Some(notes) = page.child(PRESENTATION, "notes") {
             let mut shapes = Vec::new();
             ctx.shapes(notes, &mut shapes, 0);

@@ -130,6 +130,10 @@ pub enum PasteMode {
     /// Keep the source formatting (internal format or HTML).
     #[default]
     Keep,
+    /// Take the destination's definition of the styles both documents have, keep the rest: what
+    /// the desktop word processor does with content of another document unless asked otherwise.
+    /// The same as [`PasteMode::Keep`] within a document.
+    Styles,
     /// Take the destination's formatting, keep bold/italic/underline/strike/sub/sup.
     Merge,
     /// Unformatted text.
@@ -382,6 +386,23 @@ fn mark_props(doc: &bo_model::Document, style: &str) -> RunProps {
     }
 }
 
+/// Top-level blocks (section, index) that refer to footnote `id` (§17.11.14
+/// footnoteReference).
+fn footnote_blocks(doc: &bo_model::Document, id: i32) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = body_paragraphs(doc)
+        .iter()
+        .filter(|path| {
+            para_at(doc, path).is_some_and(|p| {
+                (p.runs.iter().flat_map(|r| &r.content))
+                    .any(|c| matches!(c, RunContent::FootnoteRef(n) if *n == id))
+            })
+        })
+        .filter_map(|path| Some((*path.first()?, *path.get(1)?)))
+        .collect();
+    out.dedup();
+    out
+}
+
 impl Session {
     /// Page setup of the section holding the caret.
     pub fn section_state(&self) -> SectionState {
@@ -631,24 +652,59 @@ impl Session {
         blocks: Vec<Block>,
     ) -> Result<()> {
         self.edit(|tx, sel| {
-            let old = tx.doc.sections.get(si).cloned().ok_or(EditError::BadPath)?;
-            let mut new = old.clone();
-            let set = if header {
-                &mut new.headers
-            } else {
-                &mut new.footers
-            };
-            *hf_slot_mut(set, v) = Some(blocks);
-            if new != old {
-                tx.push(Op::Sections {
+            let s = tx.doc.sections.get(si).ok_or(EditError::BadPath)?;
+            let set = if header { &s.headers } else { &s.footers };
+            let old = hf_slot(set, v).cloned();
+            if old.as_ref() != Some(&blocks) {
+                tx.push(Op::HeaderFooter {
                     index: si,
-                    remove: vec![old],
-                    insert: vec![new],
+                    header,
+                    variant: v,
+                    old,
+                    new: Some(blocks),
                 })?;
             }
             Ok(sel)
         })?;
         Ok(())
+    }
+
+    /// The last step (`undo`), or the next one to redo, changes headers, footers or how pages
+    /// take them, and no text of the document: which header (`true`) or footer it changes, with
+    /// its section, or `None` inside when it is neither alone.
+    pub fn header_step(&self, undo: bool) -> Option<Option<(usize, bool)>> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        let mut place = None;
+        let mut found = false;
+        for op in &stack.last()?.ops {
+            match op {
+                Op::HeaderFooter { index, header, .. } => {
+                    found = true;
+                    place = Some((*index, *header));
+                }
+                Op::Sections {
+                    index,
+                    remove,
+                    insert,
+                } if remove.len() == insert.len()
+                    && remove.iter().zip(insert).all(|(a, b)| a.blocks == b.blocks) =>
+                {
+                    found = true;
+                    for (i, (a, b)) in remove.iter().zip(insert).enumerate() {
+                        if a.headers != b.headers {
+                            place = Some((index + i, true));
+                        } else if a.footers != b.footers {
+                            place = Some((index + i, false));
+                        }
+                    }
+                }
+                Op::EvenAndOddHeaders { .. } => found = true,
+                // What the new content brings along.
+                Op::Media { .. } | Op::Styles { .. } | Op::Numbering { .. } => {}
+                _ => return None,
+            }
+        }
+        found.then_some(place)
     }
 
     /// "Link to previous" for a header/footer variant of section `si` (one undo step).
@@ -867,8 +923,21 @@ impl Session {
         if let Some(b) = map.get_mut(&id) {
             *b = blocks;
             self.version += 1;
-            // Not an op: the incremental layout must redo everything.
-            self.changes.mark_all();
+            // Not an op. The page of a footnote follows from the block that refers to it;
+            // endnotes stand at the end of the text.
+            let blocks = if endnote {
+                Vec::new()
+            } else {
+                footnote_blocks(&self.doc, id)
+            };
+            if blocks.is_empty() {
+                self.changes.mark_all();
+                return;
+            }
+            for (si, bi) in blocks {
+                self.changes.splice(si, bi, 1, 1);
+            }
+            self.changes.mark_footnote(id);
         }
     }
 
@@ -1083,32 +1152,39 @@ impl Session {
         if mode == PasteMode::Text {
             let t = match (text.filter(|t| !t.is_empty()), html_src, internal) {
                 (Some(t), _, _) => t.to_owned(),
-                (None, Some(h), _) => blocks_plain(&html::from_html(h)),
+                (None, Some(h), _) => html::from_html(h).plain_text(),
                 (None, None, Some(j)) => blocks_plain(&crate::paste::clip_blocks(j)?),
                 _ => String::new(),
             };
             return self.paste_text(&t);
         }
-        let blocks: Vec<Block> = match (internal, html_src) {
-            // Our own copy, with the notes it references.
-            (Some(j), _) if mode == PasteMode::Keep => return self.paste_internal(j),
+        match (internal, html_src) {
+            // Our own copy, with what it needs.
             (Some(j), _) => {
                 let depth = self.undo.len();
-                let sel = self.paste_clip(j, true)?;
+                let sel = self.paste_clip(j, Some(mode))?;
                 self.link_paste_to_cut(j, depth)?;
-                return Ok(sel);
+                Ok(sel)
             }
-            (None, Some(h)) => html::from_html(h),
-            (None, None) => return self.paste_text(text.unwrap_or("")),
-        };
-        self.paste_as(blocks, mode != PasteMode::Keep)
+            // What a page declares is direct formatting: it is kept with the styles here.
+            (None, Some(h)) => {
+                let merge = (mode == PasteMode::Merge).then_some(mode);
+                self.paste_content(self.clip_of_page(&html::from_html(h)), merge)
+            }
+            (None, None) => self.paste_text(text.unwrap_or("")),
+        }
     }
 
     /// Paste `blocks`; with `merge` their text takes the destination's formatting and keeps its
     /// emphasis (§17.3.2.1 b, i, u, strike, vertAlign). Tables stay tables.
-    pub(crate) fn paste_as(&mut self, mut blocks: Vec<Block>, merge: bool) -> Result<Selection> {
+    pub(crate) fn paste_as(
+        &mut self,
+        mut blocks: Vec<Block>,
+        merge: bool,
+        how: crate::clip_cells::How,
+    ) -> Result<Selection> {
         if !merge {
-            return self.paste_blocks_inner(blocks, false);
+            return self.paste_blocks_inner(blocks, false, how);
         }
         let dest = self.caret_direct_props();
         let doc = &self.doc;
@@ -1152,7 +1228,7 @@ impl Session {
             };
             *p = Paragraph::new(ParaProps { num, ..base }, para::rebuild(atoms));
         });
-        self.paste_blocks_inner(blocks, true)
+        self.paste_blocks_inner(blocks, true, how)
     }
 }
 

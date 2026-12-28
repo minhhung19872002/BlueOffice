@@ -1,8 +1,9 @@
 //! Choosing pages in the Pages panel and dragging them to another place (round 31, BlueEditor
 //! only; a child of `reader_window`). Ctrl+click adds or takes away a page, Shift+click takes
 //! all up to it. The page tools of the panel and Organize › Move Pages do the same as a drag.
-use super::{Panel, PanelRow, ReaderWindow};
+use super::{LinkTarget, OutlineItem, Panel, PanelRow, ReaderWindow};
 use crate::{Input, Key, Painter};
+use bo_render::{PathSeg, Rgba};
 use std::collections::BTreeSet;
 
 /// The chosen pages of the panel, and a drag of them.
@@ -20,6 +21,18 @@ pub(crate) struct Thumbs31 {
     of: Option<(usize, usize)>,
     /// Where Shift+click starts from.
     anchor: Option<usize>,
+    /// Pages a bookmark goes to carry a ribbon (round 38; until the window closes).
+    pub(super) marks: bool,
+}
+
+/// Pages that bookmarks go to, those inside others too.
+fn bookmarked(items: &[OutlineItem], pages: &mut BTreeSet<usize>) {
+    for o in items {
+        if let Some(LinkTarget::Page { index, .. }) = o.target {
+            pages.insert(index);
+        }
+        bookmarked(&o.children, pages);
+    }
 }
 
 /// What [`ReaderWindow::thumb_drag31`] made of an input.
@@ -48,10 +61,95 @@ impl ReaderWindow {
         s.chosen.iter().copied().collect()
     }
 
+    /// Whether a page was chosen in the panel: its tools are grey before (round 36).
+    pub(crate) fn thumb_picked36(&self) -> bool {
+        let s = &self.thumbs31;
+        s.of.is_some() && s.of == self.pages_of31() && !s.chosen.is_empty()
+    }
+
+    /// Whether tool `id` of the panel can be used now.
+    pub(super) fn thumb_tool_on36(&self, id: &str) -> bool {
+        match id {
+            "org.rotateLeft" | "org.rotateRight" => !self.locked33(id) && self.thumb_picked36(),
+            "org.delete" => {
+                let (n, all) = (
+                    self.thumbs31.chosen.len(),
+                    self.view().map_or(0, super::ReaderView::page_count),
+                );
+                !self.locked33(id) && self.thumb_picked36() && n < all
+            }
+            "tool26.insert" => !self.locked33("org.insertBlank"),
+            _ => true,
+        }
+    }
+
     /// Choose `pages` in the Pages panel.
     pub(crate) fn choose_thumbs31(&mut self, pages: impl IntoIterator<Item = usize>) {
         self.thumbs31.of = self.pages_of31();
         self.thumbs31.chosen = pages.into_iter().collect();
+    }
+
+    /// Whether page `i` was chosen in the panel: a band lies behind it, one page alone too.
+    pub(super) fn thumb_band37(&self, i: usize) -> bool {
+        self.thumb_picked36() && self.thumbs31.chosen.contains(&i)
+    }
+
+    /// The band behind a chosen page at `b` and its number (measured at 125 %).
+    pub(super) fn paint_thumb_band37(&self, p: &mut dyn Painter, b: [f32; 4]) {
+        let [x, y, w, h] = b;
+        let (side, top) = (self.px(12.0), self.px(4.0));
+        let r = [x - side, y - top, w + 2.0 * side, h + self.px(28.8)];
+        p.fill_rect(r[0], r[1], r[2], r[3], Rgba(112, 179, 230, 255));
+        super::fill11::dotted(p, r, Rgba(143, 76, 25, 255), 1.0);
+    }
+
+    /// The tool of the panel under the pointer, and its place.
+    pub(super) fn thumb_tool38(&self) -> Option<(&'static str, [f32; 4])> {
+        let (x, y) = self.pointer;
+        let open = self.hover.is_none() && self.panel_open() == Some(Panel::Pages);
+        let mut tools = self.marks9.tools.iter().filter(|_| open);
+        tools.find(|t| super::inside(t.1, x, y)).copied()
+    }
+
+    /// What its tooltip says.
+    pub(super) fn thumb_tip38(&self, id: &str) -> Option<String> {
+        let key = match id {
+            "thumb9.larger" => "pdfMarks9.enlarge",
+            "thumb9.smaller" => "pdfMarks9.reduce",
+            "org.rotateLeft" => "pdfThumbs38.rotateLeft",
+            "org.rotateRight" => "pdfThumbs38.rotateRight",
+            "tool26.insert" => "pdfThumbs38.insert",
+            "org.delete" => "pdfThumbs38.delete",
+            "thumb38.marks" => "pdfThumbs38.marks",
+            _ => return None,
+        };
+        Some(self.t(key))
+    }
+
+    /// The pages that carry a ribbon; none unless the panel's last tool is pressed.
+    pub(crate) fn ribbons38(&self) -> BTreeSet<usize> {
+        let mut pages = BTreeSet::new();
+        if let Some(t) = self.tabs.get(self.active).filter(|_| self.thumbs31.marks) {
+            bookmarked(&t.outline, &mut pages);
+        }
+        pages
+    }
+
+    /// The ribbon at the top left of the thumbnail at `x`, `y`: 12 × 24 px at 125 %, the notch
+    /// 7 px deep.
+    pub(super) fn paint_ribbon38(&self, p: &mut dyn Painter, x: f32, y: f32) {
+        let (l, t) = (x + self.px(2.4).round(), y);
+        let (w, h, notch) = (self.px(9.6).round(), self.px(19.2), self.px(5.6));
+        let ribbon = [
+            PathSeg::M(l, t),
+            PathSeg::L(l + w, t),
+            PathSeg::L(l + w, t + h),
+            PathSeg::L(l + w / 2.0, t + h - notch),
+            PathSeg::L(l, t + h),
+            PathSeg::Z,
+        ];
+        let a = self.theme.accent;
+        p.path(&ribbon, Some(Rgba(a.0, a.1, a.2, 210)), None);
     }
 
     /// Whether the panel shows page `i` as chosen.

@@ -429,6 +429,32 @@ fn header_footer_page_number_and_cover_galleries() {
 }
 
 #[test]
+fn a_page_number_in_a_margin_joins_the_header_and_is_removed() {
+    let mut e = engine(bo_engine::plain_text_document("Thân"));
+    let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));
+    let blocks = list(&r);
+    let key = |name: &str| {
+        let b = blocks.iter().find(|b| b["name"] == name).unwrap();
+        b["key"].as_str().unwrap().to_owned()
+    };
+    for name in ["Đầu trang – Tên tài liệu", "Số trang – Lề phải"] {
+        cmd(
+            &mut e,
+            &json!({"cmd":"insertBuildingBlock","key":key(name),"page":0}),
+        );
+    }
+    let header = |e: &Engine| e.document().unwrap().sections[0].headers.default.clone();
+    let boxes = |h: &[Block]| format!("{h:?}").matches("rightMargin").count();
+    let h = header(&e).unwrap();
+    assert!(format!("{h:?}").contains("[Tên tài liệu]"));
+    assert_eq!(boxes(&h), 1);
+    cmd(&mut e, &json!({"cmd":"removePageNumbers"}));
+    let h = header(&e).unwrap();
+    assert!(format!("{h:?}").contains("[Tên tài liệu]"));
+    assert_eq!(boxes(&h), 0);
+}
+
+#[test]
 fn every_library_block_inserts_and_has_a_preview() {
     let mut e = engine(bo_engine::plain_text_document("Thân"));
     let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));
@@ -551,4 +577,59 @@ fn a_name_being_typed_suggests_its_block() {
         cmd_err(&mut e, &json!({"cmd":"acceptAutoText"})),
         "noAutoText"
     );
+}
+
+/// Save Selection to Header Gallery: the text selected in the open header; a block of the
+/// watermarks joins the header that is there; Remove Header takes it all away, one step.
+#[test]
+fn a_header_is_saved_from_its_own_selection_and_removed() {
+    let mut e = engine(source_doc());
+    cmd(
+        &mut e,
+        &json!({"cmd":"editHeaderFooter","page":0,"header":true}),
+    );
+    cmd(&mut e, &json!({"cmd":"insertText","text":"Kept header"}));
+    cmd(&mut e, &json!({"cmd":"selectAll"}));
+    for (name, gallery) in [("Mine", "hdrs"), ("Behind", "watermarks")] {
+        let r = cmd(
+            &mut e,
+            &json!({"cmd":"saveBuildingBlock","store":"user","spec":spec(name, gallery, "p")}),
+        );
+        assert!(r["error"].is_null(), "{r}");
+    }
+    let header = |e: &Engine| -> Vec<String> {
+        let set = &e.document().unwrap().sections[0].headers;
+        (set.default.iter().flatten())
+            .filter_map(Block::as_paragraph)
+            .map(Paragraph::plain_text)
+            .filter(|t| !t.is_empty())
+            .collect()
+    };
+    let r = cmd(
+        &mut e,
+        &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
+    );
+    assert_eq!(r["story"]["kind"], "header");
+    assert_eq!(header(&e), Vec::<String>::new());
+    cmd(&mut e, &json!({"cmd":"closeHeaderFooter"}));
+    let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));
+    let (mine, behind) = (key_of(&r, "Mine"), key_of(&r, "Behind"));
+    cmd(
+        &mut e,
+        &json!({"cmd":"insertBuildingBlock","key":mine,"page":0}),
+    );
+    assert_eq!(header(&e), ["Kept header"]);
+    cmd(
+        &mut e,
+        &json!({"cmd":"insertBuildingBlock","key":behind,"page":0}),
+    );
+    assert_eq!(header(&e), ["Kept headerKept header"]);
+    let r = cmd(
+        &mut e,
+        &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
+    );
+    assert!(r["story"].is_null());
+    assert_eq!(header(&e), Vec::<String>::new());
+    cmd(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(header(&e), ["Kept headerKept header"]);
 }

@@ -204,6 +204,11 @@ macro_rules! merge_opts {
 pub fn merge_body(base: &mut BodyProps, over: &BodyProps) {
     merge_opts!(base, over; l_ins, t_ins, r_ins, b_ins, anchor, anchor_ctr, wrap, num_col,
         spc_col, rot, vert, autofit);
+    // §21.1.2.1.1 bodyPr@upright (not modelled).
+    if let Some(u) = over.attrs.iter().find(|(n, _)| n == "upright") {
+        base.attrs.retain(|(n, _)| n != "upright");
+        base.attrs.push(u.clone());
+    }
 }
 
 /// Effective bodyPr: master → layout → slide.
@@ -221,6 +226,11 @@ pub fn effective_body(chain: &[&Shape]) -> BodyProps {
 pub fn merge_rpr(base: &mut RunProps, over: &RunProps) {
     merge_opts!(base, over; lang, sz, b, i, u, strike, baseline, spc, cap, line, fill,
         highlight, latin, ea, cs, sym);
+    // The size kerning starts at (`kern`, not modelled).
+    if let Some(k) = over.attrs.iter().find(|(n, _)| n == "kern") {
+        base.attrs.retain(|(n, _)| n != "kern");
+        base.attrs.push(k.clone());
+    }
     // §20.1.8.26 effectLst (kept verbatim): the nearest level that has one, empty for none.
     if let Some(e) = over.extra.iter().find(|e| e.xml.local() == "effectLst") {
         base.extra.retain(|x| x.xml.local() != "effectLst");

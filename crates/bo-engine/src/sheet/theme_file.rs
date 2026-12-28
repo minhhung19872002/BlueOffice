@@ -39,7 +39,7 @@ pub(super) fn parsed_theme(wb: &Workbook) -> Option<bo_model::slide::Theme> {
 }
 
 /// Make `xml` the theme part of the workbook, a new one if it has none.
-fn put_theme_part(wb: &mut Workbook, xml: Vec<u8>) {
+pub(super) fn put_theme_part(wb: &mut Workbook, xml: Vec<u8>) {
     if let Some(i) = part_index(wb) {
         wb.opaque.parts[i].data = xml;
         return;

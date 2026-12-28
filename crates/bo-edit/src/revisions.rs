@@ -591,7 +591,7 @@ fn shape_text(c: &RunContent) -> Option<&Vec<Block>> {
 }
 
 /// Cheap pre-check for [`list`]: any revision mark on a paragraph or run of `blocks`.
-fn blocks_have_revisions(blocks: &[Block]) -> bool {
+pub(crate) fn blocks_have_revisions(blocks: &[Block]) -> bool {
     blocks.iter().any(|b| match b {
         Block::Paragraph(p) => {
             p.props.change.is_some()
@@ -805,6 +805,16 @@ pub fn para_detail(old: &ParaProps, new: &ParaProps) -> Vec<&'static str> {
 /// Which revisions to resolve.
 pub(crate) type Filter<'a> = &'a dyn Fn(i32) -> bool;
 
+/// `doc` with every revision of its main text accepted (`accept`) or rejected.
+#[must_use]
+pub fn resolved(doc: &Document, accept: bool) -> Document {
+    let mut d = doc.clone();
+    for s in &mut d.sections {
+        s.blocks = resolve_blocks(&s.blocks, &|_| true, accept);
+    }
+    d
+}
+
 /// Accept (`accept`) or reject the revisions selected by `f` in a block container.
 /// Paragraphs whose mark disappears are merged with the following paragraph of the
 /// same container (the merged paragraph keeps the following paragraph's properties,
@@ -882,6 +892,10 @@ fn resolve_table(t: &Table, f: Filter<'_>, accept: bool) -> Option<Table> {
         }
     }
     for (row, sp) in t2.rows.iter_mut().zip(&spans) {
+        let lost = (0..row.props.before.cols as usize)
+            .filter(|g| removed.get(*g).copied().unwrap_or(false))
+            .count();
+        row.props.before.cols -= lost as u32;
         let mut cells = Vec::with_capacity(row.cells.len());
         for (mut c, &(s, _)) in std::mem::take(&mut row.cells).into_iter().zip(sp) {
             if gone(&c) {

@@ -56,8 +56,14 @@ const VAL_AX2: u32 = 50_050;
 /// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
 /// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
 /// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
-fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
-    let look = cf::has_text_look(fmt);
+fn rich_sized(
+    out: &mut String,
+    text: &str,
+    bold: bool,
+    sz: Option<u32>,
+    (fmt, plain): (&ChartFormat, Option<bool>),
+) {
+    let look = plain.map_or_else(|| fmt.has_text_look(), |p| !p);
     // Beside default run properties what is left out comes from the chart, not plain 18 pt.
     let sz = sz.or(look.then_some(1_800));
     let attrs = match (bold, sz) {
@@ -98,10 +104,10 @@ fn title(
     bold: bool,
     sz: Option<u32>,
     overlay: bool,
-    fmt: &ChartFormat,
+    look: (&ChartFormat, Option<bool>),
 ) {
     out.push_str("<c:title>");
-    rich_sized(out, text, bold, sz, fmt);
+    rich_sized(out, text, bold, sz, look);
     let _ = write!(out, "<c:overlay val=\"{}\"/></c:title>", u8::from(overlay));
 }
 
@@ -191,12 +197,23 @@ fn series(
     let kind = &p.kind;
     // §21.2.2.19 bubble3D.
     let solid = u8::from(p.flag && *kind == ChartKind::Bubble);
+    let filled = !matches!(
+        kind,
+        ChartKind::Line | ChartKind::Scatter | ChartKind::Radar | ChartKind::Stock
+    );
+    // The line of filled shapes is their border, unless it is all they have.
+    let border = (s.line.as_ref()).filter(|_| filled && fmt.series_fill != SeriesFill::Outline);
     let color = s
         .fill
         .as_ref()
-        .or(s.line.as_ref())
+        .or(s.line.as_ref().filter(|_| border.is_none()))
         .cloned()
         .unwrap_or_else(|| auto_color(fmt, idx));
+    let own_line = cf::OwnLine {
+        width: s.line_w,
+        none: s.no_line,
+        border,
+    };
     let _ = write!(out, "<c:ser><c:idx val=\"{idx}\"/><c:order val=\"{idx}\"/>");
     if s.name.is_some() || s.name_ref.is_some() {
         match &s.name_ref {
@@ -246,10 +263,10 @@ fn series(
             Some(m) => out.push_str(&cf::own_marker(&color, m)),
             None => out.push_str("<c:marker><c:symbol val=\"none\"/></c:marker>"),
         }
-    } else if by_point || auto_series && s.line_w.is_none() && !s.no_line {
+    } else if by_point || auto_series && s.line_w.is_none() && !s.no_line && s.look.is_plain() {
         // Point by point below, or nothing to say.
     } else {
-        let sp = cf::series_sp_pr_w(&color, fmt, line_like, s.line_w, s.no_line);
+        let sp = cf::series_sp_pr_w(&color, fmt, line_like, own_line, &s.look);
         out.push_str(&if own { sp } else { bare(sp) });
     }
     match (kind, &s.marker) {
@@ -299,10 +316,11 @@ fn series(
                     "<c:invertIfNegative val=\"0\"/>"
                 },
                 solid,
-                cf::series_sp_pr(&fill, fmt, false)
+                cf::series_sp_pr_w(&fill, fmt, false, own_line, &s.look)
             );
         }
-    } else {
+    } else if *kind != ChartKind::Surface {
+        // CT_SurfaceSer (§21.2.2.189) has no points of their own.
         for (i, c) in &s.point_fills {
             let _ = write!(
                 out,
@@ -312,13 +330,8 @@ fn series(
         }
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
-    if *kind != ChartKind::Stock {
-        out.push_str(&cf::labels_xml(
-            s.labels.as_ref(),
-            &s.point_labels,
-            kind,
-            p.grouping.as_deref(),
-        ));
+    if !matches!(kind, ChartKind::Stock | ChartKind::Surface) {
+        out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).
     if matches!(
@@ -582,6 +595,27 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
     Some(true)
 }
 
+/// §21.2.2.203 surfaceChart: a surface seen from straight above.
+pub(crate) fn seen_from_above(p: &ChartPlot) -> bool {
+    p.kind == ChartKind::Surface && !p.three_d
+}
+
+/// §21.2.2.13 bandFmts: the colours of a surface by the divisions of its value axis. Without them the
+/// reference spreadsheet paints the whole surface in the colour of the first series.
+fn band_fmts(out: &mut String, p: &ChartPlot, fmt: &ChartFormat) {
+    out.push_str("<c:bandFmts>");
+    for i in 0..15 {
+        let line = cf::OwnLine {
+            width: Some(9_525),
+            ..cf::OwnLine::default()
+        };
+        let look = bo_model::chart_fx::ChartPartLook::default();
+        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, line, &look);
+        let _ = write!(out, "<c:bandFmt><c:idx val=\"{i}\"/>{pr}</c:bandFmt>");
+    }
+    out.push_str("</c:bandFmts>");
+}
+
 /// §21.2.2.74 gapDepth, when it is not the default.
 fn gap_depth(out: &mut String, p: &ChartPlot) {
     if let Some(v) = p.gap_depth {
@@ -606,7 +640,10 @@ fn plot(
     }
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
-    sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
+    sers.push_str(&cf::data_labels(fmt, p));
+    if p.kind == ChartKind::Surface {
+        band_fmts(&mut sers, p, fmt);
+    }
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
         if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {
@@ -726,12 +763,29 @@ fn plot(
         }
         // §21.2.2.198 stockChart with high-low lines (§21.2.2.80) and up/down bars (§21.2.2.218).
         ChartKind::Stock => {
-            let _ = write!(out, "<c:stockChart>{sers}<c:hiLowLines/>");
+            // It has three or four series (CT_StockChart); fewer or more look the same as lines
+            // that are not drawn, with the same high-low lines (§21.2.2.97 lineChart).
+            let stock = (3..=4).contains(&p.series.len());
+            if stock {
+                let _ = write!(out, "<c:stockChart>{sers}<c:hiLowLines/>");
+            } else {
+                let _ = write!(
+                    out,
+                    "<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{sers}<c:hiLowLines/>"
+                );
+            }
             if p.flag {
                 out.push_str("<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
             }
+            if !stock {
+                out.push_str("<c:marker val=\"1\"/>");
+            }
             group_axis_ids(out, secondary);
-            out.push_str("</c:stockChart>");
+            out.push_str(if stock {
+                "</c:stockChart>"
+            } else {
+                "</c:lineChart>"
+            });
         }
         // §21.2.2.203 surfaceChart (wireframe §21.2.2.230).
         ChartKind::Surface => {
@@ -762,7 +816,9 @@ fn plot(
                 t @ ("pos" | "val" | "percent" | "cust") => t,
                 _ => "auto",
             };
-            if p.of_pie.is_some() {
+            // The default is not written: PowerPoint refuses a presentation with `auto` as
+            // corrupt, though the schema allows it (observed).
+            if ty != "auto" {
                 let _ = write!(out, "<c:splitType val=\"{ty}\"/>");
             }
             if let Some(v) = split.pos.filter(|v| v.is_finite() && ty != "cust") {
@@ -851,7 +907,14 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         }
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
-        title(out, t, o.title_bold, o.title_size, false, a.fmt);
+        title(
+            out,
+            t,
+            o.title_bold,
+            o.title_size,
+            false,
+            (a.fmt, o.title_plain),
+        );
     }
     // numFmt: the axis' own format, else linked to the source for a value axis.
     if let Some(code) = o.num_fmt.as_deref().filter(|c| !c.is_empty()) {
@@ -945,6 +1008,27 @@ pub fn parse_chart_part(data: &[u8], part: &str) -> Option<Chart> {
     crate::chart::parse_chart_space(data, part)
 }
 
+/// [`parse_chart_part`] of an extended chart with what its style part (`rels`: the relationships of
+/// `part`, `get`: the parts of the package) says about what the chart leaves open.
+pub fn parse_styled_chart<'a>(
+    data: &[u8],
+    part: &str,
+    rels: impl FnOnce() -> Vec<bo_opc::Relationship>,
+    get: impl FnOnce(&str) -> Option<&'a [u8]>,
+) -> Option<Chart> {
+    let mut chart = parse_chart_part(data, part)?;
+    if chart.plots.iter().any(|p| p.kind.is_ex()) {
+        chart.format.part_style = rels()
+            .iter()
+            .find(|r| r.rel_type == bo_opc::chart_style::REL_STYLE)
+            .and_then(|r| {
+                let name = bo_opc::resolve_target(part, &r.target);
+                crate::chartex::part_style(get(&name)?, &name).map(Box::new)
+            });
+    }
+    Some(chart)
+}
+
 /// The `c:chartSpace` part of `chart` (§21.2.2.29).
 pub fn chart_space_xml(chart: &Chart) -> String {
     chart_space_xml_with(chart, None)
@@ -991,7 +1075,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt.title_bold,
                 fmt.title_size,
                 chart.title_overlay,
-                fmt,
+                (fmt, fmt.title_plain),
             );
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
         }
@@ -1119,6 +1203,11 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt,
             },
         );
+        // A surface seen from above has no room for the values: the reference apps write none.
+        let mut val = ax.val.clone();
+        if chart.plots.first().is_some_and(seen_from_above) {
+            val.label_pos.get_or_insert_with(|| "none".into());
+        }
         axis(
             &mut out,
             &AxisSpec {
@@ -1129,7 +1218,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 title: val_title,
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
-                opts: &ax.val,
+                opts: &val,
                 sp_pr: &val_sp,
                 crosses: "autoZero",
                 fmt,
@@ -1231,6 +1320,8 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
         chart.from.col.saturating_add(8),
     ));
     let mut out = String::new();
+    let assigned = escape(chart.macro_name.as_deref().unwrap_or_default());
+    let descr = crate::chart_alt::attribute(chart.descr.as_deref());
     let _ = write!(
         out,
         "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>",
@@ -1250,7 +1341,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
         let (req, req_ns) = crate::chartex::requires(chart.plots.first().map(|p| &p.kind));
         let _ = write!(
             out,
-            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{req}=\"{req_ns}\" Requires=\"{req}\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{cx}\"><cx:chart xmlns:cx=\"{cx}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"1100\"/><a:t>{}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor>",
+            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{req}=\"{req_ns}\" Requires=\"{req}\"><xdr:graphicFrame macro=\"{assigned}\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{cx}\"><cx:chart xmlns:cx=\"{cx}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"vi-VN\" sz=\"1100\"/><a:t>{}</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor>",
             escape(rel_id),
             escape("Biểu đồ mở rộng (chartex): cần ứng dụng hỗ trợ để hiển thị.")
         );
@@ -1258,7 +1349,7 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
     }
     let _ = write!(
         out,
-        "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
+        "<xdr:graphicFrame macro=\"{assigned}\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{shape_id}\" name=\"Chart {shape_id}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
         escape(rel_id)
     );
     out
@@ -1329,7 +1420,7 @@ pub fn add_relationships(
 
 /// The drawing part and relationship id anchoring chart `index` of `sheet`
 /// (a chart read from the file).
-fn chart_anchor(wb: &Workbook, sheet: usize, index: usize) -> Option<(String, String)> {
+pub(crate) fn chart_anchor(wb: &Workbook, sheet: usize, index: usize) -> Option<(String, String)> {
     let ws = wb.sheets.get(sheet)?;
     let chart = ws.charts.get(index)?;
     if chart.part.is_empty() || chart.unplaced {
@@ -1373,7 +1464,7 @@ pub(crate) fn relationship_targets(text: &str) -> Vec<(String, String)> {
 /// Byte range of the drawing anchor (§20.5.2.1 absoluteAnchor, §20.5.2.24
 /// oneCellAnchor, §20.5.2.33 twoCellAnchor) holding the chart with `rel_id`,
 /// with the anchor's qualified name.
-fn anchor_span(text: &str, rel_id: &str) -> Option<(usize, usize, String)> {
+pub(crate) fn anchor_span(text: &str, rel_id: &str) -> Option<(usize, usize, String)> {
     anchor_span_of(text, &format!(":id=\"{rel_id}\""))
 }
 
@@ -1856,6 +1947,35 @@ pub fn add_chart_parts(wb: &mut Workbook, parts: &ChartParts) -> Option<String> 
 mod tests {
     use super::*;
     use bo_model::sheet::CellRef;
+
+    /// §21.2.2.198 stockChart holds three or four series; other numbers are a line chart with
+    /// high-low lines, which looks the same.
+    #[test]
+    fn stock_charts_of_few_series_are_line_charts() {
+        for n in 1..=5 {
+            let p = ChartPlot {
+                kind: ChartKind::Stock,
+                series: vec![ChartSeries::default(); n],
+                flag: true,
+                ..ChartPlot::default()
+            };
+            let mut out = String::new();
+            plot(&mut out, &p, 0, &ChartFormat::default(), false, false, None);
+            let stock = n == 3 || n == 4;
+            assert_eq!(out.contains("<c:stockChart>"), stock, "{n}: {out}");
+            assert_eq!(out.ends_with("</c:lineChart>"), !stock, "{n}: {out}");
+            assert!(out.contains("<c:hiLowLines/><c:upDownBars>"), "{n}: {out}");
+            // It is read again as the stock chart it is.
+            let chart = Chart {
+                plots: vec![p],
+                ..Chart::default()
+            };
+            let xml = chart_space_xml(&chart);
+            let read = parse_chart_part(xml.as_bytes(), "/xl/charts/chart1.xml").unwrap();
+            assert_eq!(read.plots[0].kind, ChartKind::Stock, "{n}: {xml}");
+            assert_eq!(read.plots[0].series.len(), n);
+        }
+    }
 
     // source: [MS-XLSX] sle:slicer / tsle:timeslicer frames; ECMA-376 Part 1, §20.5.2.33
     #[test]

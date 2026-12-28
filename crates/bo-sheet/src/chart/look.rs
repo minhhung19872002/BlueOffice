@@ -2,13 +2,41 @@
 //! a [`ChartFormat`] (series treatment, chart and plot area, gridlines, text, data labels) as
 //! the renderer uses them, and the painting of filled series shapes.
 
-use super::{fmt_num, Align, ColorFn, LabelFn, AXIS, GRID};
+use super::ex_style::{self, ExStyle, Tone, Words};
+use super::fx::Fx;
+use super::{fmt_num, Align, ColorFn, LabelFn, Place, AXIS, GRID};
 use crate::numfmt::Locale;
+use bo_model::chart_fx::style_shadow;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
-use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
+use bo_model::sheet::ChartColor;
+use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// EMU per point.
 const EMU_PT: f64 = 12_700.0;
+
+/// The line around the parts of an extended chart.
+#[derive(Clone)]
+pub(crate) enum PartLine {
+    None,
+    /// A colour, which may be made of that of the part itself, and a width in points.
+    Of(Tone, f64),
+}
+
+impl PartLine {
+    /// The line of colour `c` (`None` = no line), `w` EMU wide.
+    pub(crate) fn told(c: Option<&ChartColor>, w: u32, color: &ColorFn<'_>) -> PartLine {
+        let w = (f64::from(w) / EMU_PT).clamp(0.0, 12.0);
+        c.map_or(PartLine::None, |c| PartLine::Of(Tone::new(c, color), w))
+    }
+
+    /// The colour and the width around a part filled with `fill`.
+    pub(crate) fn around(&self, fill: Rgba) -> Option<(Rgba, f64)> {
+        match self {
+            PartLine::None => None,
+            PartLine::Of(c, w) => Some((c.on(fill), *w)),
+        }
+    }
+}
 
 /// The look of one chart.
 #[derive(Clone)]
@@ -16,14 +44,29 @@ pub(crate) struct Look {
     pub fill: SeriesFill,
     pub outline: Option<Rgba>,
     pub outline_w: f64,
+    /// The line around the parts of an extended chart ([`ChartFormat::part_line`]).
+    pub part_line: PartLine,
+    /// What the style part of an extended chart says.
+    pub ex: Option<Box<ExStyle>>,
+    /// Series of an extended chart that have a fill of their own, which goes before the style part.
+    pub plain: Vec<bool>,
+    /// The parts of the chart are boxes.
+    pub boxes: bool,
     pub line_w: f64,
     pub markers: bool,
     pub shadow: bool,
+    /// The shadow of the chart's style, where some series has effects of its own.
+    pub own_shadow: Vec<bo_model::slide::Effect>,
     /// Gap between bar groups as a share of a bar (§21.2.2.75 gapWidth / 100).
     pub gap: f64,
     pub chart_fill: Option<Rgba>,
     pub chart_line: Option<Rgba>,
-    pub area_shadow: bool,
+    /// Dash of the border, effects and bevel of the chart area.
+    pub area_fx: super::fx::Fx,
+    /// Effects and bevel of the plot area.
+    pub plot_fx: super::fx::Fx,
+    /// Dash of the gridlines.
+    pub grid_fx: super::fx::Fx,
     pub plot_fill: Option<Rgba>,
     pub grid: Option<Rgba>,
     pub grid_w: Option<f64>,
@@ -58,6 +101,8 @@ pub(crate) struct Look {
     pub page: bool,
     /// On a slide.
     pub slide: bool,
+    /// The plot starts no further left (beside the names of a data table).
+    pub plot_left: f64,
     /// The places of a date axis (§21.2.2.39).
     pub dates: Option<super::date_axis::Dates>,
 }
@@ -73,15 +118,30 @@ impl Look {
             } else {
                 f64::from(f.outline_w) / EMU_PT
             },
+            part_line: PartLine::None,
+            ex: None,
+            plain: Vec::new(),
+            boxes: false,
             line_w: f
                 .line_w
                 .map_or(2.0, |w| (f64::from(w) / EMU_PT).clamp(0.25, 12.0)),
             markers: f.markers,
             shadow: f.shadow,
+            own_shadow: Vec::new(),
             gap: f64::from(f.gap_width.unwrap_or(150).min(500)) / 100.0,
             chart_fill: c(&f.chart_fill),
             chart_line: c(&f.chart_line),
-            area_shadow: f.chart_shadow,
+            area_fx: Fx::of(
+                &f.area_look,
+                &if f.chart_shadow {
+                    style_shadow(true)
+                } else {
+                    Vec::new()
+                },
+                color,
+            ),
+            plot_fx: Fx::of(&f.plot_look, &[], color),
+            grid_fx: Fx::of(&f.grid_look, &[], color),
             plot_fill: c(&f.plot_fill),
             grid: c(&f.grid_color),
             grid_w: f.grid_w.map(|w| f64::from(w) / EMU_PT),
@@ -106,6 +166,7 @@ impl Look {
             classic: false,
             page: false,
             slide: false,
+            plot_left: 0.0,
             dates: None,
         }
     }
@@ -160,59 +221,72 @@ impl Look {
 
     /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…)
     /// says nothing about: a white area in a light frame in documents and on sheets; 9 pt text and a
-    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high).
-    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool) {
+    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high). The text is a
+    /// 65 % tint of the theme's text colour (#595959), lines and frame are one of 15 % (#D9D9D9) and
+    /// .75 pt wide, on sheets and on slides alike.
+    ///
+    /// Where the file has a style part, that says all of this.
+    pub(crate) fn extended(
+        &mut self,
+        f: &ChartFormat,
+        (place, tree): (Place, bool),
+        color: &ColorFn<'_>,
+    ) {
+        let framed = place == Place::Sheet;
+        let own = f
+            .part_line
+            .as_ref()
+            .map(|(c, w)| PartLine::told(c.as_ref(), *w, color));
+        if let Some(s) = &f.part_style {
+            let mut ex = ExStyle::new(s, self.font, color);
+            if place == Place::Slide {
+                ex.leave_out(s.area_optional);
+            }
+            self.part_line = ex_style::part_line(own, s, color);
+            self.title_font
+                .get_or_insert(ex_style::size(Some(&ex), Words::Title, 14.0));
+            self.font.get_or_insert(9.0);
+            if self.chart_line.is_none() && !f.chart_no_line {
+                if let Some((c, w)) = ex.area_line {
+                    self.chart_line = Some(c);
+                    self.frame_w = w;
+                }
+            }
+            if let Some((c, w)) = ex.axis() {
+                self.axis.get_or_insert(c);
+                self.axis_w = Some(w);
+            }
+            self.ex = Some(Box::new(ex));
+            return;
+        }
+        // What a new chart has.
+        self.part_line = own.unwrap_or(if tree {
+            PartLine::Of(Tone::Fixed(Rgba(255, 255, 255, 255)), 1.5)
+        } else {
+            PartLine::None
+        });
+        let grey = |part: i32| {
+            let mods = vec![
+                ("lumMod".to_owned(), part * 1_000),
+                ("lumOff".to_owned(), (100 - part) * 1_000),
+            ];
+            color(Some(&ChartColor::SchemeMod("tx1".into(), mods)), 0)
+        };
+        let light = grey(15);
+        self.text.get_or_insert_with(|| grey(65));
+        self.grid.get_or_insert(light);
+        self.axis.get_or_insert(light);
         if framed {
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
             }
             if !f.chart_no_line && self.chart_line.is_none() {
-                self.chart_line = Some(Rgba(0xC8, 0xCD, 0xD3, 255));
-                self.frame_w = 0.5;
+                self.chart_line = Some(light);
+                self.frame_w = 0.75;
             }
         }
         let font = *self.font.get_or_insert(9.0);
         self.title_font.get_or_insert(font * 14.0 / 9.0);
-    }
-
-    /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,
-    /// around the area only, also when that has no fill (measured on the reference app).
-    pub(crate) fn draw_area_shadow(&self, w: f64, h: f64, out: &mut Vec<Command>) {
-        const BLUR: f32 = 4.0;
-        if !self.area_shadow {
-            return;
-        }
-        let off = (3.0 * std::f64::consts::FRAC_1_SQRT_2) as f32;
-        let (x1, y1, room) = (w as f32, h as f32, off + 2.0 * BLUR);
-        // The area is a hole in the clip: it goes round the other way.
-        let mut around = vec![
-            PathSeg::M(-room, -room),
-            PathSeg::L(x1 + room, -room),
-            PathSeg::L(x1 + room, y1 + room),
-            PathSeg::L(-room, y1 + room),
-            PathSeg::Z,
-        ];
-        around.extend([
-            PathSeg::M(0.0, 0.0),
-            PathSeg::L(0.0, y1),
-            PathSeg::L(x1, y1),
-            PathSeg::L(x1, 0.0),
-            PathSeg::Z,
-        ]);
-        out.push(Command::PushClipPath { segs: around });
-        out.push(Command::BlurPath {
-            segs: vec![
-                PathSeg::M(off, off),
-                PathSeg::L(x1 + off, off),
-                PathSeg::L(x1 + off, y1 + off),
-                PathSeg::L(off, y1 + off),
-                PathSeg::Z,
-            ],
-            color: Rgba(0, 0, 0, 102),
-            radius: BLUR,
-            spread: 0.0,
-        });
-        out.push(Command::PopClip);
     }
 
     /// The chart area outline (`w × h` at the origin, inset by half the line): square corners, or
@@ -250,6 +324,8 @@ impl Look {
     /// Gridlines and axis lines drawn by the plot renderers in their default colours take the
     /// format's colours.
     pub(crate) fn recolor(&self, cmds: &mut [Command]) {
+        let grid = |c: &Command| matches!(c, Command::Line { color, .. } if *color == GRID);
+        let lines: Vec<usize> = (0..cmds.len()).filter(|i| grid(&cmds[*i])).collect();
         let map = |c: &mut Rgba, w: &mut f32| {
             if *c == GRID {
                 if let Some(g) = self.grid {
@@ -275,7 +351,7 @@ impl Look {
                 }
             }
         };
-        for cmd in cmds {
+        for cmd in cmds.iter_mut() {
             match cmd {
                 Command::Line { color, width, .. } => map(color, width),
                 Command::Path {
@@ -283,6 +359,9 @@ impl Look {
                 } => map(&mut s.color, &mut s.width),
                 _ => {}
             }
+        }
+        for i in lines {
+            self.grid_fx.dash(0, &mut cmds[i..=i]);
         }
     }
 
@@ -325,16 +404,10 @@ impl Look {
                 y1: bbox[1] as f32,
                 x2: bbox[0] as f32,
                 y2: bbox[3] as f32,
-                stops: vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: tint(c, 0.4),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: c,
-                    },
-                ],
+                stops: {
+                    let Rgba(r0, g0, b0, a0) = tint(c, 0.4);
+                    super::ex_style::shaded(vec![(0.0, [r0, g0, b0, a0]), (1.0, [r, g, b, c.3])])
+                },
             }),
             SeriesFill::Outline => None,
         };

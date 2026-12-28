@@ -9,9 +9,11 @@ import type {
   FilterSpec,
   SheetCommand,
   SheetHost,
+  SheetIcon,
   SheetRange,
   SpecialCells,
   SpecialKind,
+  SheetObjectLink,
 } from '@blueoffice/platform';
 import { Dialog, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
 import { useState } from 'react';
@@ -19,6 +21,7 @@ import type { SheetEditorState } from './BlueSheetEditor';
 import type { ClearScope } from './cfMenu';
 import type { QuickRule } from './cfPresets';
 import { CfQuickDialog, CfRuleDialog } from './cfRuleDialog';
+import type { CellPlace } from './gridCommands';
 import { GoToSpecialDialog, type SpecialChoice } from './goToSpecial';
 import { SizeDialog } from './homeControls';
 import { MessageBox, Notice } from './messageBox';
@@ -67,7 +70,7 @@ export function nowText(what: 'date' | 'time', language: string, now = new Date(
 }
 
 /** Paste menu: command and what it pastes. */
-const PASTES: readonly [string, PasteChoice][] = [
+export const PASTES: readonly [string, PasteChoice][] = [
   ['edit.pasteFormulas', { kind: 'formulas' }],
   ['edit.pasteFormulasNumbers', { kind: 'formulasNumbers' }],
   ['edit.pasteSource', { kind: 'sourceTheme' }],
@@ -91,6 +94,14 @@ const SPECIALS: readonly [string, SpecialKind][] = [
   ['edit.goConditional', 'conditionalFormats'],
   ['edit.goValidation', 'validation'],
 ];
+/** Cells selected by a key alone. */
+const KEY_SPECIALS: readonly [string, SpecialKind | 'currentRegion'][] = [
+  ['edit.goVisible', 'visible'],
+  ['edit.goArray', 'currentArray'],
+  ['edit.goRegion', 'currentRegion'],
+  ['edit.goRowDifferences', 'rowDifferences'],
+  ['edit.goColumnDifferences', 'columnDifferences'],
+];
 export const PASTE_MENU = ['edit.paste', ...PASTES.map(([id]) => id), 'edit.pasteSpecial'];
 export const FIND_MENU = [
   'edit.find',
@@ -112,28 +123,6 @@ export const FILL_MENU = [
   'data.flashFill',
 ];
 
-/** Side menus of the shortcut menu of cells. */
-export const CELL_MENUS: Readonly<Record<string, readonly string[]>> = {
-  'menu.paste': PASTES.map(([id]) => id),
-  'menu.filter': [
-    'filter.cellValue',
-    'filter.cellColor',
-    'filter.fontColor',
-    '-',
-    'data.filter',
-    'data.reapply',
-    'data.showAllData',
-  ],
-  'menu.sort': [
-    'data.sortAsc',
-    'data.sortDesc',
-    '-',
-    'sort.cellColor',
-    'sort.fontColor',
-    '-',
-    'data.sort',
-  ],
-};
 /** The floating bar over the shortcut menu of cells: ribbon commands. */
 export const MINI_BAR: readonly string[] = [
   'format.fontName',
@@ -190,11 +179,29 @@ export interface GridTools {
   type: (s: SheetEditorState, text: string) => void;
   /** Opens the list of the entries of the column. */
   pickList: () => Promise<void>;
+  openLink: (row: number, col: number) => Promise<void>;
+  /** Opens the link of an object. */
+  followLink: (link: SheetObjectLink) => Promise<void>;
+  selectSheet: (by: 1 | -1) => void;
+  switchWindow: (by: 1 | -1) => void;
 }
 
 /** Holds the latest {@link GridTools} (attached from an effect) for the command registry. */
 export class GridLink {
   private tools: GridTools | null = null;
+  /** The cell the open menu is for. */
+  private at: CellPlace | null = null;
+
+  readonly place = (): CellPlace | null => this.at;
+  readonly setPlace = (at: CellPlace | null): void => {
+    this.at = at;
+  };
+  readonly openLink = async (row: number, col: number): Promise<void> =>
+    this.tools?.openLink(row, col);
+  readonly followLink = async (link: SheetObjectLink): Promise<void> =>
+    this.tools?.followLink(link);
+  readonly selectSheet = (by: 1 | -1): void => this.tools?.selectSheet(by);
+  readonly switchWindow = (by: 1 | -1): void => this.tools?.switchWindow(by);
 
   attach(tools: GridTools): void {
     this.tools = tools;
@@ -277,6 +284,8 @@ export function registerHomeCommands(
     fillDownable: (s: SheetEditorState) => boolean;
     /** The sheet has an AutoFilter. */
     filtering: () => boolean;
+    /** The icon a rule shows in the active cell. */
+    icon: () => SheetIcon | null;
     /** Opens the list of the entries of the column. */
     pickList: (s: SheetEditorState) => Promise<unknown>;
   },
@@ -303,7 +312,7 @@ export function registerHomeCommands(
         text: c.t(`sheetDlg.special.${got}`),
       });
   };
-  for (const [id, kind] of SPECIALS) add(id, special({ kind }), has);
+  for (const [id, kind] of [...SPECIALS, ...KEY_SPECIALS]) add(id, special({ kind }), has);
   for (const [id, kind, key] of LINKED) {
     add(id, special({ kind, same: true }, true), { shortcut: `Ctrl+${key}`, ...has });
     add(`${id}All`, special({ kind }, true), { shortcut: `Ctrl+Shift+${key}`, ...has });
@@ -389,8 +398,9 @@ export function registerHomeCommands(
       cmds.push({ cmd: 'setFilter', sheet: s.sheet, col, row, filter });
       await c.exec(oneStep(cmds));
     };
-  const sortBy = (by: 'cellColor' | 'fontColor') => async (s: SheetEditorState) => {
+  const sortBy = (by: 'cellColor' | 'fontColor' | 'icon') => async (s: SheetEditorState) => {
     const { row, col } = s.selection.active;
+    const icon = by === 'icon' ? c.icon() : null;
     const color = by === 'cellColor' ? s.fmt?.fillColor : s.fmt?.fontColor;
     const range = { r0: row, c0: col, r1: row, c1: col };
     const g = await s.host.exec<{ range: SheetRange; hasHeader: boolean }>({
@@ -398,12 +408,12 @@ export function registerHomeCommands(
       sheet: s.sheet,
       range,
     });
-    if (!g || !color) return;
+    if (!g || !(by === 'icon' ? icon : color)) return;
     await c.exec({
       cmd: 'sort',
       sheet: s.sheet,
       range: g.range,
-      keys: [{ col, by, color }],
+      keys: [icon ? { col, by, iconSet: icon.set, iconId: icon.id } : { col, by, color }],
       hasHeader: g.hasHeader,
     });
   };
@@ -429,6 +439,16 @@ export function registerHomeCommands(
   );
   add('sort.cellColor', sortBy('cellColor'), filled);
   add('sort.fontColor', sortBy('fontColor'), colored);
+  const iconed = { isEnabled: (s: SheetEditorState) => s.hasWorkbook && c.icon() !== null };
+  add(
+    'filter.icon',
+    filterBy(async () => {
+      const icon = c.icon();
+      return icon && { icon };
+    }),
+    iconed,
+  );
+  add('sort.icon', sortBy('icon'), iconed);
   add('insert.today', async (s) => c.type(s, nowText('date', c.language())), has);
   add('insert.now', async (s) => c.type(s, nowText('time', c.language())), has);
 }

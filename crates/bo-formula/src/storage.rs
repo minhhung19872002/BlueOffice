@@ -8,7 +8,10 @@
 
 use std::collections::HashSet;
 
+use crate::ast::{Expr, UnaryOp};
 use crate::functions::function_names;
+use crate::parser::optional_parameter;
+use crate::{format, parse};
 
 /// Functions of ECMA-376 Part 1 (first edition), §18.17.7 — stored without a prefix.
 const ECMA_2006: &str = "ABS ACCRINT ACCRINTM ACOS ACOSH ADDRESS AMORDEGRC AMORLINC AND AREAS ASC ASIN \
@@ -56,7 +59,7 @@ pub fn storage_prefix(name: &str) -> Option<&'static str> {
     });
     if WORKSHEET_ONLY.contains(&name) {
         Some("_xlfn._xlws.")
-    } else if future.contains(name) {
+    } else if future.contains(name) || OPERATORS.iter().any(|o| o.1 == name) {
         Some("_xlfn.")
     } else {
         None
@@ -155,9 +158,44 @@ fn pieces(f: &str) -> Vec<Piece<'_>> {
     out
 }
 
+/// Before an optional parameter where a `LAMBDA` names it; `_xlpm.` stands before its uses.
+const OPTIONAL: &str = "_xlop.";
+
+/// The formula with its optional `LAMBDA` parameters written the other way: `[x]` as `_xlop.x`,
+/// or back; none for a formula without them.
+fn optional_parameters(f: &str, store: bool) -> Option<String> {
+    let mark = if store { "[" } else { OPTIONAL };
+    if !f.contains(mark) || !f.to_ascii_uppercase().contains("LAMBDA") {
+        return None;
+    }
+    let mut found = false;
+    let new = parse(f).ok()?.map(&mut |e| match e {
+        Expr::Call { name, mut args } if name == "LAMBDA" => {
+            let last = args.len().saturating_sub(1);
+            for a in &mut args[..last] {
+                let Expr::Name { sheet: None, name } = a else {
+                    continue;
+                };
+                let other = if store {
+                    optional_parameter(name).map(|n| format!("{OPTIONAL}{n}"))
+                } else {
+                    name.strip_prefix(OPTIONAL).map(|n| format!("[{n}]"))
+                };
+                if let Some(n) = other {
+                    *name = n;
+                    found = true;
+                }
+            }
+            Expr::Call { name, args }
+        }
+        e => e,
+    });
+    found.then(|| format(&new))
+}
+
 /// Strip a storage prefix (case-insensitive) from an identifier.
 fn strip_prefix(id: &str) -> &str {
-    for p in ["_xlfn._xlws.", "_xlfn.", "_xlws.", "_xlpm."] {
+    for p in ["_xlfn._xlws.", "_xlfn.", "_xlws.", "_xlpm.", OPTIONAL] {
         // `get`: a multi-byte character (e.g. Vietnamese `ồ`) may straddle the prefix length.
         if id.len() > p.len() && id.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)) {
             return &id[p.len()..];
@@ -232,9 +270,67 @@ fn parameters(f: &str, list: &[Piece<'_>]) -> HashSet<String> {
     params
 }
 
+/// The operators that files hold as future functions ([MS-XLSX] 2.2.2): `@` before and `#`
+/// after a reference.
+const OPERATORS: [(UnaryOp, &str); 2] = [
+    (UnaryOp::ImplicitIntersection, "SINGLE"),
+    (UnaryOp::SpillRange, "ANCHORARRAY"),
+];
+
+/// The formula with those operators as functions; none for a formula without them.
+fn operators_to_calls(f: &str) -> Option<String> {
+    if !f.contains(['@', '#']) {
+        return None;
+    }
+    let mut found = false;
+    let new = parse(f).ok()?.map(&mut |e| match e {
+        Expr::Unary(op, x) => match OPERATORS.iter().find(|o| o.0 == op) {
+            Some((_, name)) => {
+                found = true;
+                Expr::Call {
+                    name: (*name).into(),
+                    args: vec![*x],
+                }
+            }
+            None => Expr::Unary(op, x),
+        },
+        e => e,
+    });
+    found.then(|| format(&new))
+}
+
+/// The formula with the operators for their functions; none for a formula without them.
+fn calls_to_operators(f: &str) -> Option<String> {
+    let upper = f.to_ascii_uppercase();
+    if !OPERATORS
+        .iter()
+        .any(|(_, n)| upper.contains(&["_XLFN.", n, "("].concat()))
+    {
+        return None;
+    }
+    let mut found = false;
+    let new = parse(f).ok()?.map(&mut |e| match e {
+        Expr::Call { name, mut args } if args.len() == 1 => {
+            match OPERATORS.iter().find(|o| o.1 == name) {
+                Some((op, _)) => {
+                    found = true;
+                    Expr::Unary(*op, Box::new(args.remove(0)))
+                }
+                None => Expr::Call { name, args },
+            }
+        }
+        e => e,
+    });
+    found.then(|| format(&new))
+}
+
 /// Add the storage prefixes of future functions and `LET` / `LAMBDA` parameters.
 #[must_use]
 pub fn to_storage(f: &str) -> String {
+    let calls = operators_to_calls(f);
+    let f = calls.as_deref().unwrap_or(f);
+    let optional = optional_parameters(f, true);
+    let f = optional.as_deref().unwrap_or(f);
     let list = pieces(f);
     let params = parameters(f, &list);
     let mut out = String::with_capacity(f.len() + 8);
@@ -244,7 +340,9 @@ pub fn to_storage(f: &str) -> String {
             Piece::Ident { text, call } => {
                 let bare = strip_prefix(text);
                 let upper = bare.to_uppercase();
-                if params.contains(&upper) {
+                if text.starts_with(OPTIONAL) {
+                    out.push_str(text);
+                } else if params.contains(&upper) {
                     out.push_str("_xlpm.");
                     out.push_str(bare);
                 } else if *call {
@@ -269,6 +367,8 @@ pub fn to_storage(f: &str) -> String {
 /// `_xlfn.`), so stored text survives a round trip unchanged.
 #[must_use]
 pub fn from_storage(f: &str) -> String {
+    let operators = calls_to_operators(f);
+    let f = operators.as_deref().unwrap_or(f);
     let list = pieces(f);
     let params = parameters(f, &list);
     let mut out = String::with_capacity(f.len());
@@ -288,7 +388,7 @@ pub fn from_storage(f: &str) -> String {
             }
         }
     }
-    out
+    optional_parameters(&out, false).unwrap_or(out)
 }
 
 #[cfg(test)]
@@ -351,6 +451,38 @@ mod tests {
             to_storage("IF(LOG10(A1)>1,AB12,0)"),
             "IF(LOG10(A1)>1,AB12,0)"
         );
+    }
+
+    #[test]
+    fn optional_parameters_have_a_prefix_of_their_own() {
+        for (shown, stored) in [
+            (
+                "LAMBDA(a,[b],IF(ISOMITTED(b),a,a+b))(1)",
+                "_xlfn.LAMBDA(_xlpm.a,_xlop.b,IF(_xlfn.ISOMITTED(_xlpm.b),_xlpm.a,_xlpm.a+_xlpm.b))(1)",
+            ),
+            (
+                "SUM(Table1[b])+LAMBDA([b],b)()",
+                "SUM(Table1[b])+_xlfn.LAMBDA(_xlop.b,_xlpm.b)()",
+            ),
+        ] {
+            assert_eq!(to_storage(shown), stored);
+            assert_eq!(from_storage(stored), shown);
+        }
+    }
+
+    #[test]
+    fn operators_are_functions_in_a_file() {
+        for (shown, stored) in [
+            ("@Rates*2", "_xlfn.SINGLE(Rates)*2"),
+            ("SUM(A1#)", "SUM(_xlfn.ANCHORARRAY(A1))"),
+            ("@A1:A5", "_xlfn.SINGLE(A1:A5)"),
+        ] {
+            assert_eq!(to_storage(shown), stored);
+            assert_eq!(from_storage(stored), shown);
+        }
+        for same in ["\"a@b#\"&A1", "T[@Price]", "#REF!+1"] {
+            assert_eq!(to_storage(same), same);
+        }
     }
 
     #[test]

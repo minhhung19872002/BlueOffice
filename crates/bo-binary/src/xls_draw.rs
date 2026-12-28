@@ -7,8 +7,9 @@
 
 use crate::bytes::{i32_at, slice, u16_at, u32_at, utf16};
 use crate::ppt::{children, Hdr};
-use crate::ppt_draw::preset_for;
+use crate::ppt_geom::preset_for;
 use crate::sheet::Lost;
+use crate::turn::{turned_by, Turn};
 use crate::xls::{records, CONTINUE, EOF, OBJ};
 use crate::xls_formula::FormulaCtx;
 use crate::xls_look::Look;
@@ -76,6 +77,8 @@ pub enum Object {
     Element(String),
     /// A chart.
     Chart(Box<Chart>),
+    /// A form control, without its anchor.
+    Control(Box<bo_model::sheet::FormControl>),
 }
 
 /// Pictures of the workbook, by their number in the file, and what shapes have when they do
@@ -182,6 +185,8 @@ pub(crate) fn gallery(data: &[u8]) -> Gallery {
 struct Obj {
     /// FtCmo `ot`.
     kind: u16,
+    /// The whole record, for a control.
+    record: Vec<u8>,
     text: Vec<TextRun>,
     /// TxO: flags and rotation.
     text_flags: u16,
@@ -221,10 +226,17 @@ fn collect(stream: &[u8], pos: usize, look: &Look) -> (Vec<u8>, Vec<Obj>) {
             _ if depth != 1 => continue,
             MSO_DRAWING => drawing.extend_from_slice(rec.data),
             CONTINUE if goes_on => drawing.extend_from_slice(rec.data),
-            OBJ => objects.push(Obj {
-                kind: u16_at(rec.data, 4).unwrap_or(0xFFFF),
-                ..Obj::default()
-            }),
+            OBJ => {
+                let kind = u16_at(rec.data, 4).unwrap_or(0xFFFF);
+                objects.push(Obj {
+                    kind,
+                    record: match kind {
+                        0x07 | 0x0B..=0x14 => rec.data.to_vec(),
+                        _ => Vec::new(),
+                    },
+                    ..Obj::default()
+                });
+            }
             TXO => {
                 let len = |off| u16_at(rec.data, off).map_or(0, usize::from);
                 let (cch, cb_runs) = (len(10), len(12));
@@ -377,7 +389,7 @@ impl Sheet<'_> {
         let (element, first) = match h.typ {
             OA_SP => {
                 let mut s = self.shape(body);
-                // Notes are read with their cells, controls are not read.
+                // Notes are read with their cells.
                 match s.obj.as_ref().map(|o| o.kind) {
                     Some(5) => {
                         let at = s.obj.as_ref().and_then(|o| o.chart);
@@ -391,7 +403,8 @@ impl Sheet<'_> {
                         let object = Object::Chart(Box::new(chart?));
                         return place(&s, object);
                     }
-                    Some(0x07 | 0x0B..=0x14 | 0x19) => return None,
+                    Some(0x07 | 0x0B..=0x14) => return self.control(&s),
+                    Some(0x19) => return None,
                     _ => {}
                 }
                 (self.element(&mut s, None)?, s)
@@ -400,6 +413,23 @@ impl Sheet<'_> {
             _ => return None,
         };
         place(&first, Object::Element(element))
+    }
+
+    /// A form control; the arrows of filters and validation lists are none.
+    fn control(&mut self, s: &Shape) -> Option<Drawn> {
+        let o = s.obj.as_ref()?;
+        let read = crate::xls_control::read(&o.record, &o.text, o.text_flags, self.ctx);
+        let Some(mut c) = read else {
+            // Edit boxes and those of dialog sheets, and damaged ones.
+            if u16_at(&o.record, 8).is_ok_and(|flags| flags & 0x0100 == 0) {
+                self.lost.insert(Lost::Controls);
+            }
+            return None;
+        };
+        if let Some(name) = s.props.text(0x0380) {
+            c.name = name;
+        }
+        place(s, Object::Control(Box::new(c)))
     }
 
     /// A group: its element and the shape that stands for it.
@@ -413,6 +443,11 @@ impl Sheet<'_> {
                 OA_SP => {
                     let mut s = self.shape(body);
                     let at = s.child;
+                    // A group of the drawing part has no place for a control.
+                    if matches!(s.obj.as_ref().map(|o| o.kind), Some(0x07 | 0x0B..=0x14)) {
+                        self.lost.insert(Lost::Controls);
+                        continue;
+                    }
                     inside.extend(self.element(&mut s, at));
                 }
                 OA_SPGR if depth < MAX_DEPTH => {
@@ -429,16 +464,7 @@ impl Sheet<'_> {
         let of = own.inner.unwrap_or([0, 0, 1, 1]);
         let size = |r: [i64; 4]| ((r[2] - r[0]).max(0), (r[3] - r[1]).max(0));
         let (cw, ch) = size(of);
-        let place = own.child.map_or_else(
-            || OPEN_SIZE.to_owned(),
-            |r| {
-                let (w, h) = size(r);
-                format!(
-                    r#"<a:off x="{}" y="{}"/><a:ext cx="{w}" cy="{h}"/>"#,
-                    r[0], r[1]
-                )
-            },
-        );
+        let place = (own.child).map_or_else(|| OPEN_SIZE.to_owned(), |r| own_place(&own, r));
         let out = format!(
             r#"<xdr:grpSp><xdr:nvGrpSpPr>{}<xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm{}>{place}<a:chOff x="{}" y="{}"/><a:chExt cx="{cw}" cy="{ch}"/></a:xfrm></xdr:grpSpPr>{inside}</xdr:grpSp>"#,
             named(&own, "Group"),
@@ -459,18 +485,7 @@ impl Sheet<'_> {
         if let Some(xml) = s.props.data.get(&0x03A9).and_then(|d| own_element(d, s)) {
             return Some(xml);
         }
-        let r = at.unwrap_or_default();
-        let (mut x, mut y) = (r[0], r[1]);
-        let (mut w, mut h) = ((r[2] - r[0]).max(0), (r[3] - r[1]).max(0));
-        // The place of a shape on its side is that of what is seen; the element has its own.
-        if on_its_side(s) {
-            (x, y) = (x + (w - h) / 2, y + (h - w) / 2);
-            (w, h) = (h, w);
-        }
-        let place = match at {
-            Some(_) => format!(r#"<a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>"#),
-            None => OPEN_SIZE.to_owned(),
-        };
+        let place = at.map_or_else(|| OPEN_SIZE.to_owned(), |r| own_place(s, r));
         let xfrm = format!("<a:xfrm{}>{place}</a:xfrm>", turned(s));
         // pib: the number of a picture.
         if let Some(pib) = s.props.get(0x0104).filter(|p| *p > 0) {
@@ -709,7 +724,7 @@ fn place(s: &Shape, object: Object) -> Option<Drawn> {
         anchor,
         keeps_place: flags & 1 != 0,
         keeps_size: flags & 2 != 0,
-        on_its_side: on_its_side(s),
+        on_its_side: turn(s).on_side,
         object,
     })
 }
@@ -731,23 +746,28 @@ fn named(s: &Shape, usual: &str) -> String {
     )
 }
 
-/// Degrees the shape is turned by.
-fn degrees(s: &Shape) -> f64 {
-    let turn = s.props.signed(0x0004).unwrap_or(0) as f64 / 65_536.0;
-    turn.rem_euclid(360.0)
+fn turn(s: &Shape) -> Turn {
+    turned_by(s.props.get(0x0004).unwrap_or(0).cast_signed(), s.flags)
 }
 
-fn on_its_side(s: &Shape) -> bool {
-    let d = degrees(s);
-    (45.0..135.0).contains(&d) || (225.0..315.0).contains(&d)
+/// `off` and `ext` of a member of a group standing at `r`. The place of a shape on its side is
+/// that of what is seen; the element has its own.
+fn own_place(s: &Shape, r: [i64; 4]) -> String {
+    let (mut x, mut y) = (r[0], r[1]);
+    let (mut w, mut h) = (r[2].saturating_sub(x).max(0), r[3].saturating_sub(y).max(0));
+    if turn(s).on_side {
+        (x, y) = (x + (w - h) / 2, y + (h - w) / 2);
+        (w, h) = (h, w);
+    }
+    format!(r#"<a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>"#)
 }
 
 /// Attributes of `a:xfrm`.
 fn turned(s: &Shape) -> String {
     let mut out = String::new();
-    let turn = (degrees(s) * 60_000.0).round();
-    if turn > 0.0 {
-        let _ = write!(out, r#" rot="{turn}""#);
+    let angle = turn(s).angle();
+    if angle != 0 {
+        let _ = write!(out, r#" rot="{angle}""#);
     }
     for (bit, attr) in [(0x40, r#" flipH="1""#), (0x80, r#" flipV="1""#)] {
         out.push_str(if s.flags & bit != 0 { attr } else { "" });
@@ -775,17 +795,7 @@ fn cropped(p: &Props) -> String {
 
 /// The ready-made outline of a shape type.
 fn geometry(s: &Shape) -> String {
-    let name = match s.kind {
-        33 => "bentConnector2",
-        34 => "bentConnector3",
-        35 => "bentConnector4",
-        36 => "bentConnector5",
-        37 => "curvedConnector2",
-        38 => "curvedConnector3",
-        39 => "curvedConnector4",
-        40 => "curvedConnector5",
-        k => preset_for(k),
-    };
+    let name = preset_for(s.kind);
     // How round the corners are: 21600ths of the shorter side.
     let round = (s.props.signed(0x0147)).filter(|_| s.kind == 2);
     let adjust = round.map_or_else(

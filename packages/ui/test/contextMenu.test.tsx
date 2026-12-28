@@ -5,8 +5,10 @@ import {
   CONTEXT_MENUS,
   ContextMenu,
   DOC_MENUS,
+  DOC_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
+  SLIDE_SUBMENUS,
   isContextMenuKey,
   isEntry,
   resolveMenu,
@@ -42,8 +44,14 @@ describe('context menu specs (CORE-UI-003)', () => {
       'edit.copy',
       'edit.paste',
     ]);
-    expect(ids(resolveMenu(DOC_MENUS.table, all))).toContain('table.insertRowAbove');
-    expect(ids(resolveMenu(DOC_MENUS.table, all))).toContain('table.mergeCells');
+    expect(ids(resolveMenu(DOC_MENUS.table, all))).toContain('menu.tableInsert');
+    expect(ids(resolveMenu(DOC_MENUS.cells, all))).toContain('table.mergeCells');
+    expect(ids(resolveMenu(DOC_SUBMENUS['menu.tableInsert']!, all))).toContain(
+      'table.insertRowAbove',
+    );
+    // Every submenu a menu names exists.
+    for (const id of Object.values(DOC_MENUS).flat())
+      if (id.startsWith('menu.')) expect(DOC_SUBMENUS[id]?.length).toBeGreaterThan(1);
     expect(ids(resolveMenu(DOC_MENUS.picture, all))).toContain('picture.change');
     expect(ids(resolveMenu(DOC_MENUS.header, all))).toContain('hf.close');
     expect(ids(resolveMenu(DOC_MENUS.comment, all))).toEqual(
@@ -58,8 +66,10 @@ describe('context menu specs (CORE-UI-003)', () => {
     );
     expect(ids(resolveMenu(SHEET_MENUS.chart, all))).toContain('chart.edit');
     expect(ids(resolveMenu(SLIDE_MENUS.thumbnail, all))).toContain('slide.duplicate');
-    expect(ids(resolveMenu(SLIDE_MENUS.shape, all))).toContain('arrange.front');
-    expect(ids(resolveMenu(SLIDE_MENUS.table, all))).toContain('table.insertColLeft');
+    expect(ids(resolveMenu(SLIDE_MENUS.shape, all))).toContain('menu.front');
+    expect(SLIDE_SUBMENUS['menu.front']).toContain('arrange.front');
+    expect(SLIDE_SUBMENUS['menu.tableInsert']).toContain('table.insertColLeft');
+    expect(ids(resolveMenu(SLIDE_MENUS.section, all))).toContain('section.rename');
     expect(ids(resolveMenu(SLIDE_MENUS.canvas, all))).not.toContain('edit.cut');
   });
 
@@ -145,6 +155,33 @@ describe('ContextMenu', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('picture buttons stand in one row and tell when the pointer or keys are on them', () => {
+    const hover = vi.fn();
+    const tile = (id: string): MenuEntry => ({
+      ...entry(id),
+      tile: true,
+      onHover: (over) => hover(id, over),
+    });
+    const items: MenuLine[] = [{ heading: 'Paste' }, tile('k'), tile('t'), entry('z')];
+    render(<ContextMenu x={10} y={10} items={items} label="Menu" onClose={vi.fn()} />);
+    const menu = screen.getByRole('menu');
+    const now = () => document.activeElement?.getAttribute('data-menu-command');
+    expect(screen.getByRole('menuitem', { name: 't' }).parentElement).toBe(
+      screen.getByRole('menuitem', { name: 'k' }).parentElement,
+    );
+    // The menu that just opened shows nothing yet.
+    expect(hover).not.toHaveBeenCalled();
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    expect(now()).toBe('t');
+    expect(hover.mock.calls).toEqual([['t', true]]);
+    fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    expect(now()).toBe('k');
+    // Down leaves the row.
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(now()).toBe('z');
+    expect(hover.mock.calls.at(-1)).toEqual(['k', false]);
+  });
+
   it('Shift+F10 and the context-menu key open menus', () => {
     const k = { ctrlKey: false, altKey: false, metaKey: false };
     expect(isContextMenuKey({ key: 'F10', shiftKey: true, ...k })).toBe(true);
@@ -184,5 +221,27 @@ describe('ContextMenu', () => {
     fireEvent.keyDown(window, { key: 'Enter' });
     expect(pick).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keys it does not use never reach the object behind it; a letter finds a command', () => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    const items = ['Cut', 'Copy', 'Paste'].map((label) => ({
+      id: label,
+      label,
+      onSelect: vi.fn(),
+    }));
+    render(
+      <div data-testid="page">
+        <ContextMenu x={1} y={1} items={items} label="Menu" onClose={vi.fn()} />
+      </div>,
+    );
+    const page = screen.getByTestId('page');
+    for (const key of ['ArrowRight', 'ArrowLeft', 'Delete', 'c']) fireEvent.keyDown(page, { key });
+    expect(behind).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toContain('Copy');
+    fireEvent.keyDown(page, { key: 'c', ctrlKey: true });
+    expect(behind).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', behind);
   });
 });

@@ -1,5 +1,7 @@
 //! BlueSheet: grid view, GPU grid image and presentation (safe code only; ADR-0018, N6).
-use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
+use crate::win32::close::{
+    self, document_name, own_name, saves_over, write_document, Leave, Question,
+};
 use crate::win32::{self, Handler};
 use bo_engine::{SheetEngine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -36,6 +38,7 @@ fn ui_size(size: f32) -> f32 {
 #[allow(clippy::too_many_lines)]
 pub fn run() -> Result<(), String> {
     let started = Instant::now();
+    bo_engine::sheet::set_stop_check(win32::escape_held);
     let mut engine = SheetEngine::with_bundled_fonts();
     // Interface language: English by default; BLUEOFFICE_LOCALE selects another one.
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
@@ -615,7 +618,7 @@ impl Shell {
         let sheet = self.view.view().sheet();
         if let Ok(bytes) = self.view.view_mut().engine_mut().save("xlsx", sheet) {
             let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(dir.join(format!("{name} (AutoRecover).xlsx")), bytes);
+            let _ = bo_savefile::write(&dir.join(format!("{name} (AutoRecover).xlsx")), &bytes);
         }
     }
 
@@ -773,6 +776,9 @@ impl Shell {
         else {
             return false;
         };
+        if ext == "ods" && !self.accepts_ods_losses() {
+            return false;
+        }
         let sheet = self.view.view().sheet();
         let engine = self.view.view_mut().engine_mut();
         let bytes = if ext == "pdf" {
@@ -803,6 +809,22 @@ impl Shell {
         }
     }
 
+    /// Names what an OpenDocument copy would leave out and asks; true when nothing is lost.
+    fn accepts_ods_losses(&mut self) -> bool {
+        let Ok(lost) = self.view.view_mut().engine_mut().lost_as_ods() else {
+            // The save itself tells what is wrong.
+            return true;
+        };
+        let names: Vec<String> = lost
+            .iter()
+            .filter_map(|f| {
+                let key = serde_json::to_value(f.feature).ok()?;
+                Some(format!("inspect.feature.{}", key.as_str()?))
+            })
+            .collect();
+        close::accept_losses(self.hwnd, APP, self.view.strings(), &names)
+    }
+
     fn browse_open() {
         let filters = [
             (
@@ -825,6 +847,10 @@ impl Shell {
         else {
             return false;
         };
+        let Some(path) = own_name(path, &["xlsx", "xlsm", "xltx", "xltm"], "xlsx") else {
+            // `letter.doc.xlsx` is there too: another name.
+            return self.save_as();
+        };
         if !self.save_to(&path) {
             return false;
         }
@@ -846,10 +872,17 @@ impl Shell {
                     text,
                     html,
                     internal,
-                } => win32::set_clipboard(&text, &html, &internal),
+                } => crate::sheet_clip::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let (_, _, text) = win32::read_clipboard();
-                    redraw |= self.view.paste(text);
+                    let (cells, there) = crate::sheet_clip::read_cells();
+                    redraw |= self.view.paste_forms(
+                        cells.as_deref(),
+                        there.xml.as_deref(),
+                        there.html.as_deref(),
+                        there.text,
+                    );
+                    // Moved cells are not pasted again.
+                    redraw |= self.handle_requests();
                 }
                 Request::New => spawn_self(None),
                 Request::Open => {
@@ -973,6 +1006,7 @@ impl Handler for Shell {
     fn created(&mut self, hwnd: isize, width: u32, height: u32, scale: f32) -> Result<(), String> {
         refresh_text_scale();
         self.hwnd = hwnd;
+        (self.view.view_mut()).set_cut_link(Box::new(crate::sheet_cut::Windows(hwnd)));
         let device = Device::new()?;
         if let Some(f) = self.perf.as_mut() {
             let _ = writeln!(f, r#"{{"input":"driver","name":"{:?}"}}"#, device.driver());
@@ -1056,8 +1090,8 @@ impl Handler for Shell {
             Input::Preedit(_) => "preedit",
         };
         let start = Instant::now();
-        if kind == "release" {
-            // Ctrl while the fill handle is dropped toggles copy / series (MK_CONTROL of
+        if matches!(kind, "press" | "release") {
+            // Ctrl + press adds a range to the selection. Ctrl while the fill handle is dropped toggles copy / series (MK_CONTROL of
             // the mouse message, so posted input carries it too).
             self.view
                 .view_mut()
@@ -1089,6 +1123,21 @@ impl Handler for Shell {
             });
             p.handle += start.elapsed();
             p.count += 1;
+        }
+    }
+
+    fn message(&mut self, kind: usize, data: &str) -> bool {
+        use crate::sheet_cut::{taken, HELD, TAKEN};
+        match kind {
+            HELD => self.view.view_mut().cut_held(data),
+            TAKEN => {
+                let Some((name, place)) = taken(data) else {
+                    return false;
+                };
+                self.dirty = true;
+                self.view.cut_taken(&name, &place)
+            }
+            _ => false,
         }
     }
 

@@ -24,11 +24,12 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
         return Zones::default();
     };
     // An equation is content without a character of its own.
-    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node);
+    let empty =
+        s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node, None);
     let text = if empty {
         s.nv.placeholder.is_some().then_some(p.b)
     } else {
-        lines_box(pres, slide, s, &rich::text_box(p, node), fonts)
+        lines_box(pres, slide, s, &rich::text_box(pres, slide, p, node), fonts)
     };
     Zones {
         text,
@@ -61,9 +62,13 @@ fn lines_box(
             x1 = x1.max(*x);
         }
     }
-    let top = g.lines.first()?.top;
-    let end = g.lines.last().map(|l| l.top + l.height)?;
-    if x1 < x0 {
+    let top = g.lines.iter().map(|l| l.top).fold(f64::MAX, f64::min);
+    let end = g
+        .lines
+        .iter()
+        .map(|l| l.top + l.height)
+        .fold(f64::MIN, f64::max);
+    if x1 < x0 || end < top {
         return None;
     }
     let (cx, cy) = b.to_slide(

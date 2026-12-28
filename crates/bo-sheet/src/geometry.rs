@@ -7,8 +7,8 @@
 //! `Truncate(((256 * width + Truncate(128 / MDW)) / 256) * MDW)`. Pixels are at
 //! 96 dpi (1 px = 0.75 pt).
 
-use crate::cell_layout::wrap_lines;
-use bo_model::sheet::{CellRange, CellRef, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
+use crate::cell_layout::{wrap_lines, wrap_ranges};
+use bo_model::sheet::{CellRange, CellRef, CellValue, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_text::FontManager;
 
 pub use bo_model::sheet::{col_to_letters, letters_to_col};
@@ -21,6 +21,30 @@ pub const PT_PER_PX: f64 = 0.75;
 /// so every column is drawn twice as wide (our choice; the file widths are unchanged).
 pub const SHOW_FORMULAS_WIDTH: f64 = 2.0;
 
+/// Smallest font height in pixels of [`ROW_PX`].
+const ROW_PX_FROM: usize = 10;
+
+/// Height in pixels of a row without a height, by default font and by the font's height in
+/// pixels, 10 to 40: measured black-box in half points on a 120 dpi screen. It hangs on the
+/// pixels alone: Calibri 11 has 15 of them at 96 dpi (20 = 15 pt), 18 at 120 dpi (24 = 14.4 pt)
+/// and 22 at 144 dpi (29 = 14.5 pt).
+#[rustfmt::skip]
+const ROW_PX: [(&str, [u8; 31]); 13] = [
+    ("calibri", [13, 14, 16, 17, 19, 20, 21, 23, 24, 25, 26, 28, 29, 30, 31, 33, 34, 35, 37, 38, 39, 40, 42, 43, 44, 45, 47, 48, 49, 50, 52]),
+    ("calibri light", [13, 14, 16, 17, 19, 20, 21, 23, 24, 25, 26, 28, 29, 30, 31, 33, 34, 35, 37, 38, 39, 40, 42, 43, 44, 45, 47, 48, 49, 50, 52]),
+    ("arial", [13, 14, 16, 17, 18, 19, 20, 22, 23, 24, 25, 27, 28, 29, 31, 31, 33, 34, 35, 36, 38, 39, 40, 41, 42, 44, 45, 46, 48, 49, 50]),
+    ("times new roman", [13, 14, 16, 17, 18, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32, 33, 35, 36, 37, 38, 39, 41, 42, 43, 44, 46, 47, 48, 49, 51]),
+    ("segoe ui", [13, 14, 16, 19, 21, 22, 23, 25, 28, 27, 32, 34, 33, 34, 35, 39, 40, 41, 42, 44, 45, 46, 50, 49, 50, 51, 52, 54, 55, 56, 58]),
+    ("tahoma", [13, 14, 15, 17, 18, 19, 20, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38, 40, 41, 42, 43, 44, 46, 47, 48, 49]),
+    ("verdana", [13, 14, 15, 17, 18, 19, 20, 21, 23, 24, 27, 26, 27, 29, 30, 33, 34, 33, 35, 36, 37, 40, 39, 41, 42, 43, 46, 47, 47, 48, 49]),
+    ("cambria", [13, 14, 16, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 36, 38, 39, 40, 41, 43, 44, 45, 46, 47, 49, 50]),
+    ("courier new", [13, 14, 16, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 30, 32, 33, 34, 35, 37, 38, 39, 40, 42, 43, 44, 46, 47, 48, 49, 51, 52]),
+    ("consolas", [13, 14, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27, 29, 30, 31, 32, 34, 35, 36, 37, 39, 40, 41, 42, 44, 45, 46, 47, 49, 50, 51]),
+    ("century gothic", [13, 14, 19, 18, 21, 22, 23, 22, 23, 24, 25, 26, 27, 28, 32, 33, 34, 35, 36, 38, 39, 38, 41, 42, 42, 44, 45, 46, 47, 48, 51]),
+    ("georgia", [13, 14, 16, 17, 18, 19, 20, 22, 23, 24, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41, 42, 44, 45, 46, 47, 49, 50]),
+    ("trebuchet ms", [13, 14, 20, 20, 19, 22, 24, 24, 24, 25, 27, 28, 29, 30, 31, 33, 34, 37, 38, 38, 39, 40, 41, 43, 45, 45, 46, 48, 50, 50, 51]),
+];
+
 /// Font-derived sheet metrics.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SheetMetrics {
@@ -32,6 +56,9 @@ pub struct SheetMetrics {
     /// (§18.8.1). Measured black-box on paper: 7.56 pt with Calibri 11, 8.28 pt with Arial 10,
     /// whatever the font of the cell.
     pub indent_pt: f64,
+    /// Pixels of a digit and device pixels a point of the screen stored widths are shown for,
+    /// where that is not the 96 dpi one ([`SheetGeometry::for_display`]).
+    pub screen_digit: Option<(f64, f64)>,
 }
 
 impl Default for SheetMetrics {
@@ -41,8 +68,81 @@ impl Default for SheetMetrics {
             mdw_px: 7.0,
             default_row_height_pt: 15.0,
             indent_pt: 7.5,
+            screen_digit: None,
         }
     }
+}
+
+/// Pixels of a row without a height at `ppp` device pixels a point ([`ROW_PX`]; other fonts:
+/// their line and 2 px).
+fn default_row_px(styles: &Stylesheet, fonts: &mut FontManager, ppp: f64) -> f64 {
+    let f = styles.fonts.first();
+    let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
+    let size = f.and_then(|f| f.size).unwrap_or(11.0);
+    row_px(name, size, fonts, ppp)
+}
+
+/// Pixels of a row for a line in the font `name` at `ppp` device pixels a point. A row of several
+/// lines is as many times as high (measured black-box: 162 wrapped rows, three fonts).
+pub(crate) fn row_px(name: &str, size: f64, fonts: &mut FontManager, ppp: f64) -> f64 {
+    let em = (size * ppp).round().clamp(1.0, 1_000.0);
+    let known = ROW_PX
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()))
+        .and_then(|(_, px)| px.get((em as usize).checked_sub(ROW_PX_FROM)?));
+    if let Some(px) = known {
+        return f64::from(*px);
+    }
+    let line = fonts.resolve(name, false, false).map_or(1.22, |face| {
+        let info = fonts.info(face);
+        f64::from(i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap))
+            / f64::from(info.units_per_em.max(1))
+    });
+    (line * em).round() + 2.0
+}
+
+/// Whether a row or the sheet's format says where its text stands (`x14ac:dyDescent`,
+/// [MS-XLSX]): its height was fitted when the file was written.
+fn fitted(attrs: &[bo_model::sheet::RawAttr]) -> bool {
+    attrs.iter().any(|(name, _)| name.ends_with("dyDescent"))
+}
+
+/// Rows of their own height, or hidden, in whole pixels of a screen.
+///
+/// The reference takes heights nobody set from the file only where they were fitted (rows and
+/// format with `dyDescent`, measured black-box): such a row without `ht` has the file's
+/// `defaultRowHeight`, rows not in the file that of the screen. Heights in other files that are
+/// those of the default font follow the screen, and so do all on `paper`.
+fn screen_rows(
+    ws: &Worksheet,
+    metrics: &SheetMetrics,
+    ppp: f64,
+    default: f64,
+    paper: bool,
+) -> Vec<(u32, u32, f64)> {
+    let px = |h: f64| (h * ppp).round() / ppp;
+    let file_default = ws.format.default_row_height;
+    let kept = !paper && fitted(&ws.format.attrs);
+    ws.rows
+        .iter()
+        .filter_map(|(&i, r)| {
+            let kept = kept && fitted(&r.attrs);
+            let size = match r.height {
+                _ if r.hidden => 0.0,
+                Some(h) if r.custom_height || kept => px(h),
+                Some(h)
+                    if file_default.is_none_or(|d| (h - d).abs() < 0.01)
+                        || (h - metrics.default_row_height_pt).abs() < 0.01 =>
+                {
+                    default
+                }
+                Some(h) => px(h),
+                None if kept => px(file_default?),
+                None => return None,
+            };
+            Some((i, i, size))
+        })
+        .collect()
 }
 
 impl SheetMetrics {
@@ -56,6 +156,7 @@ impl SheetMetrics {
                 mdw_px: (size * 7.0 / 11.0).round().max(1.0),
                 default_row_height_pt: size * 15.0 / 11.0,
                 indent_pt: size * 7.5 / 11.0,
+                screen_digit: None,
             };
         };
         let digit_pt = (0..10)
@@ -74,6 +175,7 @@ impl SheetMetrics {
             mdw_px,
             default_row_height_pt: px * PT_PER_PX,
             indent_pt: 3.0 * f64::from(fonts.measure(face, " ", size as f32)),
+            screen_digit: None,
         }
     }
 
@@ -221,6 +323,37 @@ pub struct Rect {
     pub h: f64,
 }
 
+/// Pixels a point of the screen the widths of `ws` were set on, for a digit of `digit_pt` points.
+///
+/// Known (§18.3.1.13): a set width is whole pixels over the digit of the screen in whole pixels,
+/// cut to 1/256, so 88 px at 120 dpi (digit 9 px) are stored as 9.77734375 and 68 px at 96 dpi
+/// (7 px) as 9.7109375; the first of the usual scales that explains all widths is taken.
+/// Known too (black-box at 120 dpi): the reference counts offsets on the screen it runs on, so a
+/// file with widths of 96 dpi has them grow by 1.045 there as well, and its page hangs on the PC.
+/// Assumed: whoever saved a file prints it on the same screen, hence the scale of its widths
+/// (1.074 for 96 dpi, not measured), and 96 dpi where no scale explains them (other writers) or
+/// nothing is set. A default column has 48 pt at both, a wide one is up to 4 % off otherwise.
+fn saved_scale(ws: &Worksheet, digit_pt: f64) -> f64 {
+    const PLAIN: f64 = 96.0 / 72.0;
+    let explains = |ppp: f64| {
+        let mdw = (digit_pt * ppp).round().max(1.0);
+        ws.cols
+            .iter()
+            .filter(|c| !c.hidden)
+            .filter_map(|c| c.width)
+            .chain(ws.format.default_col_width)
+            .all(|w| {
+                let cut = ((w * mdw).round() / mdw * 256.0 + 1e-6).floor() / 256.0;
+                (cut - w).abs() < 1e-6
+            })
+    };
+    [96.0, 120.0, 144.0, 168.0, 192.0]
+        .into_iter()
+        .map(|dpi| dpi / 72.0)
+        .find(|ppp| explains(*ppp))
+        .unwrap_or(PLAIN)
+}
+
 /// Geometry of one worksheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetGeometry {
@@ -230,7 +363,13 @@ pub struct SheetGeometry {
     pub rows: Axis,
     /// Default sizes and font metrics used to convert units.
     pub metrics: SheetMetrics,
+    /// Device pixels a point of the screen lines are broken and numbers fitted for
+    /// ([`crate::fit`]), `None` for paper.
+    pub screen: Option<f64>,
     merges: Vec<CellRange>,
+    /// Columns and rows of the screen where `cols` and `rows` are those of a page
+    /// ([`SheetGeometry::for_print`]).
+    unprinted: Option<(Axis, Axis)>,
 }
 
 impl SheetGeometry {
@@ -289,8 +428,36 @@ impl SheetGeometry {
             cols: Axis::new(col_default, MAX_COLS, cols),
             rows: Axis::new(row_default, MAX_ROWS, rows),
             metrics,
+            screen: Some(crate::fit::PLAIN),
             merges: ws.merges.clone(),
+            unprinted: None,
         }
+    }
+
+    /// The file's geometry with rows in whole pixels of a screen of `ppp` device pixels a point
+    /// at 100 % zoom: rows without a height of their own are as high as the reference has them
+    /// for the default font ([`ROW_PX`]), set heights are rounded. Columns stay as they are, and
+    /// so does paper, which has the heights of the file.
+    pub fn for_screen_rows(
+        ws: &Worksheet,
+        styles: &Stylesheet,
+        fonts: &mut FontManager,
+        ppp: f64,
+    ) -> SheetGeometry {
+        let mut g = Self::new(ws, styles, fonts);
+        if !(ppp.is_finite() && ppp > 0.0) || ws.format.zero_height {
+            return g;
+        }
+        let default = match ws.format.default_row_height {
+            Some(h) if ws.format.custom_height => (h * ppp).round(),
+            _ => default_row_px(styles, fonts, ppp),
+        } / ppp;
+        g.rows = Axis::new(
+            default,
+            MAX_ROWS,
+            screen_rows(ws, &g.metrics, ppp, default, false),
+        );
+        g
     }
 
     /// Geometry as a desktop spreadsheet shows the sheet at `ppp` device pixels per point:
@@ -301,16 +468,22 @@ impl SheetGeometry {
     ///
     /// Rows without a stored height grow to their content as the reference fits them on
     /// opening: wrapped text over the column width, vertical (stacked) and rotated text,
-    /// fonts larger than the default; `text_of` gives a cell's displayed text.
+    /// fonts larger than the default; `text_of` gives a cell's displayed text. Pages (`paper`)
+    /// keep the plain rule for rows of the default font: its line and 2 px.
     pub fn for_display(
         ws: &Worksheet,
         styles: &Stylesheet,
         fonts: &mut FontManager,
         ppp: f64,
+        paper: bool,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
-        if !(ppp.is_finite() && ppp > 0.0) || ws.format.zero_height {
+        if !(ppp.is_finite() && ppp > 0.0) {
+            return g;
+        }
+        g.screen = (!paper).then_some(ppp);
+        if ws.format.zero_height {
             return g;
         }
         let f = styles.fonts.first();
@@ -365,35 +538,16 @@ impl SheetGeometry {
                 })
                 .collect();
             g.cols = Axis::new(g.cols.default, MAX_COLS, cols);
+            g.metrics.screen_digit = Some((mdw, ppp));
         }
         let auto = ((line * ppp).round() + 2.0) / ppp;
         let file_default = ws.format.default_row_height;
         let default = match file_default {
             Some(h) if ws.format.custom_height => (h * ppp).round() / ppp,
-            _ => auto,
+            _ if paper => auto,
+            _ => default_row_px(styles, fonts, ppp) / ppp,
         };
-        let rows = ws
-            .rows
-            .iter()
-            .filter(|(_, r)| r.hidden || r.height.is_some())
-            .map(|(&i, r)| {
-                let size = match r.height {
-                    _ if r.hidden => 0.0,
-                    Some(h) if r.custom_height => (h * ppp).round() / ppp,
-                    // Heights written for the default font follow the display default.
-                    Some(h)
-                        if file_default.is_none_or(|d| (h - d).abs() < 0.01)
-                            || (h - g.metrics.default_row_height_pt).abs() < 0.01 =>
-                    {
-                        default
-                    }
-                    Some(h) => (h * ppp).round() / ppp,
-                    None => default,
-                };
-                (i, i, size)
-            })
-            .collect();
-        let mut rows: Vec<(u32, u32, f64)> = rows;
+        let mut rows = screen_rows(ws, &g.metrics, ppp, default, paper);
         let fitted = Self::fit_rows(ws, styles, fonts, &g, ppp, default, text_of);
         rows.extend(fitted);
         g.rows = Axis::new(default, MAX_ROWS, rows);
@@ -417,6 +571,7 @@ impl SheetGeometry {
         const DOTS: f64 = 600.0 / 72.0;
         /// Pixels a point of the 120 dpi screen the default widths were measured on.
         const SCREEN: f64 = 120.0 / 72.0;
+        self.screen = None;
         let f = styles.fonts.first();
         let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
         let size = f.and_then(|f| f.size).unwrap_or(11.0);
@@ -443,26 +598,43 @@ impl SheetGeometry {
             1.0
         };
         let width = |chars: f64| (chars * mdw).max(0.0) / DOTS * widen;
-        let default = width(ws.format.default_col_width.unwrap_or_else(|| {
+        let default = ws.format.default_col_width.unwrap_or_else(|| {
             // §18.3.1.81 baseColWidth: the digits and the padding, up to a multiple of 8 px.
             let base = f64::from(ws.format.base_col_width.unwrap_or(8));
             let padding = 2.0 * (screen_mdw / 4.0).ceil() + 1.0;
             ((base * screen_mdw + padding) / 8.0).ceil() * 8.0 / screen_mdw
-        }));
-        let cols = ws
-            .cols
-            .iter()
-            .filter(|c| c.hidden || c.width.is_some())
-            .map(|c| {
-                let size = if c.hidden {
-                    0.0
-                } else {
-                    c.width.map_or(default, width)
-                };
-                (c.min, c.max, size)
-            })
-            .collect();
-        self.cols = Axis::new(default, MAX_COLS, cols);
+        });
+        // The same columns on the screen the file was saved on, whose points the offsets of
+        // drawings count in.
+        let saved = saved_scale(ws, digit_pt);
+        let saved_mdw = (digit_pt * saved).round().max(1.0);
+        let on_screen = |chars: f64| {
+            let px = (chars + (128.0 / saved_mdw).trunc() / 256.0) * saved_mdw;
+            px.trunc().max(0.0) / saved * widen
+        };
+        let saved_default = ws.format.default_col_width.unwrap_or_else(|| {
+            let base = f64::from(ws.format.base_col_width.unwrap_or(8));
+            let padding = 2.0 * (saved_mdw / 4.0).ceil() + 1.0;
+            ((base * saved_mdw + padding) / 8.0).ceil() * 8.0 / saved_mdw
+        });
+        let axis = |default: f64, points: &dyn Fn(f64) -> f64| {
+            let cols = ws
+                .cols
+                .iter()
+                .filter(|c| c.hidden || c.width.is_some())
+                .map(|c| {
+                    let size = if c.hidden {
+                        0.0
+                    } else {
+                        points(c.width.unwrap_or(default))
+                    };
+                    (c.min, c.max, size)
+                })
+                .collect();
+            Axis::new(points(default), MAX_COLS, cols)
+        };
+        self.cols = axis(default, &width);
+        self.unprinted = Some((axis(saved_default, &on_screen), self.rows.clone()));
         self
     }
 
@@ -491,13 +663,25 @@ impl SheetGeometry {
                         .is_some_and(|s| s > default_size)
             })
             .collect();
-        if !tall.iter().any(|t| *t) {
+        // Text in several fonts can too, when a part is larger, raised or in another font.
+        let base = styles.fonts.first().and_then(|f| f.name.as_deref());
+        let rich = |c: &bo_model::sheet::Cell| {
+            let CellValue::RichText(runs) = &c.value else {
+                return false;
+            };
+            runs.iter().filter_map(|r| r.font.as_ref()).any(|f| {
+                f.size.is_some_and(|s| s > default_size)
+                    || f.vert_align.as_deref().is_some_and(|v| v != "baseline")
+                    || (f.name.is_some() && f.name.as_deref() != base)
+            })
+        };
+        if !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
             return Vec::new();
         }
         let mut out: Vec<(u32, u32, f64)> = Vec::new();
         let pad = 2.0 * PT_PER_PX;
         for (&(r, c), cell) in &ws.cells {
-            if !tall.get(cell.style as usize).copied().unwrap_or(false)
+            if !(tall.get(cell.style as usize).copied().unwrap_or(false) || rich(cell))
                 || ws
                     .rows
                     .get(&r)
@@ -515,7 +699,7 @@ impl SheetGeometry {
                 .cloned()
                 .unwrap_or_default();
             let size = font.size.unwrap_or(default_size);
-            let name = font.name.unwrap_or_else(|| "Calibri".into());
+            let name = font.name.clone().unwrap_or_else(|| "Calibri".into());
             let Some(face) = fonts.resolve(&name, font.bold, font.italic) else {
                 continue;
             };
@@ -530,7 +714,38 @@ impl SheetGeometry {
             ) * size
                 / upem;
             let align = xf.alignment.clone().unwrap_or_default();
+            let runs = match align.text_rotation {
+                None | Some(0) => crate::rich::runs(cell, &text, &font),
+                _ => None,
+            };
             let need = match align.text_rotation.filter(|r| *r != 0) {
+                None if runs.is_some() => {
+                    let runs = runs.unwrap_or_default();
+                    let indent = f64::from(align.indent.unwrap_or(0)) * g.metrics.indent_pt;
+                    let at = CellRef::new(r, c);
+                    let width =
+                        crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
+                    let screen = g.screen.unwrap_or(ppp);
+                    // Widths matter only where lines are broken.
+                    let fits = if align.wrap_text {
+                        crate::fit::FitFont::new(&font, fonts, screen)
+                            .zip(crate::rich::RichFit::new(&runs, fonts, screen))
+                    } else {
+                        None
+                    };
+                    let room = (fits.as_ref())
+                        .map_or(f64::INFINITY, |(fit, _)| fit.line_room(width - indent));
+                    let mut extent = |r| {
+                        fits.as_ref()
+                            .map_or(0.0, |(_, f)| f.extent(fonts, &text, &r) / screen)
+                    };
+                    let one = text.replace('\n', " ");
+                    let shown = if align.wrap_text { &text } else { &one };
+                    let lines = wrap_ranges(shown, room, &mut extent);
+                    (lines.iter())
+                        .map(|l| crate::rich::line_px(&runs, shown, l, fonts, ppp) / ppp)
+                        .sum()
+                }
                 Some(255) => {
                     let n = text.chars().filter(|c| !c.is_whitespace()).count() as f64;
                     n * line_h + 2.0 * pad
@@ -549,13 +764,24 @@ impl SheetGeometry {
                     let at = CellRef::new(r, c);
                     let width =
                         crate::across::wrap_width(ws, styles, &g.merges, at, &|c| g.col_width(c));
-                    let avail = (width - 2.0 * pad - indent).max(1.0);
-                    let lines = wrap_lines(&text, avail, &mut |t| {
-                        f64::from(fonts.measure(face, t, size as f32))
-                    })
-                    .len();
-                    line_h * lines as f64 + 2.0 * PT_PER_PX
+                    let fit = g
+                        .screen
+                        .and_then(|s| crate::fit::FitFont::new(&font, fonts, s));
+                    if let Some(fit) = fit {
+                        let room = fit.line_room(width - indent);
+                        let mut extent = |t: &str| fit.extent(fonts, t) / ppp;
+                        let lines = wrap_lines(&text, room, &mut extent).len();
+                        row_px(&name, size, fonts, ppp) / ppp * lines as f64
+                    } else {
+                        let avail = (width - 2.0 * pad - indent).max(1.0);
+                        let lines = wrap_lines(&text, avail, &mut |t| {
+                            f64::from(fonts.measure(face, t, size as f32))
+                        })
+                        .len();
+                        line_h * lines as f64 + 2.0 * PT_PER_PX
+                    }
                 }
+                None if g.screen.is_some() => row_px(&name, size, fonts, ppp) / ppp,
                 None => line_h + 2.0 * PT_PER_PX,
             };
             // Whole pixels, as the default height is.
@@ -573,6 +799,22 @@ impl SheetGeometry {
     /// Column width in points (0 if hidden).
     pub fn col_width(&self, col: u32) -> f64 {
         self.cols.size(col)
+    }
+
+    /// How much wider column `col` is than on the screen, which the offsets of drawings in it count
+    /// in: on paper a drawing grows with its columns (measured in the export: a default column
+    /// has 50.18 pt there instead of 48, and 50 pt of a drawing in a wide one 52.28).
+    #[must_use]
+    pub fn stretch(&self, col: u32) -> f64 {
+        let screen = self
+            .unprinted
+            .as_ref()
+            .map_or(0.0, |(cols, _)| cols.size(col));
+        if screen > 0.0 {
+            self.col_width(col) / screen
+        } else {
+            1.0
+        }
     }
 
     /// Row height in points (0 if hidden).
@@ -724,6 +966,63 @@ mod tests {
         assert_eq!(letters_to_col("AB"), Some(27));
     }
 
+    // Slicers from 50 to 68 pt wide, 12 pt into column B: the export has 52.3 to 71.2 pt.
+    #[test]
+    fn drawings_grow_with_the_columns_of_the_page() {
+        let mut fonts = FontManager::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        fonts.add_fonts_from_dir(&dir);
+        let (ws, styles) = (Worksheet::default(), Stylesheet::default());
+        let screen = SheetGeometry::new(&ws, &styles, &mut fonts);
+        let at = |g: &SheetGeometry, col, pt: i64| {
+            crate::shapes::marker(g, CellRef::new(0, col), (pt * 12_700, 0)).0
+        };
+        let wide = |g: &SheetGeometry, end: i64| at(g, 2, end) - at(g, 1, 12);
+        assert!((wide(&screen, 14) - 50.0).abs() < 0.01);
+        let page = screen.for_print(&ws, &styles, &mut fonts);
+        for (end, want) in [(14, 52.32), (22, 60.72), (32, 71.16)] {
+            let got = wide(&page, end);
+            assert!((got - want).abs() < 0.4, "{got} for {want}");
+        }
+        // The offset counts on the screen the width was set on: 88 px at 120 dpi are 52.8 pt (55.2 pt
+        // on the page, measured), 68 px at 96 dpi 51 pt. A width no screen explains counts at 96 dpi.
+        let mut set = |width: f64| {
+            let mut ws = Worksheet::default();
+            ws.cols.push(bo_model::sheet::ColInfo {
+                min: 1,
+                max: 1,
+                width: Some(width),
+                ..Default::default()
+            });
+            let g = SheetGeometry::new(&ws, &styles, &mut fonts);
+            let g = g.for_print(&ws, &styles, &mut fonts);
+            assert!((g.stretch(0) - 1.0454).abs() < 0.003, "{}", g.stretch(0));
+            g.col_width(1) / g.stretch(1)
+        };
+        for (width, points) in [
+            (9.777_343_75, 52.8),
+            (9.710_937_5, 51.0),
+            (50.777_343_75, 274.2),
+            (50.710_937_5, 266.25),
+            (12.3, 64.5),
+        ] {
+            let got = set(width);
+            assert!((got - points).abs() < 0.01, "{width}: {got} for {points}");
+        }
+        // The marker of a point is found again.
+        let (cell, off) = crate::shapes::markers_of(
+            &page,
+            Rect {
+                x: at(&page, 1, 12),
+                y: 0.0,
+                w: 10.0,
+                h: 10.0,
+            },
+        )
+        .0;
+        assert_eq!((cell.col, off.0 / 12_700), (1, 12));
+    }
+
     /// Widths in points measured in the reference's page layout view at 125 % screen scale:
     /// they are whole pixels there (0.6 pt).
     #[test]
@@ -771,6 +1070,97 @@ mod tests {
                 "{name} {size}: {}",
                 g.col_width(1)
             );
+        }
+    }
+
+    /// Heights of rows as the reference has them (`RowHeight` read on a 120 dpi screen; Calibri
+    /// 11 at 96 and 144 dpi as its files have it).
+    #[test]
+    fn rows_have_whole_pixels_of_the_screen() {
+        use bo_model::sheet::RowInfo;
+        let mut fonts = FontManager::new();
+        let styles = |name: &str, size: f64| Stylesheet {
+            fonts: vec![bo_model::sheet::Font {
+                name: Some(name.into()),
+                size: Some(size),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let dpi = |d: f64| d / 72.0;
+        let mut ws = Worksheet::default();
+        let own = |h: f64, custom: bool| RowInfo {
+            height: Some(h),
+            custom_height: custom,
+            ..Default::default()
+        };
+        ws.rows.insert(1, own(15.0, false));
+        ws.rows.insert(2, own(15.0, true));
+        ws.rows.insert(3, own(20.0, true));
+        for (name, size, screen, px) in [
+            ("Calibri", 11.0, 96.0, 20.0),
+            ("Calibri", 11.0, 120.0, 24.0),
+            ("Calibri", 11.0, 144.0, 29.0),
+            ("Arial", 10.0, 120.0, 22.0),
+            ("Times New Roman", 12.0, 120.0, 26.0),
+            ("Segoe UI", 12.0, 120.0, 32.0),
+        ] {
+            let k = dpi(screen);
+            let styles = styles(name, size);
+            for (default, custom) in [(None, false), (Some(15.0), false), (Some(18.0), false)] {
+                ws.format.default_row_height = default;
+                ws.format.custom_height = custom;
+                let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k);
+                assert!(
+                    (g.row_height(9) * k - px).abs() < 1e-6,
+                    "{name} {size} {screen}"
+                );
+                if default == Some(15.0) {
+                    assert!(
+                        (g.row_height(1) * k - px).abs() < 1e-6,
+                        "{name}: not set by hand"
+                    );
+                }
+                assert!((g.row_height(2) * k - (15.0 * k).round()).abs() < 1e-6);
+                assert!((g.row_height(3) * k - (20.0 * k).round()).abs() < 1e-6);
+            }
+            // A height set for all rows is theirs.
+            ws.format.default_row_height = Some(30.0);
+            ws.format.custom_height = true;
+            let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k);
+            assert!((g.row_height(9) * k - (30.0 * k).round()).abs() < 1e-6);
+        }
+    }
+
+    /// Rows of a file that says they were fitted (`dyDescent`) keep its heights; read from the
+    /// reference on a 120 dpi screen with `defaultRowHeight` 12.75, 15 and 20.
+    #[test]
+    fn fitted_rows_keep_the_heights_of_the_file() {
+        use bo_model::sheet::RowInfo;
+        let mut fonts = FontManager::new();
+        let k = 120.0 / 72.0;
+        let dy = || ("x14ac:dyDescent".to_owned(), "0.3".to_owned());
+        let rows = |format: bool, row: bool, default: f64, fonts: &mut FontManager| {
+            let mut ws = Worksheet::default();
+            ws.format.default_row_height = Some(default);
+            ws.format.attrs.extend(format.then(dy));
+            for (r, height) in [(0, None), (1, Some(15.0))] {
+                let attrs = row.then(dy).into_iter().collect();
+                let info = RowInfo {
+                    height,
+                    attrs,
+                    ..Default::default()
+                };
+                ws.rows.insert(r, info);
+            }
+            let g = SheetGeometry::for_screen_rows(&ws, &Stylesheet::default(), fonts, k);
+            [0, 1, 7].map(|r| (g.row_height(r) * k).round())
+        };
+        assert_eq!(rows(true, true, 12.75, &mut fonts), [21.0, 25.0, 24.0]);
+        assert_eq!(rows(true, true, 15.0, &mut fonts), [25.0, 25.0, 24.0]);
+        assert_eq!(rows(true, true, 20.0, &mut fonts), [33.0, 25.0, 24.0]);
+        for (format, row) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(rows(format, row, 15.0, &mut fonts), [24.0, 24.0, 24.0]);
         }
     }
 }

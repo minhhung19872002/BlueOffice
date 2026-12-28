@@ -6,6 +6,8 @@
 import type { Platform } from '@blueoffice/platform';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
+import { CopyNotice, useCopyTrouble } from './CopyNotice';
+import { CopyTimes } from './copyTimes';
 import { AutosaveSlots, type CopyKind, type RecoveryCopy } from './autosaveSlots';
 import styles from './Editor.module.css';
 
@@ -15,6 +17,8 @@ export interface RecoverySource {
   name: string;
   /** It differs from its file (where the platform has no guard to say so). */
   changed: () => boolean;
+  /** Something that is another value after every change. */
+  version: () => unknown;
   /** The file it would be saved as. */
   bytes: () => Promise<Uint8Array>;
   /** Asks about the open document before a copy takes its place. */
@@ -28,17 +32,27 @@ export interface RecoveryTools {
   /** The open document is a copy that is in no file yet. */
   recovered: boolean;
   /** Writes the copy now. */
-  keep: () => Promise<void>;
+  keep: () => Promise<unknown>;
   /** The changes are given up. */
   drop: () => Promise<void>;
   /** Saved: the copy goes, unless something was changed meanwhile. */
   saved: () => Promise<void>;
+  /** The copies left behind, for the Info page. */
+  copies: { list: () => Promise<RecoveryCopy[]>; open: (copy: RecoveryCopy) => void };
   /** The copies left behind (render it once). */
   bar: ReactNode;
 }
 
-/** As office suites do unless the user chose otherwise. */
+/** The longest wait for a copy of a large document unless the user chose otherwise. */
 const EVERY_MS = 10 * 60_000;
+/**
+ * A copy the shell stores beside the window costs the user this much less than one that stops it:
+ * only taking the contents does, about a tenth of the time. One that takes 3 s is there within a
+ * minute of work without a pause.
+ */
+const ASIDE = 10;
+/** How often it is looked whether a copy is due. */
+const LOOK_MS = 5000;
 
 export function useRecovery(
   platform: Pick<Platform, 'offline' | 'window'>,
@@ -59,23 +73,33 @@ export function useRecovery(
   const turn = useRef(0);
   /** There is a copy of the open document. */
   const written = useRef(false);
+  const { trouble, kept, failed, none } = useCopyTrouble();
   const atRisk = useCallback(() => (leave ? leave.atRisk : latest.current.changed()), [leave]);
 
+  /** Answers how long the copy took (ms), less where it does not stop the window. */
   const keep = useCallback(async () => {
     const at = turn.current;
     const { name, bytes } = latest.current;
-    const file = await bytes();
-    if (turn.current !== at) return;
+    const began = Date.now();
+    const file = await slots.take(bytes);
+    const cost = Date.now() - began;
+    if (turn.current !== at) {
+      await slots.forget(file);
+      return cost;
+    }
     written.current = true;
     await slots.write(name, file);
-  }, [slots]);
+    if (turn.current === at) kept();
+    return file instanceof Uint8Array ? cost : (Date.now() - began) / ASIDE;
+  }, [slots, kept]);
   const drop = useCallback(async () => {
     turn.current++;
     setRecovered(false);
+    none();
     if (!written.current) return;
     written.current = false;
     await slots.drop();
-  }, [slots]);
+  }, [slots, none]);
   const saved = useCallback(async () => {
     setRecovered(false);
     if (!atRisk()) await drop();
@@ -90,21 +114,35 @@ export function useRecovery(
 
   const [pref, setPref] = useState(loadAutosavePref);
   useEffect(() => onAutosavePref(() => setPref(loadAutosavePref())), []);
+  const chosen = pref !== null;
   const every = autosaveInterval(pref, everyMs);
+  const [times] = useState(() => new CopyTimes(everyMs));
   useEffect(() => {
     if (!every) return;
     let busy = false;
-    const timer = setInterval(() => {
-      if (busy || !atRisk()) return;
+    const look = () => {
+      if (busy) return;
+      const version = latest.current.version();
+      if (!atRisk()) {
+        times.clean(version);
+        return;
+      }
+      if (!chosen && !times.due(version, Date.now())) return;
       busy = true;
+      const at = turn.current;
       void keep()
-        .catch(() => {})
+        .then((cost) => times.wrote(version, cost, Date.now()))
+        .catch((e: unknown) => {
+          times.failed(Date.now());
+          if (turn.current === at) failed(e);
+        })
         .finally(() => {
           busy = false;
         });
-    }, every);
+    };
+    const timer = setInterval(look, chosen ? every : Math.min(LOOK_MS, every));
     return () => clearInterval(timer);
-  }, [every, atRisk, keep]);
+  }, [chosen, every, times, atRisk, keep, failed]);
 
   const restore = async (copy: RecoveryCopy) => {
     const kept = await slots.read(copy.id);
@@ -131,20 +169,26 @@ export function useRecovery(
     keep,
     drop,
     saved,
-    bar: copies.length > 0 && (
-      <section className={styles.recoveryBar} aria-label={t('recovery.pane')}>
-        {copies.map((copy) => (
-          <div key={copy.id} data-testid="recovery">
-            <span>{t('recovery.title', { name: copy.name })}</span>
-            <button type="button" onClick={() => run(restore(copy))}>
-              {t('recovery.restore')}
-            </button>
-            <button type="button" onClick={() => run(discard(copy))}>
-              {t('recovery.discard')}
-            </button>
-          </div>
-        ))}
-      </section>
+    copies: { list: () => slots.leftovers(), open: (copy) => run(restore(copy)) },
+    bar: (copies.length > 0 || trouble) && (
+      <>
+        <CopyNotice trouble={trouble} t={t} />
+        {copies.length > 0 && (
+          <section className={styles.recoveryBar} aria-label={t('recovery.pane')}>
+            {copies.map((copy) => (
+              <div key={copy.id} data-testid="recovery">
+                <span>{t('recovery.title', { name: copy.name })}</span>
+                <button type="button" onClick={() => run(restore(copy))}>
+                  {t('recovery.restore')}
+                </button>
+                <button type="button" onClick={() => run(discard(copy))}>
+                  {t('recovery.discard')}
+                </button>
+              </div>
+            ))}
+          </section>
+        )}
+      </>
     ),
   };
 }

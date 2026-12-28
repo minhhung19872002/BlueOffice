@@ -224,6 +224,12 @@ pub struct SourcePackage {
     /// §17.15.1 doNotShadeFormData as read (changed ⇒ settings patched).
     #[serde(default)]
     pub do_not_shade_form_data: bool,
+    /// §22.1.2.62 mathPr as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub math: crate::MathSettings,
+    /// §17.14 mail merge document type as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub merge_kind: Option<MergeKind>,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -315,11 +321,21 @@ pub struct Document {
     /// file names none. `None` is a document created here (saved as 15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compat_mode: Option<u16>,
+    /// Compatibility options an opened `.doc` has set: element names of ECMA-376 Part 1,
+    /// §17.15.3, in the order of §17.15.1.21 compat. Those of a `.docx` stay in its package.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compat_options: Vec<String>,
     /// Lines of a justified paragraph that end in a text-wrapping break are not stretched
     /// (`doNotExpandShiftReturn` of §17.15.1.21 compat, §17.15.3). Off by default: the reference word
     /// processor stretches them (layout round 14, `jc-shiftret`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_expand_shift_return: bool,
+    /// The default East Asian font of the file (`w:eastAsia` of §17.7.5.1 docDefaults) is
+    /// none for East Asian text: no space between scripts (§17.3.1.2 autoSpaceDE, §17.3.1.3
+    /// autoSpaceDN) and no hanging punctuation (§17.3.1.21 overflowPunct). Measured, layout
+    /// round 18.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_east_asian_default: bool,
     /// Multiple pages settings of Page Setup (mirror margins, gutter at top, book fold, two
     /// pages per sheet).
     #[serde(default, skip_serializing_if = "PagesSettings::is_default")]
@@ -332,6 +348,29 @@ impl Document {
     #[must_use]
     pub fn modern_layout(&self) -> bool {
         self.compat_mode.is_none_or(|m| m >= 15)
+    }
+}
+
+/// Set as Default Shape / Line / Text Box: a shape without geometry and text for each kind.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShapeDefaults {
+    /// §20.1.4.1.27 spDef.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Box<Shape>>,
+    /// §20.1.4.1.20 lnDef.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<Box<Shape>>,
+    /// §20.1.4.1.28 txDef.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_box: Option<Box<Shape>>,
+}
+
+impl ShapeDefaults {
+    /// No default was set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -357,6 +396,13 @@ pub struct DocDesign {
     /// §17.15.1 doNotShadeFormData: form field results are not drawn on grey.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_shade_form_data: bool,
+    /// Equation settings (§22.1.2.62 mathPr).
+    #[serde(default, skip_serializing_if = "crate::MathSettings::is_default")]
+    pub math: crate::MathSettings,
+    /// What the document is in a mail merge (§17.14 `w:mailMerge/w:mainDocumentType`);
+    /// `None` = a normal document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_kind: Option<MergeKind>,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -370,6 +416,10 @@ pub struct DocDesign {
     /// ([`crate::theme_color::scheme_map`]). Read only; the settings part keeps the element.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_map: Vec<(String, String)>,
+    /// The look new shapes, lines and text boxes start with (§20.1.6.7 objectDefaults of the
+    /// theme part).
+    #[serde(default, skip_serializing_if = "ShapeDefaults::is_empty")]
+    pub shape_defaults: ShapeDefaults,
     /// Id of the BlueOffice theme applied (`theme_xml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_id: Option<String>,
@@ -1864,6 +1914,12 @@ pub struct ParaProps {
     pub widow_control: Option<bool>,
     /// Ignore spacing between paragraphs of the same style (`w:contextualSpacing`).
     pub contextual_spacing: Option<bool>,
+    /// Space between East Asian and Latin text (§17.3.1.2 `w:autoSpaceDE`); on by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_space_de: Option<bool>,
+    /// Space between East Asian text and digits (§17.3.1.3 `w:autoSpaceDN`); on by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_space_dn: Option<bool>,
     /// List numbering (`w:numPr`).
     pub num: Option<NumRef>,
     /// Custom tab stops (`w:tabs`); merged with inherited stops.
@@ -1949,6 +2005,8 @@ impl ParaProps {
             keep_lines: self.keep_lines.or(base.keep_lines),
             widow_control: self.widow_control.or(base.widow_control),
             contextual_spacing: self.contextual_spacing.or(base.contextual_spacing),
+            auto_space_de: self.auto_space_de.or(base.auto_space_de),
+            auto_space_dn: self.auto_space_dn.or(base.auto_space_dn),
             num: self.num.or(base.num),
             tabs: merge_tabs(base.tabs.as_ref(), self.tabs.as_ref()),
             shading: self.shading.or(base.shading),
@@ -2777,6 +2835,19 @@ pub struct ObjectLabel {
     /// file does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_aspect: Option<bool>,
+    /// Where a click goes (§21.1.2.3.5 hlinkClick of the `docPr`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ObjectLink>,
+}
+
+/// The link of a drawing object.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ObjectLink {
+    /// Address or `#bookmark`.
+    pub target: String,
+    /// Screen tip and target frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Box<crate::LinkExtra>>,
 }
 
 impl ObjectLabel {
@@ -2797,6 +2868,7 @@ impl ObjectLabel {
                 name: name.to_owned(),
                 hidden,
                 lock_aspect: None,
+                link: None,
             })
         })
     }
@@ -2812,6 +2884,19 @@ impl Image {
     /// What the object itself says about [`Image::locks_aspect`].
     pub fn lock_aspect(&self) -> Option<bool> {
         self.label.as_ref().and_then(|l| l.lock_aspect)
+    }
+
+    /// The link of the object itself (a picture in a `w:hyperlink` has that of its run).
+    #[must_use]
+    pub fn link(&self) -> Option<&ObjectLink> {
+        self.label.as_ref().and_then(|l| l.link.as_ref())
+    }
+
+    /// Sets [`Image::link`].
+    pub fn set_link(&mut self, link: Option<ObjectLink>) {
+        let mut l = self.label.take().unwrap_or_default();
+        l.link = link;
+        self.label = (*l != ObjectLabel::default()).then_some(l);
     }
 
     /// Sets [`Image::lock_aspect`].
@@ -3384,6 +3469,23 @@ pub enum HeightRule {
     Exact,
 }
 
+/// Grid columns a row leaves empty at one of its ends: §17.4.15 gridBefore with §17.4.86
+/// wBefore, §17.4.14 gridAfter with §17.4.85 wAfter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct GridSkip {
+    /// Number of grid columns.
+    pub cols: u32,
+    /// Their preferred width.
+    pub width: Option<TableWidth>,
+}
+
+impl GridSkip {
+    /// The row reaches the edge of the grid.
+    pub fn is_none(&self) -> bool {
+        *self == GridSkip::default()
+    }
+}
+
 /// Row properties (§17.4.82 trPr) — subset.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct RowProps {
@@ -3393,6 +3495,12 @@ pub struct RowProps {
     pub cant_split: bool,
     /// Row height (`w:trHeight`), in twips, with its rule.
     pub height: Option<(Twips, HeightRule)>,
+    /// Grid columns before the first cell.
+    #[serde(default, skip_serializing_if = "GridSkip::is_none")]
+    pub before: GridSkip,
+    /// Grid columns after the last cell.
+    #[serde(default, skip_serializing_if = "GridSkip::is_none")]
+    pub after: GridSkip,
     /// Unknown `w:trPr` children kept verbatim.
     pub unknown: Vec<Raw>,
     /// Tracked row insertion (§17.13.5.19 ins in trPr).
@@ -3553,7 +3661,7 @@ impl Table {
                     .map(|c| c.props.grid_span.max(1) as usize)
                     .sum();
                 let over = cols > 0 && total > cols;
-                let mut g = 0;
+                let mut g = r.props.before.cols as usize;
                 r.cells
                     .iter()
                     .map(|c| {
@@ -3657,7 +3765,9 @@ impl Table {
                     .iter()
                     .zip(&spans)
                     .map(|(r, sp)| {
-                        let mut g = 0;
+                        let mut g = (0..r.props.before.cols as usize)
+                            .filter(|x| !removed.get(*x).copied().unwrap_or(false))
+                            .count();
                         r.cells
                             .iter()
                             .zip(sp)
@@ -3698,7 +3808,7 @@ impl Table {
                     .rows
                     .iter()
                     .map(|r| {
-                        let mut g = 0;
+                        let mut g = r.props.before.cols as usize;
                         r.cells
                             .iter()
                             .map(|c| {
@@ -4029,6 +4139,20 @@ pub struct Level {
     /// decimal, whatever the format of the level it comes from.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_lgl: bool,
+    /// Picture drawn instead of the level text (§17.9.9 lvlPicBulletId, §17.9.20 numPicBullet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Box<PictureBullet>>,
+}
+
+/// The picture of a list level (§17.9.20 numPicBullet).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PictureBullet {
+    /// Media part name (key into [`Document::media`]).
+    pub media: String,
+    /// Width the file gives the picture, in EMU.
+    pub width: Emu,
+    /// Height the file gives it, in EMU.
+    pub height: Emu,
 }
 
 /// Abstract numbering definition (§17.9.1 abstractNum).
@@ -4160,6 +4284,7 @@ impl Numbering {
                 suffix: "tab".into(),
                 pstyle: None,
                 is_lgl: false,
+                picture: None,
             })
             .collect();
         self.abstracts.push(AbstractNum { id: abs_id, levels });
@@ -4404,5 +4529,46 @@ mod tests {
             let i = v as isize;
             assert_eq!(fingerprint(&i), fingerprint(&Bytes(&i.to_ne_bytes())));
         }
+    }
+}
+
+/// Kind of a mail-merge main document (ECMA-376 Part 1, §17.18.55 ST_MailMergeDocType).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeKind {
+    /// `formLetters`: a document per record.
+    Letters,
+    /// `email`.
+    Email,
+    /// `envelopes`.
+    Envelopes,
+    /// `mailingLabels`.
+    Labels,
+    /// `catalog`: the records follow each other.
+    Directory,
+}
+
+impl MergeKind {
+    const NAMES: [(Self, &'static str); 5] = [
+        (Self::Letters, "formLetters"),
+        (Self::Email, "email"),
+        (Self::Envelopes, "envelopes"),
+        (Self::Labels, "mailingLabels"),
+        (Self::Directory, "catalog"),
+    ];
+
+    /// The value in the file.
+    #[must_use]
+    pub fn xml(self) -> &'static str {
+        Self::NAMES
+            .iter()
+            .find(|(k, _)| *k == self)
+            .map_or("", |(_, n)| n)
+    }
+
+    /// The kind of a value of the file (`fax` has none here).
+    #[must_use]
+    pub fn from_xml(v: &str) -> Option<Self> {
+        Self::NAMES.iter().find(|(_, n)| *n == v).map(|(k, _)| *k)
     }
 }

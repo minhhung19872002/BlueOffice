@@ -4,6 +4,7 @@
  * Calculation settings map to ECMA-376 Part 1, §18.2.2 `calcPr`; ignored findings are
  * saved as §18.3.1.51 `ignoredErrors`.
  */
+import type { SheetView } from './sheet';
 
 /** A cell range of a sheet (inclusive, 0-based). */
 export interface AuditArea {
@@ -94,6 +95,12 @@ export interface ErrorFinding {
   empty?: string;
 }
 
+/** A part of the findings of a sheet; `next` is the `from` of the next part. */
+export interface ErrorCheckPart {
+  found: ErrorFinding[];
+  next: [number, number] | null;
+}
+
 /** A row of the watch window. */
 export interface WatchRow {
   book: string;
@@ -126,6 +133,8 @@ export interface CalcState {
   needsCalc: boolean;
   /** Cells in circular references. */
   circular: (AuditCell & { label: string })[];
+  /** Iterative calculation ended before all its rounds (very large arrays). */
+  cutShort?: boolean;
 }
 
 /** Answer of `checkFormula`: does the text parse and are its functions known. */
@@ -162,8 +171,18 @@ export type AuditCommand =
   | { cmd: 'evaluateText'; sheet: number; row: number; col: number; formula: string }
   /** Syntax check of a formula text; nothing is written or calculated → {@link FormulaCheck}. */
   | { cmd: 'checkFormula'; formula: string }
-  /** Findings of a sheet → {@link ErrorFinding}[]. */
-  | { cmd: 'errorCheck'; sheet: number; rules?: Partial<ErrorRules> }
+  /**
+   * Findings of a sheet → {@link ErrorFinding}[]. With `view`, those of the cells on the
+   * screen; with `from` (row, column), a part of the sheet that takes a moment →
+   * {@link ErrorCheckPart}.
+   */
+  | {
+      cmd: 'errorCheck';
+      sheet: number;
+      rules?: Partial<ErrorRules>;
+      view?: SheetView;
+      from?: [number, number];
+    }
   /** Ignore a finding (saved with the sheet); one undo step. */
   | { cmd: 'ignoreError'; sheet: number; row: number; col: number; rule: ErrorRule }
   /** Forget every ignored finding; one undo step. */

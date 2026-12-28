@@ -145,16 +145,17 @@ fn a_table_at_the_ends_of_a_paragraph() {
     let mut one = session(vec![Block::Table(table(1, 2)), para("một"), para("hai")]);
     let cells = copy(&mut one, (0, 0), (1, 2));
     paste(&mut s, &cells, (1, 0));
-    assert_eq!(shape(blocks(&s)), ["[a1]", "[a1|b1]", "một", "hai"]);
+    // Its rows go on with those of the table before it.
+    assert_eq!(shape(blocks(&s)), ["[a1/a1|b1]", "một", "hai"]);
     paste(&mut s, &cells, (3, "một".len()));
     assert_eq!(
         shape(blocks(&s)),
-        ["[a1]", "[a1|b1]", "một", "[a1|b1]", "", "hai"]
+        ["[a1/a1|b1]", "một", "[a1|b1]", "", "hai"]
     );
     // At the end of the document a paragraph follows.
     let last = s.paragraph_count() - 1;
     paste(&mut s, &cells, (last, 3));
-    assert_eq!(shape(blocks(&s))[5..], ["hai", "[a1|b1]", ""]);
+    assert_eq!(shape(blocks(&s))[4..], ["hai", "[a1|b1]", ""]);
 }
 
 #[test]
@@ -184,14 +185,14 @@ fn part_of_a_table() {
     {
         t.rows[r].cells[1].props.v_merge = Some(m);
     }
-    let mut s = session(vec![Block::Table(t), para("")]);
+    let mut s = session(vec![Block::Table(t), para("x"), para("")]);
     // b2 to c3.
     let clip = copy(&mut s, (4, 0), (8, 2));
-    paste(&mut s, &clip, (9, 0));
-    let Block::Table(got) = &blocks(&s)[1] else {
+    paste(&mut s, &clip, (10, 0));
+    let Block::Table(got) = &blocks(&s)[2] else {
         panic!("table")
     };
-    assert_eq!(shape(&blocks(&s)[1..2]), ["[b2|c2/b3|c3]"]);
+    assert_eq!(shape(&blocks(&s)[2..3]), ["[b2|c2/b3|c3]"]);
     assert_eq!(got.grid.len(), 2);
     assert_eq!(got.props.width, Some(TableWidth::Dxa(Twips(6000))));
     let merge = |r: usize| got.rows[r].cells[0].props.v_merge;
@@ -210,17 +211,21 @@ fn a_selection_that_ends_in_a_table_takes_whole_rows() {
 
 #[test]
 fn a_table_in_a_cell() {
-    let mut s = session(vec![Block::Table(table(1, 2)), para("")]);
-    let clip = copy(&mut s, (0, 0), (1, 2));
+    // With text around it a table goes into the cell.
+    let clip = {
+        let mut s = session(vec![para("x"), Block::Table(table(1, 2)), para("")]);
+        copy(&mut s, (0, 1), (3, 0))
+    };
+    let mut s = session(vec![Block::Table(table(1, 2)), para("y"), para("")]);
     paste(&mut s, &clip, (0, 2));
     // The cell still ends with a paragraph.
-    assert_eq!(shape(blocks(&s)), ["[a1;[a1|b1];|b1]", ""]);
+    assert_eq!(shape(blocks(&s)), ["[a1;[a1|b1];|b1]", "y", ""]);
     // The nested one from inside, and the outer one with it.
     let inner = copy(&mut s, (1, 0), (2, 2));
     assert_eq!(inner.text, "a1\tb1");
     let outer = copy(&mut s, (0, 0), (4, 2));
-    paste(&mut s, &outer, (5, 0));
-    assert_eq!(shape(blocks(&s))[1], "[a1;[a1|b1];|b1]");
+    paste(&mut s, &outer, (6, 0));
+    assert_eq!(shape(blocks(&s))[2], "[a1;[a1|b1];|b1]");
 }
 
 #[test]
@@ -481,4 +486,117 @@ fn odd_tables_are_brought_into_shape() {
     for bad in ["{", "[1]", "{\"blocks\":7}", "[{\"Table\":{}}]"] {
         assert!(s.paste_internal(bad).is_err(), "{bad}");
     }
+}
+
+fn picture(media: &str) -> RunContent {
+    let raw = serde_json::json!({
+        "media": media, "width": 952_500, "height": 476_250, "anchor": null, "crop": null,
+        "rotation": 0, "description": "Ảnh \"1\""
+    });
+    RunContent::Image(Box::new(serde_json::from_value(raw).unwrap()))
+}
+
+#[test]
+fn an_equation_alone_is_content() {
+    let math = || RunContent::Markup(Raw::new(MATH, 0));
+    let mut s = session(vec![para_of(vec![text("a"), math()]), para("sau")]);
+    let clip = copy(&mut s, (0, 1), (0, 4));
+    assert_eq!(clip.text, "x");
+    // For word processors, and as text for all others.
+    assert!(clip.html.contains("<m:r>"));
+    assert!(clip.html.contains("<![if !msEquation]>x<![endif]>"));
+    paste(&mut s, &clip, (1, 3));
+    let p = blocks(&s)[1].as_paragraph().unwrap();
+    let last = p.runs.iter().flat_map(|r| &r.content).next_back();
+    assert_eq!(last, Some(&math()));
+    // Pasted as text it is in the linear form.
+    select(&mut s, (1, 0), (1, 3));
+    s.paste_with(PasteMode::Text, Some(&clip.internal), None, None)
+        .unwrap();
+    let p = blocks(&s)[1].as_paragraph().unwrap();
+    assert!(p.plain_text().starts_with('x'));
+}
+
+#[test]
+fn a_picture_alone_is_content() {
+    let mut s = session(vec![para_of(vec![picture("/word/media/a.png")]), para("")]);
+    let mut doc = s.doc().clone();
+    let png = std::sync::Arc::new(b"\x89PNG....".to_vec());
+    doc.media.insert("/word/media/a.png".into(), png);
+    s = Session::new(doc);
+    let clip = copy(&mut s, (0, 0), (0, 3));
+    assert_eq!(clip.text, "");
+    assert!(clip.html.contains("src=\"data:image/png;base64,iVBORy4uLi4=\" width=\"100\" height=\"50\" alt=\"Ảnh &quot;1&quot;\""));
+    paste(&mut s, &clip, (1, 0));
+    let shown = |b: &Block| {
+        let p = b.as_paragraph().unwrap();
+        p.runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .any(|c| matches!(c, RunContent::Image(i) if i.media == "/word/media/a.png"))
+    };
+    assert!(blocks(&s).iter().all(shown));
+}
+
+#[test]
+fn nothing_selected_is_no_copy() {
+    let mut s = session(vec![para("a")]);
+    assert_eq!(copy(&mut s, (0, 1), (0, 1)), crate::Clip::default());
+}
+
+/// Paragraph formatting is that of the paragraph's mark, as measured on the reference.
+#[test]
+fn a_paragraph_mark_brings_its_formatting() {
+    use bo_model::Alignment::{Center, Justify, Right};
+    let aligned = |t: &str, a| {
+        let mut b = para(t);
+        if let Block::Paragraph(p) = &mut b {
+            p.props.align = a;
+        }
+        b
+    };
+    let doc = || {
+        session(vec![
+            aligned("aaa", Some(Center)),
+            aligned("bbb", Some(Right)),
+            para("cc"),
+            aligned("XXYY", Some(Justify)),
+            para(""),
+        ])
+    };
+    let look = |s: &Session| -> Vec<(String, Option<bo_model::Alignment>)> {
+        (blocks(s)[3..].iter())
+            .filter_map(Block::as_paragraph)
+            .map(|p| (p.plain_text(), p.props.align))
+            .collect()
+    };
+    let t = |s: &str| s.to_owned();
+    // Part of the last paragraph.
+    let mut s = doc();
+    let clip = copy(&mut s, (0, 0), (1, 2));
+    paste(&mut s, &clip, (3, 2));
+    let want = [
+        (t("XXaaa"), Some(Center)),
+        (t("bbYY"), Some(Justify)),
+        (t(""), None),
+    ];
+    assert_eq!(look(&s), want);
+    // With its mark.
+    let mut s = doc();
+    let clip = copy(&mut s, (0, 0), (2, 0));
+    paste(&mut s, &clip, (3, 2));
+    let want = [
+        (t("XXaaa"), Some(Center)),
+        (t("bbb"), Some(Right)),
+        (t("YY"), Some(Justify)),
+        (t(""), None),
+    ];
+    assert_eq!(look(&s), want);
+    // A whole paragraph is itself in an empty one, and text in other text.
+    let mut s = doc();
+    let clip = copy(&mut s, (0, 0), (0, 3));
+    paste(&mut s, &clip, (4, 0));
+    paste(&mut s, &clip, (3, 2));
+    let want = [(t("XXaaaYY"), Some(Justify)), (t("aaa"), Some(Center))];
+    assert_eq!(look(&s), want);
 }

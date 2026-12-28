@@ -140,7 +140,7 @@ pub fn load_named(
             bo_odf::MIME_ODT => {
                 facts.format = "odt";
                 Loaded::Document {
-                    doc: bo_odf::read_odt(bytes)?,
+                    doc: bo_engine::read_odt(bytes)?,
                     source: None,
                 }
             }
@@ -183,12 +183,6 @@ pub fn load_named(
     } else {
         Err(format!("unsupported package (main part {main})").into())
     }
-}
-
-/// Map a spreadsheet model (`bo_model::sheet`) to the ODF table model:
-/// values, OpenFormula formulas and cell styles (`bo_engine::sheet::workbook_to_ods`).
-pub fn model_to_ods(wb: &bo_model::sheet::Workbook) -> SpreadsheetDoc {
-    bo_engine::sheet::workbook_to_ods(wb, &bo_sheet::numfmt::Locale::VI_VN)
 }
 
 /// Map a `.ppt` deck to the ODF presentation text model.
@@ -249,6 +243,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                             col: c.col,
                             value,
                             formula: c.formula.as_deref().map(bo_odf::to_openformula),
+                            matrix: None,
                             style: None,
                             link: None,
                             link_title: None,

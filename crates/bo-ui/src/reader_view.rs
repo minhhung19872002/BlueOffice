@@ -3,7 +3,7 @@
 //! hits and links come from each page's text layer.
 use bo_pdfread::{Link, LinkTarget, PdfDocument, RenderOptions, TextLayer};
 use bo_render::{Command, PageList, Rgba};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 /// Page images kept by a backend.
@@ -105,6 +105,8 @@ const MAX_ZOOM: f32 = 64.0;
 pub(crate) struct Rendered {
     pub(crate) list: PageList,
     images: HashMap<String, Arc<bo_pdfread::Image>>,
+    /// Largest scale `images` are good for ([`bo_pdfread::Page::sharp_to`]).
+    sharp_to: Option<f32>,
     pub(crate) text: crate::reader_typed31::PageText,
     /// The drawing's name when typing can change it in place (`reader_typed31`).
     pub(crate) typed: Option<u64>,
@@ -175,6 +177,10 @@ pub struct ReaderView {
     content: (f32, f32),
     cache: HashMap<usize, Rendered>,
     lru: VecDeque<usize>,
+    /// The pages as they were laid out last.
+    infos: Vec<Option<bo_pdfread::PageInfo>>,
+    /// Pages drawn after a change nobody asked about yet (`edited37`).
+    drawn_since38: HashSet<usize>,
     /// Images in the store: key → (scale, generation).
     drawn: HashMap<usize, (f32, u64)>,
     /// Page content changed (annotation added): images older than this are stale.
@@ -204,6 +210,8 @@ pub struct ReaderView {
     required_tint: Option<bo_render::Rgba>,
     /// BlueEditor's selected text drawn into a page image (`editor_selhi9`).
     pub(crate) text_mark9: Option<(usize, Vec<[f32; 4]>)>,
+    /// A page just rendered that is not whole ([`bo_pdfread::Page::cut`]).
+    pub(crate) cut38: Option<usize>,
     /// Scroll position of the last `prepare` and the direction scrolled (up: true), for the
     /// page drawn ahead.
     prepared_y: f32,
@@ -272,7 +280,9 @@ impl ReaderView {
             cache: HashMap::new(),
             lru: VecDeque::new(),
             drawn: HashMap::new(),
+            drawn_since38: HashSet::new(),
             generation: vec![0; n],
+            infos: Vec::new(),
             bands: HashMap::new(),
             last_typed: None,
             selection: None,
@@ -291,6 +301,7 @@ impl ReaderView {
             hide_comments: false,
             thin_lines: false,
             text_mark9: None,
+            cut38: None,
             prepared_y: 0.0,
             scrolled_up: false,
             reverse: false,
@@ -324,6 +335,8 @@ impl ReaderView {
     }
 
     fn update_sizes(&mut self) {
+        let infos = 0..self.doc.page_count();
+        self.infos = infos.map(|i| self.doc.page_info(i).cloned()).collect();
         self.sizes = (0..self.doc.page_count())
             .map(|i| {
                 let info = self.doc.page_info(i);
@@ -1000,24 +1013,31 @@ impl ReaderView {
 
     /// Make sure page `i` is rendered into a display list.
     fn ensure(&mut self, i: usize) -> bool {
-        if self.cache.contains_key(&i) {
+        self.ensure_at(i, self.px_per_pt())
+    }
+
+    /// [`Self::ensure`] with pictures good to be drawn at `scale`.
+    fn ensure_at(&mut self, i: usize, scale: f32) -> bool {
+        let held = self.cache.get(&i).map(|r| r.sharp_to);
+        if held.is_some_and(|to| to.is_none_or(|to| to > scale * 0.999)) {
             if let Some(p) = self.lru.iter().position(|&k| k == i) {
                 self.lru.remove(p);
             }
             self.lru.push_back(i);
             return true;
         }
-        if self.retyped31(i) {
+        if held.is_none() && self.retyped31(i) {
             return true;
         }
         let opts = self.render_opts();
-        let page = match self.doc.render_extra(i, opts, self.render_extra()) {
+        let page = match self.doc.render_extra(i, opts, self.render_extra(scale)) {
             Ok(p) => p,
             Err(e) => {
                 draw_log(&format!("render page {i}: {e}"));
                 return false;
             }
         };
+        self.cut38 = page.cut.then_some(i).or(self.cut38);
         let list = self.with_text_mark9(i, page.list);
         let list = rotate_list(list, self.rotation);
         let list = self.recolour(list);
@@ -1046,6 +1066,7 @@ impl ReaderView {
             Rendered {
                 list,
                 images: page.images,
+                sharp_to: page.sharp_to,
                 text: crate::reader_typed31::PageText::new(chars),
                 typed: self.plain_drawing31(i),
                 links,
@@ -1055,8 +1076,15 @@ impl ReaderView {
         self.lru.retain(|&k| k != i);
         self.lru.push_back(i);
         // At most 48 pages and the cache budget of display lists, text and images (the least
-        // recently used go first; the pages on screen are always the most recent).
-        while self.lru.len() > 48 || (self.lru.len() > 6 && self.cache_bytes() > cache_budget()) {
+        // recently used go first; the pages on screen are always the most recent). Six pages
+        // stay whatever they take, fewer when they hold large pictures (scans zoomed in).
+        let shown = (self.visible_pages().len() + 1).min(6);
+        while self.lru.len() > 48
+            || (self.lru.len() > shown && {
+                let bytes = self.cache_bytes();
+                bytes > 4 * cache_budget() || (self.lru.len() > 6 && bytes > cache_budget())
+            })
+        {
             if let Some(old) = self.lru.pop_front() {
                 self.cache.remove(&old);
             }
@@ -1084,7 +1112,7 @@ impl ReaderView {
 
     /// What a page is drawn with.
     pub(crate) fn look31(&self) -> (RenderOptions, bo_pdfread::RenderExtra) {
-        (self.render_opts(), self.render_extra())
+        (self.render_opts(), self.render_extra(self.px_per_pt()))
     }
 
     /// Estimated bytes of the page cache.
@@ -1099,8 +1127,9 @@ impl ReaderView {
             .sum()
     }
 
-    /// Night Mode greys every shown text, outlined text included.
-    fn render_extra(&self) -> bo_pdfread::RenderExtra {
+    /// Night Mode greys every shown text, outlined text included. `scale`: see
+    /// [`bo_pdfread::RenderExtra::picture_scale`].
+    fn render_extra(&self, scale: f32) -> bo_pdfread::RenderExtra {
         bo_pdfread::RenderExtra {
             text_color: self
                 .contrast
@@ -1117,6 +1146,7 @@ impl ReaderView {
             } else {
                 bo_pdfread::PrintWhat::default()
             },
+            picture_scale: scale,
             ..bo_pdfread::RenderExtra::default()
         }
     }
@@ -1127,10 +1157,10 @@ impl ReaderView {
     }
 
     /// Re-render page `i` with glyphs as outlines (after the text engine refused a font).
-    fn render_paths(&mut self, i: usize) -> bool {
+    fn render_paths(&mut self, i: usize, scale: f32) -> bool {
         let mut opts = self.render_opts();
         opts.text_as_paths = true;
-        let page = match self.doc.render_extra(i, opts, self.render_extra()) {
+        let page = match self.doc.render_extra(i, opts, self.render_extra(scale)) {
             Ok(p) => p,
             Err(e) => {
                 draw_log(&format!("render page {i}: {e}"));
@@ -1141,6 +1171,7 @@ impl ReaderView {
         if let Some(r) = self.cache.get_mut(&i) {
             r.list = list;
             r.images = page.images;
+            r.sharp_to = page.sharp_to;
             r.paths = true;
         }
         true
@@ -1211,7 +1242,10 @@ impl ReaderView {
             }
             // A neighbour waits for its large pictures (decoded aside) instead of holding the
             // frame.
-            if n >= visible.len() && !self.cache.contains_key(&i) && self.doc.pictures_pending(i) {
+            if n >= visible.len()
+                && !self.cache.contains_key(&i)
+                && self.doc.pictures_pending(i, scale)
+            {
                 more = true;
                 continue;
             }
@@ -1234,6 +1268,7 @@ impl ReaderView {
             }
             if drawn.is_ok() {
                 self.drawn.insert(i, (scale, self.generation[i]));
+                self.note_drawn38(i);
                 match crop {
                     Some(c) => self.crops.insert(i, c),
                     None => self.crops.remove(&i),
@@ -1244,7 +1279,7 @@ impl ReaderView {
         if let Some((i, s)) = self.preview_wanted.take() {
             if i < self.sizes.len()
                 && !self.has_preview(i, s)
-                && self.ensure(i)
+                && self.ensure_at(i, s)
                 && self.draw(store, PREVIEW_KEY, i, s).is_ok()
             {
                 self.preview_drawn = Some((i, s, self.generation[i]));
@@ -1266,7 +1301,7 @@ impl ReaderView {
             let key = PREVIEW_KEY + 1 + k;
             let done = match self.preview_print {
                 Some(look) => self.draw_printed(store, key, i, s, look),
-                None => self.ensure(i) && self.draw(store, key, i, s).is_ok(),
+                None => self.ensure_at(i, s) && self.draw(store, key, i, s).is_ok(),
             };
             if done {
                 self.previews_drawn[k] = Some((i, s, self.generation[i]));
@@ -1287,8 +1322,9 @@ impl ReaderView {
                 more = true;
                 break;
             }
-            if self.ensure(i) && self.draw(store, key, i, s).is_ok() {
+            if self.ensure_at(i, s) && self.draw(store, key, i, s).is_ok() {
                 self.drawn.insert(key, (s, self.generation[i]));
+                self.note_drawn38(i);
             }
         }
         // Forget page images far from the view.
@@ -1389,6 +1425,7 @@ impl ReaderView {
             printing: true,
             print_what,
             overprint,
+            picture_scale: scale,
             ..bo_pdfread::RenderExtra::default()
         };
         // Glyphs as outlines when the text engine refuses a font.
@@ -1540,7 +1577,7 @@ impl ReaderView {
             return first;
         }
         // The text engine refused a font: draw the glyphs as outlines.
-        if !self.render_paths(i) {
+        if !self.render_paths(i, scale) {
             return first;
         }
         let r = self.cache.get(&i).ok_or("not rendered")?;
@@ -1738,7 +1775,9 @@ impl ReaderView {
     /// Text of page `i` (rotated like the view) without keeping it in the page cache.
     fn page_text(&mut self, i: usize) -> Option<TextLayer> {
         let opts = self.render_opts();
-        let page = self.doc.render_extra(i, opts, self.render_extra()).ok()?;
+        // The pictures of a scan take a hundred times as long as its text.
+        let extra = self.render_extra(-1.0);
+        let page = self.doc.render_extra(i, opts, extra).ok()?;
         let chars = page
             .chars
             .into_iter()
@@ -1806,6 +1845,17 @@ impl ReaderView {
         }
     }
 
+    /// The document is drawn anew with another layer shown; what was found stays.
+    pub(crate) fn layer_shown37(&mut self) {
+        let kept = (
+            std::mem::take(&mut self.hits),
+            self.current_hit,
+            self.selection,
+        );
+        self.document_changed();
+        (self.hits, self.current_hit, self.selection) = kept;
+    }
+
     /// Clear search hits.
     pub fn clear_hits(&mut self) {
         self.hits.clear();
@@ -1820,7 +1870,10 @@ impl ReaderView {
         };
         let mut out = Vec::new();
         for (k, h) in self.hits.iter().enumerate() {
-            if h.page == i {
+            // Nothing is marked where a hidden layer has the words.
+            let chars = r.text.layer().chars().get(h.a..=h.b);
+            let veiled = || chars.is_some_and(|c| c.iter().any(|c| c.veil.is_some()));
+            if h.page == i && !veiled() {
                 for rect in r.text.layer().rects(h.a, h.b) {
                     out.push((rect, self.current_hit == Some(k)));
                 }
@@ -1913,13 +1966,48 @@ impl ReaderView {
     /// The document's pages changed (inserted, deleted, moved, rotated, content edited, undo):
     /// forget every rendered page and lay out again.
     pub fn document_changed(&mut self) {
+        self.doc.same_pages(&[]);
+        self.changed_but37(&HashSet::new());
+    }
+
+    /// An edit changed the document: pages that look the same keep their images.
+    pub(crate) fn edited37(&mut self) {
+        let mut shown: Vec<usize> = self.drawn.keys().map(|k| k % THUMB_KEY).collect();
+        shown.sort_unstable();
+        shown.dedup();
+        // The document tells what changed since it was last asked: an image drawn in between
+        // shows neither that state nor, after an undo, the one now.
+        shown.retain(|&i| {
+            !self.drawn_since38.contains(&i)
+                && self
+                    .infos
+                    .get(i)
+                    .is_some_and(|p| p.as_ref() == self.doc.page_info(i))
+        });
+        let same = self.doc.same_pages(&shown);
+        self.changed_but37(&same);
+    }
+
+    fn note_drawn38(&mut self, i: usize) {
+        if self.doc.change_waits() {
+            self.drawn_since38.insert(i);
+        }
+    }
+
+    fn changed_but37(&mut self, same: &HashSet<usize>) {
         let n = self.doc.page_count();
+        self.drawn_since38.clear();
         self.cache.clear();
         self.last_typed = None;
         self.lru.clear();
-        self.drawn.clear();
+        self.drawn.retain(|k, _| same.contains(&(k % THUMB_KEY)));
         let g = self.generation.iter().copied().max().unwrap_or(0) + 1;
-        self.generation = vec![g; n];
+        self.generation.resize(n, g);
+        for (i, old) in self.generation.iter_mut().enumerate() {
+            if !same.contains(&i) {
+                *old = g;
+            }
+        }
         self.selection = None;
         self.hits.clear();
         self.current_hit = None;
@@ -2175,5 +2263,68 @@ mod cache_tests {
         assert!(v.cache_bytes() <= CACHE_BYTES || v.cache.len() <= 6);
         // The most recent pages stay.
         assert!(v.cache.contains_key(&59) && !v.cache.contains_key(&0));
+    }
+
+    /// Letter pages scanned at 300 dots per inch: 33 MB each at full size.
+    fn scan(pages: usize) -> Vec<u8> {
+        let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", 3 + 3 * i)).collect();
+        let mut out = format!(
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type \
+             /Pages /Kids [{}] /Count {pages} >>\nendobj\n",
+            kids.join(" ")
+        );
+        for i in 0..pages {
+            let n = 3 + 3 * i;
+            let draw = "q 612 0 0 792 0 0 cm /S Do Q";
+            out += &format!(
+                "{n} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R \
+                 /Resources << /XObject << /S {} 0 R >> >> >>\nendobj\n{} 0 obj\n<< /Length {} \
+                 >>\nstream\n{draw}\nendstream\nendobj\n{} 0 obj\n<< /Type /XObject /Subtype \
+                 /Image /Width 2550 /Height 3300 /BitsPerComponent 1 /ColorSpace /DeviceGray \
+                 /Length 4 >>\nstream\nscan\nendstream\nendobj\n",
+                n + 1,
+                n + 2,
+                n + 1,
+                draw.len(),
+                n + 2
+            );
+        }
+        out += &format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+            3 + 3 * pages
+        );
+        out.into_bytes()
+    }
+
+    #[test]
+    fn scans_are_held_at_the_size_shown() {
+        let doc = PdfDocument::open(scan(8), bo_pdfread::standard_fonts()).expect("pdf");
+        let mut v = ReaderView::new(doc);
+        v.set_frame([0.0, 0.0, 1000.0, 800.0], 1.0);
+        v.set_zoom(1.0);
+        let width = |v: &ReaderView, i: usize| {
+            let images = &v.cache.get(&i).expect("page").images;
+            images.values().next().expect("picture").width
+        };
+        // A thumbnail of a page not seen yet comes small, and larger once the page is shown.
+        assert!(v.ensure_at(0, 0.2));
+        assert_eq!(width(&v, 0), 128);
+        for i in 0..8 {
+            assert!(v.ensure(i));
+            assert_eq!(width(&v, i), 850, "816 are shown");
+        }
+        assert!(v.cache.len() <= 6 && v.cache_bytes() < 24 << 20);
+        // A thumbnail takes what is there.
+        assert!(v.ensure_at(7, 0.2));
+        assert_eq!(width(&v, 7), 850);
+        // Zoomed in every pixel is there, and only for the pages in sight.
+        v.set_zoom(4.0);
+        for i in 0..4 {
+            assert!(v.ensure(i));
+            assert_eq!(width(&v, i), 2550);
+        }
+        assert!(v.cache.len() <= 3, "{}", v.cache.len());
+        // Reading the text decodes no picture.
+        assert!(v.page_text(6).is_some() && !v.cache.contains_key(&6));
     }
 }

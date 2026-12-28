@@ -11,8 +11,8 @@ use crate::css::{self, Decls, StyleSheet};
 use crate::dom::{self, Element, Node};
 use crate::image;
 use bo_model::{
-    Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Document, Emu,
-    HalfPoints, HeightRule, Image, LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Row,
+    Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Comment, Document, Emu,
+    HalfPoints, HeightRule, Image, LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Raw, Row,
     RowProps, Run, RunContent, RunProps, Section, Style, StyleKind, Table, TableProps, TableWidth,
     Twips, Underline, VMerge, VertAlign,
 };
@@ -29,6 +29,9 @@ pub struct ReadOptions<'a> {
     pub charset: Option<&'a str>,
     /// Resources that travel with the page.
     pub resolver: Option<Resolver<'a>>,
+    /// The page is clipboard content that goes into another document: only what it declares is
+    /// formatting, nothing is added at its end, and a `p` without a margin has this one below.
+    pub clipboard: Option<Twips>,
 }
 
 /// Tables nested deeper than this are flattened into paragraphs.
@@ -48,17 +51,38 @@ pub fn read_html(bytes: &[u8]) -> Document {
 
 /// Read an HTML file with a transport charset and travelling resources.
 pub fn read_html_with(bytes: &[u8], opts: &ReadOptions<'_>) -> Document {
-    read_html_str(
+    read(
         &bo_encoding::web::decode_html(bytes, opts.charset),
         opts.resolver,
+        opts.clipboard,
     )
+    .doc
 }
 
 /// Read HTML text.
 pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
+    read(text, resolver, None).doc
+}
+
+/// Read HTML from the clipboard, see [`ReadOptions::clipboard`].
+pub fn read_clipboard(text: &str, gap: Twips) -> Page {
+    read(text, None, Some(gap))
+}
+
+/// Content of the clipboard.
+pub struct Page {
+    /// What it holds.
+    pub doc: Document,
+    /// The last paragraph is an element that ends, not text that may go on.
+    pub ends_block: bool,
+}
+
+fn read(text: &str, resolver: Option<Resolver<'_>>, clipboard: Option<Twips>) -> Page {
     let root = dom::parse(text);
     let mut css = StyleSheet::default();
     let mut notes: HashMap<String, &Element> = HashMap::new();
+    let mut comments: Vec<&Element> = Vec::new();
+    let mut comment_parts: HashMap<usize, usize> = HashMap::new();
     for e in root.descendants() {
         if e.name == "style" {
             css.add(&e.text());
@@ -66,6 +90,20 @@ pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
         if e.has_class("bo-note") {
             if let Some(id) = e.attr("id") {
                 notes.entry(id.to_owned()).or_insert(e);
+            }
+        }
+        // Notes and comments of a word processor's page, after its text.
+        if let Some(s) = e.attr("style").filter(|s| s.contains("mso-")) {
+            let d = css::parse_decls(s);
+            match (d.get("mso-element"), e.attr("id")) {
+                (Some("footnote" | "endnote"), Some(id)) => {
+                    notes.entry(id.to_owned()).or_insert(e);
+                }
+                (Some("comment"), _) => comments.push(e),
+                _ => {}
+            }
+            if let Some(n) = comment_number(&d) {
+                *comment_parts.entry(n).or_default() += 1;
             }
         }
     }
@@ -77,6 +115,9 @@ pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
         },
         ..Document::default()
     };
+    if clipboard.is_some() {
+        doc.default_run = RunProps::default();
+    }
     base_styles(&mut doc);
     let page = bo_model::PageSetup::default();
     let mut ctx = Ctx {
@@ -85,12 +126,16 @@ pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
         resolver,
         notes,
         used_notes: HashSet::new(),
+        comments,
+        comment_parts,
         images: 0,
         image_bytes: 0,
         content_width: (page.width.0 - page.margin_left.0 - page.margin_right.0).max(1440),
         pending_num: None,
         in_note: false,
         table_depth: 0,
+        gap: clipboard.unwrap_or(Twips(200)),
+        word_lists: HashMap::new(),
     };
     // The body's own font becomes the document default.
     let body = root.find("body");
@@ -99,6 +144,9 @@ pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
         let decls = ctx.css.computed(b);
         let mut base = Inline::default();
         apply_inline_css(&decls, &mut base);
+        if clipboard.is_some() {
+            inl.rp = std::mem::take(&mut base.rp);
+        }
         if let Some(f) = base.rp.font.take() {
             ctx.doc.default_run.font = Some(f);
         }
@@ -114,11 +162,14 @@ pub fn read_html_str(text: &str, resolver: Option<Resolver<'_>>) -> Document {
     let mut flow = Flow::default();
     let blk = BlockFmt::default();
     ctx.children(body.unwrap_or(&root), &mut flow, &inl, &blk);
+    let ends_block = flow.cur.is_none();
     let mut blocks = flow.finish();
-    end_with_paragraph(&mut blocks);
+    if clipboard.is_none() {
+        end_with_paragraph(&mut blocks);
+    }
     let mut doc = ctx.doc;
     doc.sections = vec![Section::new(blocks)];
-    doc
+    Page { doc, ends_block }
 }
 
 /// `Normal`, `Heading1`–`Heading6` and `Hyperlink`.
@@ -293,6 +344,10 @@ struct Ctx<'a> {
     /// Note bodies written by BlueOffice (`.bo-note`), by element id.
     notes: HashMap<String, &'a Element>,
     used_notes: HashSet<String>,
+    /// Comments of a word processor's page; the first is number 1.
+    comments: Vec<&'a Element>,
+    /// How many pieces of the text each is on that were not read yet.
+    comment_parts: HashMap<usize, usize>,
     images: usize,
     image_bytes: usize,
     /// Width of the text area in twips.
@@ -301,6 +356,144 @@ struct Ctx<'a> {
     pending_num: Option<NumRef>,
     in_note: bool,
     table_depth: usize,
+    /// Space below a `p` that declares none.
+    gap: Twips,
+    /// Lists of a word processor's page by their name: the numbering instance and the levels
+    /// whose format is known.
+    word_lists: HashMap<String, (i32, [bool; 9])>,
+}
+
+/// The number of the comment that `mso-comment-reference: HB_3` or `mso-comment-continuation: 3`
+/// names.
+fn comment_number(d: &Decls) -> Option<usize> {
+    let v = (d
+        .get("mso-comment-reference")
+        .and_then(|v| v.rsplit_once('_')))
+    .map(|(_, n)| n)
+    .or_else(|| d.get("mso-comment-continuation"))?;
+    v.trim().parse().ok().filter(|n| *n > 0)
+}
+
+/// Id of comment number `n` of a page.
+fn comment_id(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// Key of comment number `n` of a page for its replies (`w14:paraId`).
+fn comment_key(n: usize) -> String {
+    format!("{:08X}", n & 0x7FFF_FFFF)
+}
+
+/// `20260105T0930` as `2026-01-05T09:30:00Z`.
+fn comment_date(v: &str) -> Option<String> {
+    let (d, t) = v.trim().split_once('T')?;
+    let digits = |s: &str, n: usize| s.len() >= n && s.bytes().all(|b| b.is_ascii_digit());
+    if d.len() != 8 || !digits(d, 8) || !digits(t, 4) {
+        return None;
+    }
+    let s = t.get(4..6).unwrap_or("00");
+    Some(format!(
+        "{}-{}-{}T{}:{}:{s}Z",
+        &d[..4],
+        &d[4..6],
+        &d[6..8],
+        &t[..2],
+        &t[2..4]
+    ))
+}
+
+/// The list and level of `mso-list: l0 level1 lfo1`.
+fn word_list(d: &Decls) -> Option<(String, u8)> {
+    let mut name = String::new();
+    let mut level = None;
+    for t in d.get("mso-list")?.split_ascii_whitespace() {
+        match t.strip_prefix("level").and_then(|n| n.parse::<u8>().ok()) {
+            Some(n) => level = Some(n.clamp(1, 9) - 1),
+            None => name.push_str(t),
+        }
+    }
+    level.map(|l| (name, l))
+}
+
+/// The marker of a list paragraph is written out in its text as well.
+fn is_word_marker(d: &Decls) -> bool {
+    d.get("mso-list")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("ignore"))
+}
+
+/// Number format, level text (§17.9.11 lvlText) and value of a written marker, `None` for a
+/// bullet.
+fn word_marker(marker: &str, level: u8) -> Option<(NumFormat, String, i32)> {
+    let t = marker.trim_matches(|c: char| c.is_whitespace() || c == '\u{a0}');
+    // A letter on its own is a character of a symbol font or a hollow bullet.
+    if t.chars().count() < 2 && !t.chars().all(|c| c.is_ascii_digit()) || t.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut text: Vec<String> = vec![String::new()];
+    let mut inside = false;
+    for c in t.chars() {
+        if c.is_ascii_alphanumeric() {
+            if !inside {
+                parts.push(String::new());
+                text.push(String::new());
+            }
+            inside = true;
+            parts.last_mut()?.push(c);
+        } else {
+            inside = false;
+            // `%` starts a placeholder.
+            text.last_mut()?.push(if c == '%' { ' ' } else { c });
+        }
+    }
+    let last = parts.last()?;
+    let lower = last.to_ascii_lowercase();
+    let upper = *last != lower;
+    let roman = |s: &str| {
+        let value = |c| match c {
+            'i' => 1,
+            'v' => 5,
+            'x' => 10,
+            'l' => 50,
+            'c' => 100,
+            'd' => 500,
+            'm' => 1000,
+            _ => 0,
+        };
+        let v: Vec<i32> = s.chars().map(value).collect();
+        let pair = |i: usize| v.get(i + 1).is_some_and(|n| *n > v[i]);
+        (0..v.len())
+            .map(|i| if pair(i) { -v[i] } else { v[i] })
+            .sum::<i32>()
+    };
+    let is_roman = lower.chars().all(|c| "ivxlcdm".contains(c)) && last.len() < 16;
+    let (format, value) = if last.chars().all(|c| c.is_ascii_digit()) {
+        (NumFormat::Decimal, last.parse().ok()?)
+    } else if is_roman && (last.len() > 1 || lower == "i") {
+        let f = if upper {
+            NumFormat::UpperRoman
+        } else {
+            NumFormat::LowerRoman
+        };
+        (f, roman(&lower))
+    } else if last.len() == 1 && last.is_ascii() {
+        let f = if upper {
+            NumFormat::UpperLetter
+        } else {
+            NumFormat::LowerLetter
+        };
+        (f, i32::from(lower.as_bytes()[0]) - i32::from(b'a') + 1)
+    } else {
+        return None;
+    };
+    // The last number is this level's, those before it are of the levels above.
+    let n = parts.len();
+    let first = (usize::from(level) + 1).checked_sub(n)?;
+    let mut out = text[0].clone();
+    for (i, after) in text[1..].iter().enumerate() {
+        out.push_str(&format!("%{}{after}", first + i + 1));
+    }
+    Some((format, out, value))
 }
 
 fn pt_to_twips(pt: f64) -> Twips {
@@ -573,14 +766,21 @@ fn apply_block_css(e: &Element, d: &Decls, em: f64, parent: &ParaProps, pp: &mut
             }
         } else if let Some(pc) = v.strip_suffix('%').and_then(|p| p.parse::<f64>().ok()) {
             if pc.is_finite() && pc > 0.0 {
-                let n = (pc / 100.0 * 240.0 / LINE_FACTOR)
-                    .round()
-                    .clamp(24.0, 31_680.0);
+                // Word processors mean single lines.
+                let word = d.get("mso-line-height-rule").is_some();
+                let single = if word { 1.0 } else { LINE_FACTOR };
+                let n = (pc / 100.0 * 240.0 / single).round().clamp(24.0, 31_680.0);
                 pp.line_spacing = Some(LineSpacing::Auto(n as u32));
             }
         } else if let Some(pt) = css::length_pt(&v, em) {
             if pt > 0.0 {
-                pp.line_spacing = Some(LineSpacing::Exact(pt_to_twips(pt)));
+                let least = d.get("mso-line-height-rule") == Some("at-least");
+                let kind = if least {
+                    LineSpacing::AtLeast
+                } else {
+                    LineSpacing::Exact
+                };
+                pp.line_spacing = Some(kind(pt_to_twips(pt)));
             }
         }
     }
@@ -761,6 +961,9 @@ impl<'a> Ctx<'a> {
         if is_hidden(e, &decls) || e.has_class("bo-notes") || e.has_class("bo-notes-sep") {
             return;
         }
+        if is_word_marker(&decls) || self.word_note(e, flow, inl, blk, &decls) {
+            return;
+        }
         let name = e.name.as_str();
         match name {
             "head" | "style" | "title" | "meta" | "link" | "base" | "colgroup" | "col"
@@ -774,8 +977,12 @@ impl<'a> Ctx<'a> {
                     .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "always" | "page"));
                 let p = flow.para(&blk.pp, &mut self.pending_num);
                 p.pending_space = false;
+                let column = (decls.get("mso-column-break-before"))
+                    .is_some_and(|v| v.eq_ignore_ascii_case("always"));
                 if page {
                     push_content(p, &inl.rp, RunContent::PageBreak);
+                } else if column {
+                    push_content(p, &inl.rp, RunContent::ColumnBreak);
                 } else {
                     push_content(p, &inl.rp, RunContent::LineBreak);
                     p.had_break = true;
@@ -793,13 +1000,33 @@ impl<'a> Ctx<'a> {
                 flow.blocks
                     .push(Block::Paragraph(Paragraph::new(pp, Vec::new())));
             }
+            dom::MATH => {
+                if let Some(xml) = e.attr("xml") {
+                    let p = self.object_place(flow, inl, blk);
+                    push_content(p, &inl.rp, RunContent::Markup(Raw::new(xml, 0)));
+                }
+            }
             "img" => self.img(e, flow, inl, blk, &decls),
-            "p" => self.block(e, flow, inl, blk, &decls, |_, b| {
-                b.pp.space_after = Some(Twips(200));
-            }),
+            "p" => {
+                let gap = self.gap;
+                self.word_item(e, flow, blk, &decls);
+                self.block(e, flow, inl, blk, &decls, |_, b| {
+                    b.pp.space_after = (gap.0 > 0).then_some(gap);
+                });
+                self.pending_num = None;
+                // Word processors write an empty paragraph as a space that does not break.
+                if e.attr("class").is_some_and(|c| c.starts_with("Mso")) {
+                    if let Some(Block::Paragraph(p)) = flow.blocks.last_mut() {
+                        if p.plain_text() == "\u{a0}" {
+                            p.runs.clear();
+                        }
+                    }
+                }
+            }
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 let n = usize::from(name.as_bytes()[1] - b'0');
                 let sizes = [24.0, 18.0, 14.0, 12.0, 10.0, 8.0];
+                self.word_item(e, flow, blk, &decls);
                 self.block(e, flow, inl, blk, &decls, |i, b| {
                     b.pp.style = Some(format!("Heading{n}"));
                     // The style carries size and weight; `em` lengths use its size.
@@ -807,6 +1034,7 @@ impl<'a> Ctx<'a> {
                     i.rp.size = None;
                     i.rp.bold = None;
                 });
+                self.pending_num = None;
             }
             "div" | "section" | "article" | "header" | "footer" | "main" | "nav" | "aside"
             | "figure" | "figcaption" | "address" | "form" | "fieldset" | "details" | "summary"
@@ -906,6 +1134,181 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The open paragraph, for something that is no text.
+    fn object_place<'f>(
+        &mut self,
+        flow: &'f mut Flow,
+        inl: &Inline,
+        blk: &BlockFmt,
+    ) -> &'f mut ParaBuilder {
+        let p = flow.para(&blk.pp, &mut self.pending_num);
+        if p.pending_space {
+            push_content(p, &inl.rp, RunContent::Text(" ".into()));
+            p.pending_space = false;
+        }
+        p.line_start = false;
+        p
+    }
+
+    /// Notes and comments of a word processor's page: `true` when `e` is done.
+    fn word_note(
+        &mut self,
+        e: &'a Element,
+        flow: &mut Flow,
+        inl: &Inline,
+        blk: &BlockFmt,
+        d: &Decls,
+    ) -> bool {
+        // Their marks, written out for programs that do not know them.
+        if d.get("mso-special-character").is_some_and(|v| {
+            ["comment", "footnote", "endnote"]
+                .iter()
+                .any(|k| v.starts_with(k))
+        }) {
+            return true;
+        }
+        match d.get("mso-element") {
+            Some("footnote-list" | "endnote-list" | "comment-list") => {
+                self.children(e, flow, inl, blk);
+                return true;
+            }
+            // One that nothing in the text names stays as text.
+            Some("footnote" | "endnote") => {
+                return e.attr("id").is_some_and(|id| self.used_notes.contains(id));
+            }
+            Some("comment") => {
+                let n = self.comments.iter().position(|c| std::ptr::eq(*c, e));
+                let id = n.map(|n| comment_id(n + 1));
+                return self.doc.comments.iter().any(|c| Some(c.id) == id);
+            }
+            _ => {}
+        }
+        if let Some(id) = d.get("mso-footnote-id").or_else(|| d.get("mso-endnote-id")) {
+            if self.in_note {
+                let mut rp = inl.rp.clone();
+                rp.vert_align = Some(VertAlign::Superscript);
+                let p = self.object_place(flow, inl, blk);
+                push_content(p, &rp, RunContent::NoteMark);
+                return true;
+            }
+            if let Some(&note) = self.notes.get(id) {
+                if self.used_notes.insert(id.to_owned()) {
+                    self.note(note, flow, inl, blk);
+                    return true;
+                }
+            }
+            return false;
+        }
+        let Some(n) = comment_number(d).filter(|n| !self.in_note && *n <= self.comments.len())
+        else {
+            return false;
+        };
+        let id = comment_id(n);
+        if d.get("mso-comment-reference").is_some() {
+            if self.doc.comments.iter().any(|c| c.id == id) {
+                return false;
+            }
+            self.comment(n, d);
+            let p = self.object_place(flow, inl, blk);
+            push_content(p, &inl.rp, RunContent::CommentStart(id));
+        }
+        self.children(e, flow, inl, blk);
+        let left = self.comment_parts.entry(n).or_insert(1);
+        *left = left.saturating_sub(1);
+        if *left == 0 && self.doc.comments.iter().any(|c| c.id == id) {
+            let p = self.object_place(flow, inl, blk);
+            push_content(p, &inl.rp, RunContent::CommentEnd(id));
+            push_content(p, &RunProps::default(), RunContent::CommentRef(id));
+        }
+        true
+    }
+
+    /// Comment number `n` of the page, whose reference has the declarations `d`.
+    fn comment(&mut self, n: usize, d: &Decls) {
+        let Some(&e) = self.comments.get(n - 1) else {
+            return;
+        };
+        let author = (e.descendants().into_iter())
+            .find_map(|x| {
+                css::parse_decls(x.attr("style")?)
+                    .get("mso-comment-author")
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        let mut body = Flow::default();
+        let saved_num = self.pending_num.take();
+        self.in_note = true;
+        self.children(e, &mut body, &Inline::default(), &BlockFmt::default());
+        self.in_note = false;
+        self.pending_num = saved_num;
+        let mut blocks = body.finish();
+        end_with_paragraph(&mut blocks);
+        let initials = (d.get("mso-comment-reference"))
+            .and_then(|v| v.rsplit_once('_'))
+            .map(|(i, _)| i.trim().to_owned());
+        let parent = (d.get("mso-comment-parent"))
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|p| *p > 0 && *p < n);
+        self.doc.comments.push(Comment {
+            id: comment_id(n),
+            author: author.trim_matches(['"', '\'']).to_owned(),
+            initials,
+            date: d.get("mso-comment-date").and_then(comment_date),
+            blocks,
+            para_id: Some(comment_key(n)),
+            parent_para_id: parent.map(comment_key),
+            done: false,
+            durable_id: None,
+            task: None,
+        });
+    }
+
+    /// `e` is an item of a list the word processor wrote as a paragraph.
+    fn word_item(&mut self, e: &Element, flow: &mut Flow, blk: &BlockFmt, decls: &Decls) {
+        if blk.list.is_some() {
+            return;
+        }
+        let Some((name, ilvl)) = word_list(decls) else {
+            return;
+        };
+        flow.flush();
+        let marker = (e.descendants().into_iter())
+            .find(|x| x.attr("style").is_some() && is_word_marker(&self.css.computed(x)))
+            .map(Element::text)
+            .unwrap_or_default();
+        let kind = word_marker(&marker, ilvl);
+        let known = self.word_lists.get(&name).copied();
+        let (num_id, mut levels) = known.unwrap_or_else(|| {
+            // As in `list`: a page of thousands of lists shares the last ones.
+            let id = if self.doc.numbering.nums.len() < 2000 {
+                self.doc.numbering.add_simple_list(kind.is_none())
+            } else {
+                self.doc.numbering.nums.last().map_or(1, |n| n.id)
+            };
+            (id, [false; 9])
+        });
+        let l = usize::from(ilvl);
+        if !levels[l] {
+            levels[l] = true;
+            let abs = self.doc.numbering.abstract_of(num_id);
+            if let Some(level) = (self.doc.numbering.abstracts.iter_mut())
+                .find(|a| Some(a.id) == abs)
+                .and_then(|a| a.levels.get_mut(l))
+            {
+                if let Some((format, text, start)) = kind {
+                    level.format = format;
+                    level.text = text;
+                    level.start = start;
+                } else {
+                    level.format = NumFormat::Bullet;
+                    level.text = ["•", "◦", "▪"][l % 3].into();
+                }
+            }
+        }
+        self.word_lists.insert(name, (num_id, levels));
+        self.pending_num = Some(NumRef { num_id, ilvl });
+    }
+
     fn anchor(
         &mut self,
         e: &'a Element,
@@ -945,7 +1348,9 @@ impl<'a> Ctx<'a> {
 
     /// Bring a `.bo-note` body back as a footnote or endnote and reference it.
     fn note(&mut self, note: &'a Element, flow: &mut Flow, inl: &Inline, blk: &BlockFmt) {
-        let endnote = note.attr("data-kind") == Some("endnote");
+        let endnote = note.attr("data-kind") == Some("endnote")
+            || css::parse_decls(note.attr("style").unwrap_or("")).get("mso-element")
+                == Some("endnote");
         let mut body = Flow::default();
         let saved_num = self.pending_num.take();
         self.in_note = true;

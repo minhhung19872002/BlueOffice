@@ -2,11 +2,18 @@
  * Format tab of a chart: Shape Styles and WordArt Styles act on the chart element picked in
  * Current Selection, through the element options of `setChart` (one undo step each).
  */
-import type { ChartElementsPatch, SlidePaintColor } from '@blueoffice/platform';
+import type {
+  ChartElementsInfo,
+  ChartElementsPatch,
+  ChartLookPatch,
+  SlideCommand,
+  SlidePaintColor,
+} from '@blueoffice/platform';
 import { Icon, StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
+import { DASHES, dashFace } from './format/dashes';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
-import { kit, noPalette, type RibbonContext } from './ribbonTabs';
+import { EffectsMenu } from './fxMenus';
 import styles from './ribbonTabs.module.css';
 
 /** A colour as the chart options take it: a theme colour stays one, with its lighter variant. */
@@ -32,6 +39,23 @@ export function chartLinePatch(element: string, line: string | null): ChartEleme
   return null;
 }
 
+/** The change `look` to `element`; `null` = it has no line, effects and bevel of its own. */
+export function chartLookPatch(element: string, look: ChartLookPatch): ChartElementsPatch | null {
+  if (element === 'chartArea') return { chartArea: look };
+  if (element === 'plotArea') return { plotArea: look };
+  if (element.startsWith('series.'))
+    return { series: [{ index: Number(element.slice(7)), ...look }] };
+  return null;
+}
+
+/** What an entry of the effects menu does to a part of a chart. */
+export function chartEffectOf(cmd: SlideCommand): ChartLookPatch | null {
+  if (cmd.cmd === 'setShapeEffect') return { effect: cmd.effect };
+  if (cmd.cmd === 'clearShapeEffect') return { clearEffect: cmd.effect };
+  if (cmd.cmd !== 'setThreeD' || !cmd.to.top) return null;
+  return { bevel: cmd.to.top.preset === 'none' ? null : cmd.to.top.preset };
+}
+
 /** Can `element` go back to the chart style? */
 export const chartResets = (element: string) =>
   /^(chartArea|plotArea|gridlines|series\.\d+)$/.test(element);
@@ -50,6 +74,71 @@ function lookPatch(element: string, id: string): ChartElementsPatch | null {
   return element === 'chartArea'
     ? { chartArea: { ...fill.chartArea, ...line.chartArea } }
     : { series: [{ ...line.series![0]!, ...fill.series![0]! }] };
+}
+
+const WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6];
+
+/** The weights of a series' line, in points. */
+function LineWeights({
+  t,
+  value,
+  onPick,
+}: {
+  t: ChartStyleContext['t'];
+  value: number;
+  onPick: (points: number) => void;
+}) {
+  return (
+    <div role="group" aria-label={t('slidePaint.weight')} className={styles.weights}>
+      <strong>{t('slidePaint.weight')}</strong>
+      {WEIGHTS.map((w) => (
+        <button
+          key={w}
+          type="button"
+          role="menuitemradio"
+          aria-checked={value === w}
+          data-testid={`chart-weight-${w}`}
+          onClick={() => onPick(w)}
+        >
+          <span>{t('slideFormat.points', { n: w.toLocaleString() })}</span>
+          <svg width="80" height="12" aria-hidden="true">
+            <path d="M0 6h80" stroke="currentColor" strokeWidth={(w * 4) / 3} />
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The dashes of a line. */
+function LineDashes({
+  t,
+  value,
+  onPick,
+}: {
+  t: ChartStyleContext['t'];
+  value: string;
+  onPick: (dash: string) => void;
+}) {
+  return (
+    <div role="group" aria-label={t('slidePaint.dashes')} className={styles.weights}>
+      <strong>{t('slidePaint.dashes')}</strong>
+      {DASHES.map(([id, dash]) => (
+        <button
+          key={id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={value === id}
+          aria-label={t(`slideFormat.dashes.${id}`)}
+          title={t(`slideFormat.dashes.${id}`)}
+          data-testid={`chart-dash-${id}`}
+          onClick={() => onPick(id)}
+        >
+          {dashFace(dash, 120)}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /** The theme's accents, for previews. */
@@ -194,20 +283,51 @@ function TextLooks({ c, send }: GroupProps) {
   );
 }
 
+const noPalette: PaletteLoader = () => Promise.resolve(null);
+
+/** What the style groups need of an editor. */
+export interface ChartStyleContext {
+  t: (key: string, o?: Record<string, unknown>) => string;
+  /** The elements of the selected chart. */
+  elements: ChartElementsInfo | null;
+  /** Colours of the file's theme. */
+  palette?: PaletteLoader | undefined;
+  apply: (patch: ChartElementsPatch) => void;
+}
+
 interface GroupProps {
-  c: RibbonContext;
+  c: ChartStyleContext;
   /** The chart element picked. */
   element: string;
   send: (patch: ChartElementsPatch | null) => void;
 }
 
 /** Shape Styles and WordArt Styles of the Format tab of a chart. */
-export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup[] {
-  const { t, run, edit } = c;
-  const { drop, control } = kit(c);
-  const info = edit?.chart?.elements ?? null;
+export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonGroup[] {
+  const { t, elements: info, apply } = c;
+  const drop = (
+    id: string,
+    label: string,
+    iconName: string,
+    menu: RibbonItem[],
+    extra: Partial<RibbonItem>,
+  ): RibbonItem => ({
+    id,
+    label,
+    iconName,
+    menu,
+    menuOnly: true,
+    onSelect: () => undefined,
+    ...extra,
+  });
+  const control = (
+    id: string,
+    label: string,
+    render: JSX.Element,
+    extra: Partial<RibbonItem> = {},
+  ): RibbonItem => ({ id, label, onSelect: () => undefined, render, ...extra });
   const send = (patch: ChartElementsPatch | null) => {
-    if (patch) run({ cmd: 'setChart', elements: patch });
+    if (patch) apply(patch);
   };
   const color = (
     id: string,
@@ -216,6 +336,7 @@ export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup
     enabled: boolean,
     none: string | undefined,
     onPick: (v: string | null) => void,
+    more?: (close: () => void) => JSX.Element,
   ): RibbonItem => ({
     ...drop(id, label, '', [], {
       icon: <Icon name={icon} size={16} />,
@@ -229,13 +350,29 @@ export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup
             close();
             onPick(x && chartColor(x));
           }}
-        />
+        >
+          {more?.(close)}
+        </ShapeColorMenu>
       ),
     }),
     labelled: true,
   });
   const series = element.startsWith('series.');
   const area = element === 'chartArea';
+  const own = series ? info?.series[Number(element.slice(7))] : undefined;
+  const plot = element === 'plotArea';
+  // Charts of the extended kinds have neither.
+  const look = (series ? own : area ? info?.chartArea : plot ? info?.plotArea : undefined)?.look;
+  const lineWidth =
+    own?.look || own?.lineWidth ? (own.lineWidth ?? own.borderWidth ?? 0) : undefined;
+  const dash = element === 'gridlines' ? info?.gridlines.dash : look?.dash;
+  const dashed = element === 'gridlines' ? !!info : !!look && !plot;
+  const sendDash = (id: string) => {
+    const v = id === 'solid' ? null : id;
+    send(
+      element === 'gridlines' ? { gridlines: { dash: v } } : chartLookPatch(element, { dash: v }),
+    );
+  };
   const shadows = (id: string, on: boolean, pick: (on: boolean) => ChartElementsPatch) =>
     [false, true].map((x) => ({
       id: `${id}.${x ? 'on' : 'off'}`,
@@ -272,18 +409,51 @@ export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup
           !!chartLinePatch(element, null),
           t('slideObject.automatic'),
           (v) => send(chartLinePatch(element, v)),
+          (close) => (
+            <>
+              {typeof lineWidth === 'number' && (
+                <LineWeights
+                  t={t}
+                  value={lineWidth}
+                  onPick={(w) => {
+                    close();
+                    send({ series: [{ index: Number(element.slice(7)), lineWidth: w }] });
+                  }}
+                />
+              )}
+              {dashed && (
+                <LineDashes
+                  t={t}
+                  value={dash ?? 'solid'}
+                  onPick={(id) => {
+                    close();
+                    sendDash(id);
+                  }}
+                />
+              )}
+            </>
+          ),
         ),
-        drop(
-          'chart.shapeEffects',
-          t('slideRibbon.shapeEffects'),
-          'slide.effects',
-          area
-            ? shadows('chart.shadow', !!info?.chartArea.shadow, (shadow) => ({
-                chartArea: { shadow },
-              }))
-            : shadows('chart.shadow', !!info?.shadow, (shadow) => ({ shadow })),
-          { size: 'small', labelled: true, enabled: !!info && (series || area) },
-        ),
+        drop('chart.shapeEffects', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
+          size: 'small',
+          labelled: true,
+          enabled: !!look,
+          menuContent: (close) => (
+            <EffectsMenu
+              c={{
+                t,
+                palette: c.palette,
+                exec: () => undefined,
+                run: (cmd) => {
+                  const change = chartEffectOf(cmd);
+                  if (change) send(chartLookPatch(element, change));
+                },
+              }}
+              of="chart"
+              close={close}
+            />
+          ),
+        }),
       ],
     },
     {

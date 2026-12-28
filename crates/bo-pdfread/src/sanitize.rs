@@ -5,6 +5,7 @@
 //! JavaScript / actions (§12.6); the calculation order of fields (§12.7.2 `/CO`), field
 //! tooltips (`/TU`) and simple button actions (§12.6.4.10 hide, §12.6.4.13 reset form).
 use crate::forms::FormField;
+use crate::store::Document;
 use crate::{resolve, PdfDocument};
 use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId};
@@ -116,24 +117,10 @@ impl PdfDocument {
             .unwrap_or_default()
     }
 
-    /// Names of the optional content groups that are off by default (§8.11.4.3 `/D /OFF`).
+    /// The optional content groups that are off, by default (§8.11.4.3) or by the reader's choice.
     fn off_groups(&self) -> HashSet<ObjectId> {
-        let Some(oc) = self
-            .catalog_dict()
-            .and_then(|c| c.get(b"OCProperties").ok())
-            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
-        else {
-            return HashSet::new();
-        };
-        let d = oc
-            .get(b"D")
-            .ok()
-            .and_then(|o| resolve(&self.doc, o).as_dict().ok());
-        let off: HashSet<ObjectId> = d
-            .and_then(|d| d.get(b"OFF").ok())
-            .and_then(|o| resolve(&self.doc, o).as_array().ok())
-            .map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect())
-            .unwrap_or_default();
+        let mut off = crate::hidden_groups(&self.doc);
+        off.extend(&self.hidden);
         off
     }
 
@@ -230,6 +217,9 @@ impl PdfDocument {
             if what.hidden_layers {
                 self.remove_off_content()?;
             }
+            if what.metadata {
+                self.remove_parts_metadata();
+            }
             self.touch(root);
             let c = self
                 .doc
@@ -237,6 +227,7 @@ impl PdfDocument {
                 .map_err(|e| e.to_string())?;
             if what.metadata {
                 c.remove(b"Metadata");
+                c.remove(b"PieceInfo");
             }
             if what.forms {
                 c.remove(b"AcroForm");
@@ -294,67 +285,120 @@ impl PdfDocument {
         r
     }
 
-    /// Delete the page content marked with optional content groups that are off.
+    /// Descriptions and private data of pages, pictures and forms (§14.3.2 XMP, §14.5
+    /// page-piece dictionaries), and the small pictures of pages (§12.3.4).
+    fn remove_parts_metadata(&mut self) {
+        const KEYS: [&[u8]; 3] = [b"Metadata", b"PieceInfo", b"Thumb"];
+        let told = |d: &Dictionary| {
+            let kind = |k: &[u8]| d.get(k).and_then(Object::as_name).unwrap_or_default();
+            let part = kind(b"Type") == b"Page" || matches!(kind(b"Subtype"), b"Image" | b"Form");
+            part && KEYS.iter().any(|k| d.has(k))
+        };
+        let dictionary = |o: &Object| match o {
+            Object::Dictionary(d) => told(d),
+            Object::Stream(s) => told(&s.dict),
+            _ => false,
+        };
+        let ids: Vec<ObjectId> = (self.doc.objects.iter())
+            .filter(|(_, o)| dictionary(o))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.touch(id);
+            let d = match self.doc.objects.get_mut(&id) {
+                Some(Object::Dictionary(d)) => d,
+                Some(Object::Stream(s)) => &mut s.dict,
+                _ => continue,
+            };
+            for k in KEYS {
+                d.remove(k);
+            }
+        }
+    }
+
+    /// Delete what belongs to optional content groups that are off: marked content of pages and
+    /// forms, pictures, forms and annotations. Without the list of layers it would show.
     fn remove_off_content(&mut self) -> Result<(), String> {
         let off = self.off_groups();
         if off.is_empty() {
             return Ok(());
         }
+        self.remove_marked(&Self::off_test(off))
+    }
+
+    /// Delete the content whose optional content mark is `off`.
+    pub(crate) fn remove_marked(
+        &mut self,
+        off: &dyn Fn(&Document, &Object) -> bool,
+    ) -> Result<(), String> {
+        let hidden = |doc: &Document, d: &Dictionary| d.get(b"OC").is_ok_and(|o| off(doc, o));
+        // What only the removed content drew goes too; the resources would keep it.
+        let mut loose = HashSet::new();
+        for i in 0..self.pages.len() {
+            self.listed(i, &mut loose);
+        }
         for i in 0..self.pages.len() {
             let pid = self.pages[i].id;
-            // Property names of the page that map to a group that is off.
-            let props: HashSet<Vec<u8>> = self
-                .doc
-                .get_dictionary(pid)
-                .ok()
-                .and_then(|p| crate::inherited(&self.doc, p, b"Resources"))
-                .and_then(|r| r.as_dict().ok())
-                .and_then(|r| r.get(b"Properties").ok())
-                .and_then(|o| resolve(&self.doc, o).as_dict().ok())
-                .map(|p| {
-                    p.iter()
-                        .filter(|(_, v)| v.as_reference().is_ok_and(|r| off.contains(&r)))
-                        .map(|(k, _)| k.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
-            if props.is_empty() {
+            let gone: Vec<ObjectId> = self
+                .page_annots(pid)
+                .into_iter()
+                .map(|a| a.0)
+                .filter(|id| (self.doc.get_dictionary(*id)).is_ok_and(|d| hidden(&self.doc, d)))
+                .collect();
+            if !gone.is_empty() {
+                self.remove_annots(i, &gone)?;
+            }
+            let page = self.doc.get_dictionary(pid).ok();
+            let res = page.and_then(|p| crate::inherited(&self.doc, p, b"Resources"));
+            let props = self.off_names(res, off);
+            if !props.is_empty() {
+                let (sid, content) = self.page_stream(i)?;
+                let bytes = without_marked(&content, &props)?;
+                self.write_page(sid, bytes, Vec::new(), b"");
+            }
+        }
+        let mut gone = Vec::new();
+        let mut forms = Vec::new();
+        for (id, o) in &self.doc.objects {
+            let Object::Stream(s) = o else { continue };
+            if hidden(&self.doc, &s.dict) {
+                gone.push(*id);
                 continue;
             }
-            let (sid, content) = self.page_stream(i)?;
-            let ops = Content::decode(&content).map_err(|e| e.to_string())?;
-            let mut out = Vec::with_capacity(ops.operations.len());
-            // Depth of marked content inside a removed section (0: keeping).
-            let mut skip = 0_usize;
-            for op in ops.operations {
-                let name = op.operator.as_str();
-                if skip > 0 {
-                    match name {
-                        "BDC" | "BMC" => skip += 1,
-                        "EMC" => skip -= 1,
-                        _ => {}
-                    }
-                    continue;
-                }
-                if name == "BDC"
-                    && op.operands.first().and_then(|o| o.as_name().ok()) == Some(b"OC")
-                    && op
-                        .operands
-                        .get(1)
-                        .and_then(|o| o.as_name().ok())
-                        .is_some_and(|n| props.contains(n))
-                {
-                    skip = 1;
-                    continue;
-                }
-                out.push(op);
+            let props = self.off_names(s.dict.get(b"Resources").ok(), off);
+            if !props.is_empty() {
+                let content = crate::filters::stream_bytes(&self.doc, s)?;
+                forms.push((*id, without_marked(&content, &props)?));
             }
-            let bytes = Content { operations: out }
-                .encode()
-                .map_err(|e| e.to_string())?;
-            self.write_page(sid, bytes, Vec::new(), b"");
         }
+        for (id, content) in forms {
+            self.touch(id);
+            self.set_stream(id, content);
+        }
+        for id in gone {
+            self.touch(id);
+            self.doc.objects.insert(id, Object::Null);
+        }
+        self.empty_undrawn(loose);
         Ok(())
+    }
+
+    /// Names among the `/Properties` of resources `res` that stand for content that is off.
+    fn off_names(
+        &self,
+        res: Option<&Object>,
+        off: &dyn Fn(&Document, &Object) -> bool,
+    ) -> HashSet<Vec<u8>> {
+        res.and_then(|r| resolve(&self.doc, r).as_dict().ok())
+            .and_then(|r| r.get(b"Properties").ok())
+            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
+            .map(|p| {
+                p.iter()
+                    .filter(|(_, v)| off(&self.doc, v))
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// Names of the fields in calculation order (`/AcroForm /CO`).
@@ -522,4 +566,31 @@ impl PdfDocument {
         self.commit();
         Ok(widgets.len())
     }
+}
+
+/// `content` without what is marked as optional content under the names `props` (§8.11.3.2).
+fn without_marked(content: &[u8], props: &HashSet<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let ops = Content::decode(content).map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(ops.operations.len());
+    // Depth of marked content inside a removed section (0: keeping).
+    let mut skip = 0_usize;
+    for op in ops.operations {
+        let name = op.operator.as_str();
+        if skip > 0 {
+            match name {
+                "BDC" | "BMC" => skip += 1,
+                "EMC" => skip -= 1,
+                _ => {}
+            }
+            continue;
+        }
+        let named = |k: usize| op.operands.get(k).and_then(|o| o.as_name().ok());
+        if name == "BDC" && named(0) == Some(b"OC") && named(1).is_some_and(|n| props.contains(n)) {
+            skip = 1;
+            continue;
+        }
+        out.push(op);
+    }
+    let out = Content { operations: out };
+    out.encode().map_err(|e| e.to_string())
 }

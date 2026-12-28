@@ -112,19 +112,37 @@ impl FormulaAdjuster for BoFormula {
 
     fn moved(&self, formula: &str, host_sheet: &str, mv: &crate::calc::CellMove) -> Option<String> {
         let expr = parse(formula).ok()?;
-        let block = bo_formula::MovedBlock {
-            from_sheet: mv.from_sheet.clone(),
-            to_sheet: mv.to_sheet.clone(),
-            first_row: mv.first_row,
-            first_col: mv.first_col,
-            last_row: mv.last_row,
-            last_col: mv.last_col,
-            d_row: mv.d_rows,
-            d_col: mv.d_cols,
-        };
-        let out = bo_formula::adjust_for_move(&expr, host_sheet, &block);
+        let out = bo_formula::adjust_for_move(&expr, host_sheet, &moved_block(mv));
         (out != expr).then(|| format(&out))
     }
+
+    fn moved_formula(&self, formula: &str, mv: &crate::calc::CellMove) -> Option<String> {
+        let expr = parse(formula).ok()?;
+        let out = bo_formula::adjust_moved_formula(&expr, &moved_block(mv));
+        (out != expr).then(|| format(&out))
+    }
+}
+
+fn moved_block(mv: &crate::calc::CellMove) -> bo_formula::MovedBlock {
+    bo_formula::MovedBlock {
+        from_sheet: mv.from_sheet.clone(),
+        to_sheet: mv.to_sheet.clone(),
+        first_row: mv.first_row,
+        first_col: mv.first_col,
+        last_row: mv.last_row,
+        last_col: mv.last_col,
+        d_row: mv.d_rows,
+        d_col: mv.d_cols,
+        only_cells: mv.only_cells,
+    }
+}
+
+/// `formula` as the copy of its cell with rows and columns swapped has it.
+#[must_use]
+pub fn transposed(formula: &str, t: &bo_formula::Transposed<'_>) -> Option<String> {
+    let expr = parse(formula).ok()?;
+    let out = bo_formula::transpose_refs(&expr, t);
+    (out != expr).then(|| format(&out))
 }
 
 pub(crate) fn to_value(v: &CellValue, system: DateSystem) -> Value {
@@ -255,12 +273,23 @@ pub(crate) fn array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
 }
 
 /// The range of a legacy array formula (entered over a fixed range, not spilling;
-/// ECMA-376 Part 1, §18.17.2.4), `None` for every other formula.
-pub(crate) fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
+/// ECMA-376 Part 1, §18.17.2.4), `None` for every other formula and one over more cells than
+/// are filled.
+pub fn legacy_array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
     if f.dynamic {
         return None;
     }
     array_range(f)
+}
+
+/// `(rows, columns)` a formula entered as an array fills, `None` for every other formula and
+/// one that spills. One without a usable range (none, or more cells than are filled) is for
+/// its own cell only: the file keeps what it says.
+fn legacy_array_size(f: &bo_model::sheet::Formula) -> Option<(u32, u32)> {
+    if f.dynamic || !matches!(f.kind, FormulaKind::Array { .. }) {
+        return None;
+    }
+    Some(array_range(f).map_or((1, 1), |r| (r.rows(), r.cols())))
 }
 
 /// Sets formula `f` (text `text`) of a cell into the engine: a legacy array formula over
@@ -273,8 +302,8 @@ pub(crate) fn set_engine_formula(
     f: &bo_model::sheet::Formula,
     text: &str,
 ) -> Result<(), bo_formula::ParseError> {
-    match legacy_array_range(f) {
-        Some(r) => fw.set_array_formula(sheet, row, col, text, r.rows(), r.cols()),
+    match legacy_array_size(f) {
+        Some((rows, cols)) => fw.set_array_formula(sheet, row, col, text, rows, cols),
         None => fw.set_formula(sheet, row, col, text),
     }
 }
@@ -556,6 +585,50 @@ fn load_sheet(
 /// Master formulas of shared formulas (§18.3.1.40 `si`), by index.
 type Masters = std::collections::HashMap<u32, (u32, u32, bo_formula::Expr)>;
 
+/// Gives the followers of shared formulas (§18.3.1.40 `f` with `si` only) their own text. An edit
+/// changes the text of one cell at a time: with followers left, inserted rows would move the
+/// references of the first cell only, and deleting that cell would take the formulas of all.
+pub fn unshare(ws: &mut Worksheet) {
+    fn shared(cell: &Cell) -> Option<(&bo_model::sheet::Formula, u32)> {
+        let f = cell.formula.as_ref()?;
+        match f.kind {
+            FormulaKind::Shared { index, .. } => Some((f, index)),
+            _ => None,
+        }
+    }
+    // The cells of the groups; most workbooks have none.
+    let cells = in_parts(&ws.cells, |cells| {
+        (cells.filter_map(|(k, c)| shared(c).map(|(_, si)| (*k, si)))).collect::<Vec<_>>()
+    })
+    .concat();
+    let mut masters = Masters::new();
+    for (at, _) in &cells {
+        if let Some(cell) = ws.cells.get(at) {
+            note_master(&mut masters, *at, cell);
+        }
+    }
+    let masters: std::collections::HashMap<_, _> = (masters.into_iter())
+        .map(|(si, (r, c, e))| (si, (r, c, bo_formula::FilledFormula::new(e))))
+        .collect();
+    let texts = map_in_parts(&cells, |((r, c), si)| {
+        let (mr, mc, master) = masters.get(si)?;
+        Some(master.text(
+            i64::from(*r) - i64::from(*mr),
+            i64::from(*c) - i64::from(*mc),
+        ))
+    });
+    for ((at, _), text) in cells.iter().zip(texts) {
+        let Some(f) = ws.cells.get_mut(at).and_then(|c| c.formula.as_mut()) else {
+            continue;
+        };
+        if f.text.is_empty() {
+            let Some(text) = text else { continue };
+            f.text = text;
+        }
+        f.kind = FormulaKind::Normal;
+    }
+}
+
 fn note_master(masters: &mut Masters, (r, c): (u32, u32), cell: &Cell) {
     let Some(f) = &cell.formula else {
         return;
@@ -595,7 +668,7 @@ fn load_formulas(
             if keeps_saved_result(cell, &text, cube) {
                 return constant();
             }
-            if legacy_array_range(f).is_some() {
+            if legacy_array_size(f).is_some() {
                 return Loading::Array(f, text);
             }
             let cached = if trust_cache {
@@ -865,7 +938,7 @@ pub(crate) fn write_back(
             cell.image = crate::cell_image::formula_image(&value);
             if let (Some(a), Some(f)) = (spill, cell.formula.as_mut()) {
                 // A legacy array formula keeps the range it was entered in.
-                if !f.text.is_empty() && legacy_array_range(f).is_none() {
+                if !f.text.is_empty() && legacy_array_size(f).is_none() {
                     f.dynamic = true;
                     let range = CellRange::new(
                         bo_model::sheet::CellRef {
@@ -878,7 +951,7 @@ pub(crate) fn write_back(
                         },
                     );
                     f.kind = FormulaKind::Array {
-                        range: range.to_string(),
+                        range: range.to_string().into(),
                     };
                 }
             }

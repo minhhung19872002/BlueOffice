@@ -37,6 +37,8 @@ pub enum BlockTarget {
         header: bool,
         /// Which variant of the section.
         variant: HfVariant,
+        /// A lone paragraph joins the first one there instead (a page number in a margin).
+        keep: bool,
     },
 }
 
@@ -68,7 +70,7 @@ pub fn for_each_paragraph_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut Parag
     }
 }
 
-fn for_each_table_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut bo_model::Table)) {
+pub(crate) fn for_each_table_mut(blocks: &mut [Block], f: &mut dyn FnMut(&mut bo_model::Table)) {
     for b in blocks {
         if let Block::Table(t) = b {
             f(t);
@@ -388,6 +390,7 @@ impl Session {
                     section,
                     header,
                     variant,
+                    keep,
                 } => {
                     let old = tx
                         .doc
@@ -401,7 +404,13 @@ impl Session {
                     } else {
                         &mut new.footers
                     };
-                    *crate::section::hf_slot_mut(set, variant) = Some(blocks);
+                    let slot = crate::section::hf_slot_mut(set, variant);
+                    match (slot.as_mut().and_then(|b| b.first_mut()), blocks.as_slice()) {
+                        (Some(Block::Paragraph(first)), [Block::Paragraph(p)]) if keep => {
+                            first.runs.extend(p.runs.iter().cloned());
+                        }
+                        _ => *slot = Some(blocks),
+                    }
                     if new != old {
                         tx.push(Op::Sections {
                             index: section,
@@ -747,6 +756,7 @@ mod tests {
                 section: 0,
                 header: true,
                 variant: HfVariant::Default,
+                keep: false,
             },
         )
         .unwrap();
@@ -755,6 +765,18 @@ mod tests {
             h[0].as_paragraph().map(Paragraph::plain_text).as_deref(),
             Some("Đầu trang")
         );
+        // A page number of a margin joins what is there.
+        let target = BlockTarget::HeaderFooter {
+            section: 0,
+            header: true,
+            variant: HfVariant::Default,
+            keep: true,
+        };
+        s.insert_building_block(&from, &[para(" 1")], "p", target)
+            .unwrap();
+        let h = s.doc().sections[0].headers.default.as_ref().unwrap();
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].as_paragraph().unwrap().plain_text(), "Đầu trang 1");
         s.insert_building_block(&from, &[para("Bìa")], "pg", BlockTarget::DocStart)
             .unwrap();
         let d = s.doc();

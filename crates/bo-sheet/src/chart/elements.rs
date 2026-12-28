@@ -32,6 +32,10 @@ pub(crate) struct SerOpts {
     pub edge: (Option<Rgba>, f64),
     /// The symbol of the markers is automatic.
     pub auto_symbol: bool,
+    /// Dash, effects and bevel.
+    pub fx: super::fx::Fx,
+    /// The border of filled shapes: colour and width in points.
+    pub border: Option<(Rgba, f64)>,
     /// smooth.
     pub smooth: bool,
     /// The line is not drawn.
@@ -51,11 +55,53 @@ impl SerOpts {
             marker: s.marker.clone(),
             edge: (None, 0.75),
             auto_symbol: false,
+            fx: super::fx::Fx::default(),
+            border: None,
             smooth: s.smooth,
             no_line: s.no_line,
             labels: s.labels.clone(),
             point_labels: s.point_labels.clone(),
         }
+    }
+
+    /// The border, the dash and the effects on what is drawn of the series from `from` on.
+    pub(crate) fn finish(&self, from: usize, out: &mut Vec<Command>) {
+        for c in out.iter_mut().skip(from) {
+            let Some((color, width)) = self.border else {
+                break;
+            };
+            let line = Stroke {
+                width: width as f32,
+                color,
+                dash: vec![],
+                cap: "butt".into(),
+                join: "miter".into(),
+            };
+            match c {
+                Command::FillRect { x, y, w, h, color } => {
+                    let (x0, y0, x1, y1) = (*x, *y, *x + *w, *y + *h);
+                    *c = Command::Path {
+                        segs: vec![
+                            PathSeg::M(x0, y0),
+                            PathSeg::L(x1, y0),
+                            PathSeg::L(x1, y1),
+                            PathSeg::L(x0, y1),
+                            PathSeg::Z,
+                        ],
+                        fill: Some(Paint::Solid { color: *color }),
+                        stroke: Some(line),
+                    };
+                }
+                Command::Path {
+                    fill: Some(_),
+                    stroke,
+                    ..
+                } => *stroke = Some(line),
+                _ => {}
+            }
+        }
+        self.fx.dash(from, out);
+        self.fx.dress(from, out);
     }
 }
 
@@ -103,7 +149,9 @@ impl ValScale {
         let mut out = Vec::new();
         let mut tv = self.lo;
         while tv <= self.hi + self.step * self.tol && out.len() < 60 {
-            out.push(tv);
+            // Zero in spite of rounding.
+            let zero = tv.abs() < self.step * 1e-9;
+            out.push(if zero { 0.0 } else { tv });
             tv += self.step;
         }
         out
@@ -178,7 +226,8 @@ pub(crate) fn val_scale(
     let (lo, hi, step) = if log.is_some() {
         let lo = match min.filter(|m| *m > 0.0) {
             Some(m) => s.tf(m),
-            None if positive_min < f64::MAX => s.tf(positive_min).floor(),
+            // From 1 or a power under it, never from a higher one (measured: 20 … 60 runs from 1).
+            None if positive_min < f64::MAX => s.tf(positive_min).floor().min(0.0),
             None => 0.0,
         };
         let hi = match max.filter(|m| *m > 0.0) {
@@ -241,15 +290,26 @@ pub(crate) fn fmt_share(v: f64, o: &AxisOptions, locale: &Locale) -> String {
         Some(c) if !c.is_empty() && !c.eq_ignore_ascii_case("general") => {
             fmt_code(v / 100.0, Some(c), locale)
         }
-        _ => format!("{}%", fmt_num(v, locale)),
+        _ => format!("{}%", super::short_num(v, locale)),
     }
 }
 
-/// The display unit label of an axis (dispUnitsLbl): BlueOffice writes the factor as a
-/// power of ten (`×10^3`), which needs no translation.
-pub(crate) fn unit_label(o: &AxisOptions) -> Option<String> {
-    let f = o.unit_factor();
-    (o.disp_unit_label && f > 1.0).then(|| format!("×10^{}", f.log10().round() as i64))
+/// The display unit label of an axis (dispUnitsLbl), in Vietnamese or in English.
+pub(crate) fn unit_label(o: &AxisOptions, vi: bool) -> Option<String> {
+    let (en, vn) = match o.disp_unit.as_deref()? {
+        "hundreds" => ("Hundreds", "Trăm"),
+        "thousands" => ("Thousands", "Nghìn"),
+        "tenThousands" => ("x 10000", "x 10000"),
+        "hundredThousands" => ("x 100000", "x 100000"),
+        "millions" => ("Millions", "Triệu"),
+        "tenMillions" => ("x 10000000", "x 10000000"),
+        "hundredMillions" => ("x 100000000", "x 100000000"),
+        "billions" => ("Billions", "Tỷ"),
+        "trillions" => ("Trillions", "Nghìn tỷ"),
+        _ => return None,
+    };
+    o.disp_unit_label
+        .then(|| if vi { vn } else { en }.to_owned())
 }
 
 /// A tick mark (majorTickMark / minorTickMark: `in`, `out`, `cross`) at
@@ -768,8 +828,8 @@ mod tests {
         };
         let text = fmt_tick(12_500.0, &o, &vi);
         assert!(text == "12,5" || text == "12.5", "{text}");
-        assert_eq!(unit_label(&o).as_deref(), Some("×10^3"));
-        assert_eq!(unit_label(&AxisOptions::default()), None);
+        assert_eq!(unit_label(&o, false).as_deref(), Some("Thousands"));
+        assert_eq!(unit_label(&AxisOptions::default(), true), None);
         assert_eq!(fmt_share(40.0, &AxisOptions::default(), &vi), "40%");
         let o = AxisOptions {
             num_fmt: Some("0.0%".into()),

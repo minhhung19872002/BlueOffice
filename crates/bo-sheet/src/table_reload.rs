@@ -16,7 +16,7 @@ mod follow;
 
 use crate::calc::FormulaAdjuster;
 use crate::table::{data_rows, has_header, has_totals, rewrite_formulas, unique_name};
-use bo_formula::{format, offset_relative, parse, CellAddr, ErrorKind, Expr, RefKind, Reference};
+use bo_formula::{format, offset_relative, parse, CellAddr, Expr, RefKind, Reference};
 use bo_model::sheet::{
     Cell, CellRange, CellRef, CellValue, Formula, FormulaKind, Table, TableColumn, Workbook,
     Worksheet, MAX_COLS, MAX_ROWS,
@@ -237,40 +237,6 @@ fn match_rows(
     out
 }
 
-/// Give followers of shared formulas (§18.3.1.40) their own text.
-fn unshare(ws: &mut Worksheet) {
-    let mut masters: HashMap<u32, (u32, u32, Expr)> = HashMap::new();
-    for (&(r, c), cell) in &ws.cells {
-        if let Some(Formula {
-            kind: FormulaKind::Shared { index, .. },
-            text,
-            ..
-        }) = &cell.formula
-        {
-            if let (false, Ok(e)) = (text.is_empty(), parse(text)) {
-                masters.entry(*index).or_insert((r, c, e));
-            }
-        }
-    }
-    if masters.is_empty() {
-        return;
-    }
-    for (&(r, c), cell) in &mut ws.cells {
-        let Some(f) = &mut cell.formula else { continue };
-        let FormulaKind::Shared { index, .. } = f.kind else {
-            continue;
-        };
-        if f.text.is_empty() {
-            let Some((mr, mc, e)) = masters.get(&index) else {
-                continue;
-            };
-            let (dr, dc) = (i64::from(r) - i64::from(*mr), i64::from(c) - i64::from(*mc));
-            f.text = format(&offset_relative(e, dr, dc));
-        }
-        f.kind = FormulaKind::Normal;
-    }
-}
-
 /// Point references into `area` of sheet `sheet` at the new place of their columns
 /// (`to`: by old column offset; `None`: gone).
 fn move_columns(wb: &mut Workbook, sheet: usize, area: CellRange, to: &[Option<u32>]) {
@@ -302,9 +268,10 @@ fn move_columns(wb: &mut Workbook, sheet: usize, area: CellRange, to: &[Option<u
             }
             other => Some(other),
         };
-        kind.map_or(Expr::Error(ErrorKind::Ref), |kind| {
-            Expr::Ref(Reference { sheet: s, kind })
-        })
+        match kind {
+            Some(kind) => Expr::Ref(Reference { sheet: s, kind }),
+            None => Expr::lost(s),
+        }
     });
 }
 
@@ -429,7 +396,7 @@ pub fn reload(
                     .is_some_and(|f| matches!(f.kind, FormulaKind::Shared { .. }))
         })
     {
-        unshare(&mut wb.sheets[sheet]);
+        crate::formula::unshare(&mut wb.sheets[sheet]);
     }
     let to: Vec<Option<u32>> = (0..old.columns.len())
         .map(|k| {

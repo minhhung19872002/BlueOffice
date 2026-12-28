@@ -450,6 +450,7 @@ impl ReaderWindow {
                 t.view.next_hit(false);
             }
         }
+        self.ask_veiled37();
     }
 
     /// Input for the Search box; `Some(redraw)` when it took it.
@@ -544,8 +545,10 @@ impl ReaderWindow {
         match (self.r15.find_hits, current) {
             (true, true) => Some(FIND_CURRENT),
             (true, false) => None,
+            // The place the search is at is selected, which marks it as the reference does.
+            (false, true) if self.profile.is_some() => None,
             (false, true) => Some(crate::reader_view::HIT_CURRENT),
-            (false, false) if self.r19.current_only => None,
+            (false, false) if self.profile.is_some() && !self.prefs6.prefs.find_all => None,
             (false, false) => Some(crate::reader_view::HIT),
         }
     }

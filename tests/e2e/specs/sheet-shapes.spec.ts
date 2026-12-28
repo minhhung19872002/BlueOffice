@@ -96,7 +96,8 @@ test('pictures and shapes of a file: select, move, size, order and delete', asyn
   await expect(frame(page)).toHaveCount(1);
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveCount(11);
+  // Group and Order are menus of their own.
+  await expect(menu.getByRole('menuitem')).toHaveCount(10);
   await page.keyboard.press('Escape');
 
   // Saved and opened again: the picture is where it was put.
@@ -213,6 +214,15 @@ test('a selected object takes copy, paste, Ctrl+D, Ctrl+drag and the text typed'
   // Still selected; more text is added to it.
   await expect(name).toHaveValue('Free');
   await page.keyboard.type('!');
+  await expect(text).toHaveValue('Một\nhai!');
+  await page.keyboard.press('Escape');
+  // Keys pressed together with the click wait for the text of the shape.
+  await page.keyboard.press('Escape');
+  await expect(frame(page)).toHaveCount(0);
+  await page.mouse.click(x, y);
+  await page.keyboard.type('?');
+  await expect(text).toHaveValue('Một\nhai!?');
+  await page.keyboard.press('Backspace');
   await expect(text).toHaveValue('Một\nhai!');
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');

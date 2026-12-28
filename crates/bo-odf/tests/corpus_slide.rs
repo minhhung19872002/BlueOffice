@@ -480,22 +480,14 @@ fn set(p: &Presentation) -> BTreeMap<&'static str, usize> {
 /// Losses still known (property, percent of its places in the corpus that lose it). They only
 /// go down. `+…`: formatting the deck given to the writer does not have.
 const KNOWN: &[(&str, usize)] = &[
-    ("+alternative text", 100),
-    ("+capitals", 100),
-    ("+equation", 100),
     ("+glow and other effects", 100),
-    ("+highlight", 100),
-    ("+language", 1),
-    ("+line spacing", 100),
-    ("+picture crop", 100),
-    ("+strikethrough", 100),
-    ("+super / subscript", 100),
-    ("+text columns", 100),
-    ("+text insets", 100),
     ("added background", 100),
     ("animations", 3),
     ("background gradient", 50),
     ("shadow blur", 100),
+    // Text that shrinks without a stored scale gets one when a converted deck is opened
+    // (`slide_edit::fit::store_missing`); a .pptx without one is shown at full size.
+    ("text autofit", 1),
     ("transition sound", 100),
 ];
 

@@ -14,6 +14,7 @@ use crate::Painter;
 use bo_engine::slide_edit::morph::MorphOut;
 use bo_engine::slide_edit::show::{AnimOut, ShowOut, TransitionOut};
 use bo_pptx::anim_play::TrackKind;
+use bo_raster::soft_edge::{SoftEdge, SoftFilter};
 use bo_render::{PageList, PathSeg, Rgba};
 
 /// How a layer looks at an instant.
@@ -33,6 +34,8 @@ pub struct Look {
     pub sy: f64,
     /// A filter uncovering the shape and how far it is.
     pub reveal: Option<(Reveal, f64)>,
+    /// A filter with a soft edge: its time and whether the shape comes in.
+    pub soft: Option<(SoftFilter, f64, bool)>,
     /// Turn about the shape's centre, degrees clockwise.
     pub rot: f64,
 }
@@ -46,6 +49,7 @@ impl Look {
         sx: 1.0,
         sy: 1.0,
         reveal: None,
+        soft: None,
         rot: 0.0,
     };
     const HIDDEN: Look = Look {
@@ -57,6 +61,7 @@ impl Look {
         (self.sx - 1.0).abs() < 1e-6
             && (self.sy - 1.0).abs() < 1e-6
             && self.reveal.is_none()
+            && self.soft.is_none()
             && self.rot.abs() < 1e-3
     }
 }
@@ -135,6 +140,7 @@ pub fn effect_look(
     look.sx = 1.0;
     look.sy = 1.0;
     look.reveal = None;
+    look.soft = None;
     look.rot = 0.0;
     for tr in &a.play.tracks {
         let Some(p) = tr.progress(ms) else {
@@ -164,10 +170,11 @@ pub fn effect_look(
             }
             TrackKind::Filter { filter, entering } => {
                 let q = if *entering { p } else { 1.0 - p };
-                match Reveal::from_filter(filter) {
-                    Some(r) => look.reveal = Some((r, q)),
+                match (SoftFilter::from_filter(filter), Reveal::from_filter(filter)) {
+                    (Some(s), _) => look.soft = Some((s, p, *entering)),
+                    (None, Some(r)) => look.reveal = Some((r, q)),
                     // Fades and filters without a shape play as a fade.
-                    None => look.opacity *= q as f32,
+                    (None, None) => look.opacity *= q as f32,
                 }
             }
             TrackKind::Motion { points } => {
@@ -540,6 +547,9 @@ pub fn draw_part(
 /// The whole of a box, as a part.
 pub const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
+/// Cells of the mask of a soft-edged transition: fine enough for the hands of a wheel.
+const MASK_GRID: (u32, u32) = (480, 270);
+
 /// Draw a transition `t` of the way (0..1) from `from` (`None`: black) to `to` in `r`.
 #[allow(clippy::too_many_lines)] // one arm per transition family
 pub fn paint_transition(
@@ -581,6 +591,20 @@ pub fn paint_transition(
         "ripple" => "circle",
         other => other,
     };
+    if let Some(edge) = SoftEdge::from_transition(kind, dir) {
+        // Steady, not eased, as measured.
+        old(p, r, WHOLE, 1.0);
+        let (cols, rows) = MASK_GRID;
+        if p.push_mask(r, &edge.mask(tf, cols, rows, w / h.max(1.0))) {
+            to.draw(p, r, WHOLE, 1.0);
+            p.pop_mask();
+        } else {
+            for (part, o) in edge.mask(tf, 64, 36, w / h.max(1.0)).parts() {
+                to.draw(p, r, part, o);
+            }
+        }
+        return;
+    }
     if let Some(rev) = Reveal::from_transition(kind, tr.dir.as_deref()) {
         old(p, r, WHOLE, 1.0);
         for part in rev.parts(t) {
@@ -617,75 +641,16 @@ pub fn paint_transition(
             old(p, [x + ux * w * e, y + uy * h * e, w, h], WHOLE, fade);
             p.pop_clip();
         }
-        "wipe" => {
-            old(p, r, WHOLE, 1.0);
-            // The new slide is revealed from the side opposite to the motion.
-            let part = match dir {
-                "r" => [0.0, 0.0, tf, 1.0],
-                "u" => [0.0, 1.0 - tf, 1.0, tf],
-                "d" => [0.0, 0.0, 1.0, tf],
-                _ => [1.0 - tf, 0.0, tf, 1.0],
-            };
-            to.draw(p, r, part, 1.0);
-        }
-        "split" => {
-            old(p, r, WHOLE, 1.0);
-            let out = !dir.ends_with("In") && dir != "in";
-            let vert = dir.starts_with("vert");
-            let k = if out { tf } else { 1.0 - tf };
-            if out {
-                let part = if vert {
-                    [0.5 - k / 2.0, 0.0, k, 1.0]
-                } else {
-                    [0.0, 0.5 - k / 2.0, 1.0, k]
-                };
-                to.draw(p, r, part, 1.0);
-            } else {
-                // Closing in: the new slide comes from both edges towards the middle.
-                let (a, b) = if vert {
-                    (
-                        [0.0, 0.0, (1.0 - k) / 2.0, 1.0],
-                        [0.5 + k / 2.0, 0.0, (1.0 - k) / 2.0, 1.0],
-                    )
-                } else {
-                    (
-                        [0.0, 0.0, 1.0, (1.0 - k) / 2.0],
-                        [0.0, 0.5 + k / 2.0, 1.0, (1.0 - k) / 2.0],
-                    )
-                };
-                to.draw(p, r, a, 1.0);
-                to.draw(p, r, b, 1.0);
-            }
-        }
-        "zoom" => {
-            let e = ease(t) as f32;
-            old(p, r, WHOLE, 1.0);
-            let k = if dir == "out" {
-                1.6 - 0.6 * e
-            } else {
-                0.3 + 0.7 * e
-            };
-            let (zw, zh) = (w * k, h * k);
-            p.push_clip(x, y, w, h);
-            to.draw(
-                p,
-                [x + (w - zw) / 2.0, y + (h - zh) / 2.0, zw, zh],
-                WHOLE,
-                e,
-            );
-            p.pop_clip();
-        }
         "newsflash" => {
             // The new slide spins in twice as it grows from the centre.
-            p.fill_rect(x, y, w, h, black);
-            old(p, r, WHOLE, 1.0 - tf);
+            old(p, r, WHOLE, 1.0);
             let e = ease(t) as f32;
             let (zw, zh) = (w * e, h * e);
             p.push_clip(x, y, w, h);
             to.draw_turned(
                 p,
                 [x + (w - zw) / 2.0, y + (h - zh) / 2.0, zw, zh],
-                1.0,
+                (tf / 0.6).min(1.0),
                 720.0 * (1.0 - e),
             );
             p.pop_clip();
@@ -782,11 +747,28 @@ pub fn paint_piece(
         y + ((py + ph / 2.0) / slide.1) as f32 * h + oy,
     );
     let (sx, sy) = (look.sx.max(0.0) as f32, look.sy.max(0.0) as f32);
-    let subs = match look.reveal {
-        Some((rev, q)) => rev.parts(q),
-        None => vec![WHOLE],
+    let straight = look.rot.abs() < 1e-3;
+    let mut masked = false;
+    let subs: Vec<([f32; 4], f32)> = match (look.soft, look.reveal) {
+        (Some((soft, t, entering)), _) => {
+            let dest = [
+                cx + (x + part[0] * w + ox - cx) * sx,
+                cy + (y + part[1] * h + oy - cy) * sy,
+                part[2] * w * sx,
+                part[3] * h * sy,
+            ];
+            let (cols, rows) = MASK_GRID;
+            masked = straight && p.push_mask(dest, &soft.mask(t as f32, cols, rows, entering));
+            if masked {
+                vec![(WHOLE, 1.0)]
+            } else {
+                soft.mask(t as f32, 64, 64, entering).parts()
+            }
+        }
+        (None, Some((rev, q))) => rev.parts(q).into_iter().map(|r| (r, 1.0)).collect(),
+        (None, None) => vec![(WHOLE, 1.0)],
     };
-    for sub in subs {
+    for (sub, k) in subs {
         let part = [
             part[0] + sub[0] * part[2],
             part[1] + sub[1] * part[3],
@@ -807,11 +789,14 @@ pub fn paint_piece(
             part[2] * w * sx,
             part[3] * h * sy,
         ];
-        if look.rot.abs() < 1e-3 {
-            p.page_part(key, src, dest, o);
+        if straight {
+            p.page_part(key, src, dest, o * k);
         } else {
-            p.page_part_rotated(key, src, dest, o, look.rot as f32);
+            p.page_part_rotated(key, src, dest, o * k, look.rot as f32);
         }
+    }
+    if masked {
+        p.pop_mask();
     }
 }
 
@@ -986,5 +971,82 @@ fn paint_outline(
             }
         };
         p.path(&segs, fill, stroke);
+    }
+}
+
+#[cfg(test)]
+mod soft_tests {
+    use super::*;
+    use crate::TextStyle;
+    use bo_raster::soft_edge::AlphaMask;
+
+    /// Records the parts drawn and the masks set.
+    struct Log {
+        masks: bool,
+        calls: Vec<String>,
+        parts: Vec<([f32; 4], f32)>,
+    }
+    impl Painter for Log {
+        fn clear(&mut self, _: Rgba) {}
+        fn fill_rect(&mut self, _: f32, _: f32, _: f32, _: f32, _: Rgba) {
+            self.calls.push("black".into());
+        }
+        fn page(&mut self, _: usize, _: i32, _: i32) {}
+        fn text(&mut self, _: &str, _: f32, _: f32, _: TextStyle, _: Rgba) {}
+        fn path(&mut self, _: &[PathSeg], _: Option<Rgba>, _: Option<(Rgba, f32)>) {}
+        fn push_clip(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+        fn pop_clip(&mut self) {}
+        fn page_part(&mut self, i: usize, _: [f32; 4], dest: [f32; 4], o: f32) {
+            self.calls.push(format!("page {i}"));
+            self.parts.push((dest, o));
+        }
+        fn push_mask(&mut self, _: [f32; 4], m: &AlphaMask) -> bool {
+            if self.masks {
+                let mid = m.alpha[m.alpha.len() / 2 + m.cols as usize / 2];
+                self.calls.push(format!("mask {}", mid / 26));
+            }
+            self.masks
+        }
+        fn pop_mask(&mut self) {
+            self.calls.push("end".into());
+        }
+    }
+    struct Img;
+    impl SlideImage for Img {
+        fn draw(&self, p: &mut dyn Painter, dest: [f32; 4], part: [f32; 4], o: f32) {
+            draw_part(p, 7, (1600.0, 900.0), dest, part, o);
+        }
+    }
+
+    #[test]
+    fn a_wipe_shows_the_new_slide_behind_a_soft_edge() {
+        let tr = Transition {
+            kind: "wipe".into(),
+            dir: Some("r".into()),
+            dur_ms: 1000.0,
+        };
+        let play = |masks: bool| {
+            let mut log = Log {
+                masks,
+                calls: Vec::new(),
+                parts: Vec::new(),
+            };
+            let r = [0.0, 0.0, 1600.0, 900.0];
+            paint_transition(&mut log, &tr, 0.5, r, None, &Img);
+            log
+        };
+        let log = play(true);
+        assert_eq!(log.calls, ["black", "mask 4", "page 7", "end"]);
+        // Without masks: parts that get fainter towards the front, no `pop_mask`.
+        let log = play(false);
+        assert!(!log.calls.contains(&"end".to_owned()));
+        let at = |x: f32| {
+            log.parts
+                .iter()
+                .find(|(d, _)| d[1] == 0.0 && x >= d[0] && x < d[0] + d[2])
+                .map_or(0.0, |p| p.1)
+        };
+        assert!(at(50.0) > 0.95 && at(1550.0) < 0.05);
+        assert!((at(800.0) - 0.5).abs() < 0.06, "{}", at(800.0));
     }
 }

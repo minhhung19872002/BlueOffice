@@ -33,6 +33,8 @@ pub struct StylePatch {
     pub num_fmt: Option<String>,
     /// Font typeface (§18.8.29 `name`).
     pub font_name: Option<String>,
+    /// With `font_name`: `major` / `minor`, the font follows the theme's one (§18.8.35 `scheme`).
+    pub font_scheme: Option<String>,
     /// Font size in points (§18.4.11 `sz`).
     pub font_size: Option<f64>,
     /// Bold (`b`).
@@ -274,8 +276,11 @@ fn patch_font(base: &Font, p: &StylePatch) -> Font {
     if let Some(n) = &p.font_name {
         if !n.trim().is_empty() {
             f.name = Some(n.trim().to_owned());
-            // A named font is no longer the theme font (§18.8.35 scheme).
-            f.scheme = None;
+            // A named font is no longer the theme font (§18.8.35 scheme), unless it is meant so.
+            f.scheme = p
+                .font_scheme
+                .clone()
+                .filter(|s| matches!(s.as_str(), "major" | "minor"));
         }
     }
     if let Some(s) = p.font_size {
@@ -513,11 +518,16 @@ pub fn apply_patch(wb: &mut Workbook, sheet: usize, range: CellRange, patch: &St
         return false;
     };
     let mut memo = HashMap::new();
-    restyle_area(ws, range, |old, _, _| {
+    let done = restyle_area(ws, range, |old, _, _| {
         *memo
             .entry(old)
             .or_insert_with(|| patched_xf(styles, old, patch))
-    })
+    });
+    if done && touches_font(patch) {
+        // Parts of a text with fonts of their own change with the cell and keep the rest.
+        crate::rich::restyle(ws, range, &|font| patch_font(font, patch));
+    }
+    done
 }
 
 fn edge(style: &str, color: Option<&str>) -> BorderEdge {
@@ -1135,7 +1145,7 @@ pub fn apply_named_style(wb: &mut Workbook, sheet: usize, range: CellRange, name
             })
         });
     }
-    restyle_area(ws, range, |old, _, _| {
+    let done = restyle_area(ws, range, |old, _, _| {
         *memo.entry(old).or_insert_with(|| {
             let num = styles.xf(old).map_or(0, |x| x.num_fmt_id);
             styles.add_xf(CellXf {
@@ -1145,7 +1155,12 @@ pub fn apply_named_style(wb: &mut Workbook, sheet: usize, range: CellRange, name
                 ..style.clone()
             })
         })
-    })
+    });
+    if done {
+        // The style's font is that of the whole text (measured black-box).
+        crate::rich::flatten(ws, range);
+    }
+    done
 }
 
 /// Names of the workbook's own cell styles (no `builtinId`), for the gallery's Custom group.
@@ -1203,54 +1218,12 @@ pub fn new_cell_style(wb: &mut Workbook, sheet: usize, row: u32, col: u32, name:
 /// "Merge Styles…": copies the custom cell styles of `from` whose names this workbook does not
 /// have (fonts, fills and borders re-added here). Returns how many were copied.
 pub fn merge_styles(wb: &mut Workbook, from: &Workbook) -> usize {
-    let src = &from.styles;
     let mut n = 0;
-    for s in src.cell_styles.iter().filter(|s| s.builtin_id.is_none()) {
-        let dst = &mut wb.styles;
-        if dst
-            .cell_styles
-            .iter()
-            .any(|d| d.name.eq_ignore_ascii_case(&s.name))
-        {
-            continue;
+    for s in (from.styles.cell_styles.iter()).filter(|s| s.builtin_id.is_none()) {
+        let known = (wb.styles.cell_styles.iter()).any(|d| d.name.eq_ignore_ascii_case(&s.name));
+        if !known && crate::style_import::cell_style(&mut wb.styles, &from.styles, s).is_some() {
+            n += 1;
         }
-        let Some(xf) = src.cell_style_xfs.get(s.xf_id as usize).cloned() else {
-            continue;
-        };
-        let font = src
-            .fonts
-            .get(xf.font_id as usize)
-            .cloned()
-            .unwrap_or_default();
-        let fill = src.fills.get(xf.fill_id as usize).cloned();
-        let border = src
-            .borders
-            .get(xf.border_id as usize)
-            .cloned()
-            .unwrap_or_default();
-        let num = match src.num_fmts.iter().find(|f| f.id == xf.num_fmt_id) {
-            Some(f) => dst.add_num_fmt(&f.code),
-            None => xf.num_fmt_id,
-        };
-        let copied = CellXf {
-            font_id: dst.add_font(font),
-            fill_id: fill.map_or(0, |f| dst.add_fill(f)),
-            border_id: dst.add_border(border),
-            num_fmt_id: num,
-            xf_id: None,
-            ..xf
-        };
-        dst.cell_style_xfs.push(copied);
-        let Ok(id) = u32::try_from(dst.cell_style_xfs.len() - 1) else {
-            continue;
-        };
-        dst.cell_styles.push(CellStyle {
-            name: s.name.clone(),
-            xf_id: id,
-            builtin_id: None,
-            ..CellStyle::default()
-        });
-        n += 1;
     }
     n
 }

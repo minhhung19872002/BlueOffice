@@ -1,0 +1,123 @@
+/* Controls of the Format Shape pane (paneControls.tsx). */
+.fold {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--bo-border, #d0d7de);
+  padding-bottom: 6px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.head:hover {
+  background: var(--bo-hover, rgba(46, 109, 180, 0.12));
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 4px 18px;
+}
+
+.radios {
+  display: flex;
+  flex-direction: column;
+}
+
+.radios label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.radios input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--bo-accent, #2e6db4);
+}
+
+.amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.amount > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.amount input[type='range'] {
+  flex: 0 1 84px;
+  min-width: 48px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--bo-accent, #2e6db4);
+}
+
+.spin {
+  display: inline-flex;
+  flex: 0 0 76px;
+  box-sizing: border-box;
+  height: 26px;
+  border: 1px solid var(--bo-border, #d0d7de);
+  border-radius: 4px;
+  background: var(--bo-surface, #fff);
+}
+
+.spin:focus-within {
+  border-color: var(--bo-accent, #2e6db4);
+}
+
+.spin input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  padding: 0 0 0 6px;
+  font: inherit;
+}
+
+.arrows {
+  display: flex;
+  flex-direction: column;
+  width: 18px;
+}
+
+.arrows button {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
+.arrows button:hover {
+  background: var(--bo-hover, rgba(46, 109, 180, 0.12));
+}

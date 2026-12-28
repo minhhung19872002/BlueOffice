@@ -15,7 +15,7 @@ import {
   registerDocChartCommands,
   type ChartState,
 } from '../src/chart/docCharts';
-import { newChartDraft } from '../src/chart/chartDraft';
+import { changedFields, newChartDraft } from '../src/chart/chartDraft';
 
 // CORE-CHART-007 in BlueDoc: the chart commands go through the document command bridge.
 
@@ -181,6 +181,32 @@ describe('shared ChartDialog', () => {
     );
   });
 
+  it('the menu of a cell puts rows and series between others and takes them out', () => {
+    const onApply = show({});
+    const command = (cell: string, id: string) => {
+      fireEvent.contextMenu(screen.getByTestId(cell));
+      const item = document.querySelector(`[data-menu-command="${id}"]`);
+      fireEvent.click(item!);
+    };
+    command('chart-cell-1-0', 'chart.insertRowAbove');
+    expect(screen.queryByTestId('chart-grid-menu')).toBeNull();
+    fireEvent.change(screen.getByTestId('chart-cat-1'), { target: { value: 'new' } });
+    command('chart-cell-0-0', 'chart.insertColLeft');
+    fireEvent.change(screen.getByTestId('chart-cell-2-0'), { target: { value: '4' } });
+    command('chart-cell-0-0', 'chart.deleteRow');
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
+    const draft = onApply.mock.calls[0]![0] as ChartDraft;
+    expect(draft.data.categories).toEqual(['new', 'Q2']);
+    expect(draft.data.series.map((x) => x.values)).toEqual([
+      [null, 4],
+      [null, info.data.series[0]!.values[1]],
+    ]);
+    expect(changedFields(draft, chartDraftOf(info))?.from).toMatchObject({
+      rows: [null, 1],
+      cols: [null, 0],
+    });
+  });
+
   it('a new chart is chosen by its kind with a large preview, a pie with its own sample', async () => {
     const preview = vi.fn(async (d: ChartDraft) => `<svg data-kind="${d.kind}"/>`);
     const onApply = show({ mode: 'insert', initial: newChartDraft(t), preview });
@@ -257,5 +283,31 @@ describe('shared ChartDialog', () => {
     const d = onApply.mock.calls[0]![0] as ChartDraft;
     expect(d.data).toEqual(chartDraftOf(info).data);
     expect(chartCommand('type', d, t)).toEqual({ cmd: 'setChart', kind: 'line' });
+  });
+});
+
+describe('a chart whose workbook cannot be changed', () => {
+  it('shows its data read only and sends no data', () => {
+    const initial = chartDraftOf({ ...info, locked: true });
+    const onApply = vi.fn();
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ChartDialog open mode="edit" initial={initial} onClose={vi.fn()} onApply={onApply} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByTestId('chart-data-locked').textContent).toContain('password');
+    const cell = screen.getByTestId<HTMLInputElement>('chart-cell-0-0');
+    expect(cell.readOnly).toBe(true);
+    fireEvent.change(cell, { target: { value: '9' } });
+    fireEvent.change(screen.getByTestId('chart-title'), { target: { value: 'New' } });
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
+    const draft = onApply.mock.calls[0]![0] as ChartDraft;
+    expect(draft.data).toEqual(info.data);
+    expect(chartCommand('edit', draft, t)).toEqual({
+      cmd: 'setChart',
+      kind: 'column',
+      title: 'New',
+      legend: 'b',
+    });
   });
 });

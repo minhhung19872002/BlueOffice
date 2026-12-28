@@ -16,10 +16,11 @@
 //! and are parsed before [`super::cmd::SheetCommand`].
 
 use super::cmd::Recalc;
-use super::SheetEngine;
+use super::shapes_cmd::DrawingView;
+use super::{SheetEngine, ViewRequest};
 use crate::{EngineError, Result};
 use bo_formula::{Area, CellId, CellProvider, Expr, Value as FValue};
-use bo_model::sheet::{CellRef, CellValue, Workbook};
+use bo_model::sheet::{CellRange, CellRef, CellValue, Workbook};
 use bo_sheet::calcopts::CalcSettings;
 use bo_sheet::errcheck::{self, ErrorRule, ErrorRules};
 use bo_sheet::numfmt::Locale;
@@ -72,11 +73,17 @@ pub enum AuditCommand {
     /// Syntax check of a formula text, nothing is changed or evaluated:
     /// `{ ok, error: { message, pos } | null, functions, unknownFunctions }`.
     CheckFormula { formula: String },
-    /// Error-checking findings of a sheet (row-major): `[{ row, col, rule, … }]`.
+    /// Error-checking findings of a sheet (row-major): `[{ row, col, rule, … }]`. With `view`
+    /// those of the cells on the screen; with `from` (row, column) a part of the sheet that
+    /// takes a moment: `{ found, next }`, `next` being the `from` of the next part or `null`.
     ErrorCheck {
         sheet: usize,
         #[serde(default)]
         rules: ErrorRules,
+        #[serde(default)]
+        view: Option<DrawingView>,
+        #[serde(default)]
+        from: Option<(u32, u32)>,
     },
     /// Ignore one finding (saved with the sheet). One undo step.
     IgnoreError {
@@ -93,7 +100,7 @@ pub enum AuditCommand {
     CellWatches,
     /// Replaces the watched cells saved in the workbook (no undo step).
     SetCellWatches { cells: Vec<WatchCell> },
-    /// Calculation settings and state: `{ options, needsCalc, circular }`.
+    /// Calculation settings and state: `{ options, needsCalc, circular, cutShort }`.
     CalcOptions,
     /// Change the calculation settings (§18.2.2 `calcPr`). One undo step.
     SetCalcOptions { options: CalcSettings },
@@ -243,6 +250,29 @@ fn has_error(wb: &Workbook, a: &Area) -> bool {
 }
 
 impl SheetEngine {
+    /// The cells on the screen: one area for each pane.
+    fn areas_shown(&mut self, sheet: usize, view: &DrawingView) -> Result<Vec<CellRange>> {
+        let (layout, _) = self.layout(&ViewRequest {
+            sheet,
+            scroll_x: view.scroll_x,
+            scroll_y: view.scroll_y,
+            width: view.width,
+            height: view.height,
+        })?;
+        let filled = layout
+            .panes
+            .iter()
+            .filter(|p| !p.rows.is_empty() && !p.cols.is_empty());
+        Ok(filled
+            .map(|p| {
+                CellRange::new(
+                    CellRef::new(p.rows.start, p.cols.start),
+                    CellRef::new(p.rows.end - 1, p.cols.end - 1),
+                )
+            })
+            .collect())
+    }
+
     /// Runs an auditing command.
     pub fn audit(&mut self, cmd: AuditCommand) -> Result<Value> {
         if cmd.edits() {
@@ -306,12 +336,31 @@ impl SheetEngine {
                 v["fixed"] = fixed.map_or(Value::Null, Value::String);
                 Ok(v)
             }
-            AuditCommand::ErrorCheck { sheet, rules } => {
-                let wb = self.wb()?;
+            AuditCommand::ErrorCheck {
+                sheet,
+                rules,
+                view,
+                from,
+            } => {
                 self.sheet(sheet)?;
+                let areas = match view {
+                    Some(view) => Some(self.areas_shown(sheet, &view)?),
+                    None => None,
+                };
+                let wb = self.wb()?;
                 let locale = self.locale;
                 let number = |s: &str| super::parse_number(s, &locale);
-                let found = errcheck::check(wb, sheet, &rules, self.live.engine(), &number);
+                let engine = self.live.engine();
+                if let Some(from) = from {
+                    let (found, next) =
+                        errcheck::check_step(wb, sheet, &rules, engine, &number, from);
+                    return Ok(json!({ "found": found, "next": next }));
+                }
+                let found = if let Some(areas) = areas {
+                    errcheck::check_areas(wb, sheet, &rules, engine, &number, &areas)
+                } else {
+                    errcheck::check(wb, sheet, &rules, engine, &number)
+                };
                 serde_json::to_value(found).map_err(|e| bad(e.to_string()))
             }
             AuditCommand::IgnoreError {
@@ -412,7 +461,27 @@ impl SheetEngine {
             "options": CalcSettings::read(wb),
             "needsCalc": self.live.needs_calculation(),
             "circular": circular,
+            "cutShort": self.live.iteration_cut_short(),
         }))
+    }
+
+    /// For the status bar, without calculating anything: a cell of a circular reference that
+    /// is not calculated (on sheet `sheet` rather than elsewhere) with its sheet, and whether
+    /// iterative calculation ended before all its rounds.
+    pub fn circular_notice(&self, sheet: usize) -> (Option<(usize, String)>, bool) {
+        let cells = self.live.circular_references();
+        let iterates = || self.wb().is_ok_and(|wb| CalcSettings::read(wb).iterate);
+        if cells.is_empty() || iterates() {
+            return (None, self.live.iteration_cut_short());
+        }
+        let at = cells.iter().find(|c| c.sheet == sheet).or(cells.first());
+        let cell = at.map(|c| {
+            (
+                c.sheet,
+                bo_model::sheet::CellRef::new(c.row, c.col).to_string(),
+            )
+        });
+        (cell, false)
     }
 
     fn trace_arrows(
@@ -928,6 +997,9 @@ mod tests {
         run(&mut e, &json!({"cmd": "calculate"}));
         let s = run(&mut e, &json!({"cmd": "calcOptions"}));
         assert_eq!(s["circular"][0]["label"], json!("Sheet1!C1"));
+        assert_eq!(s["cutShort"], json!(false));
+        assert_eq!(e.circular_notice(0), (Some((0, "C1".into())), false));
+        assert_eq!(e.cell(0, 0, 2).unwrap().display, "0");
     }
 
     /// Shift+F9 ("calculate sheet") in manual mode calculates the active sheet only; rows

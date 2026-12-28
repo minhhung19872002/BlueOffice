@@ -6,7 +6,7 @@
 //! part per worksheet (BrtRowHdr + BrtCell* / BrtFmla* records).
 
 use crate::bytes::{f64_at, slice, u16_at, u32_at, u8_at, utf16};
-use crate::look::{SharedText, MAX_BLANKS, MAX_RUNS};
+use crate::look::{SharedText, MAX_BLANKS, MAX_COLS, MAX_ROWS, MAX_RUNS};
 use crate::sheet::{
     error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Workbook, Worksheet,
 };
@@ -22,27 +22,27 @@ pub const MAX_CELLS: usize = 20_000_000;
 
 // [MS-XLSB] §2.3 record types.
 pub(crate) const BRT_ROW_HDR: u32 = 0;
-const BRT_CELL_BLANK: u32 = 1;
+pub(crate) const BRT_CELL_BLANK: u32 = 1;
 const BRT_CELL_RK: u32 = 2;
-const BRT_CELL_ERROR: u32 = 3;
-const BRT_CELL_BOOL: u32 = 4;
-const BRT_CELL_REAL: u32 = 5;
-const BRT_CELL_ST: u32 = 6;
+pub(crate) const BRT_CELL_ERROR: u32 = 3;
+pub(crate) const BRT_CELL_BOOL: u32 = 4;
+pub(crate) const BRT_CELL_REAL: u32 = 5;
+pub(crate) const BRT_CELL_ST: u32 = 6;
 const BRT_CELL_ISST: u32 = 7;
-const BRT_FMLA_STRING: u32 = 8;
-const BRT_FMLA_NUM: u32 = 9;
-const BRT_FMLA_BOOL: u32 = 10;
-const BRT_FMLA_ERROR: u32 = 11;
+pub(crate) const BRT_FMLA_STRING: u32 = 8;
+pub(crate) const BRT_FMLA_NUM: u32 = 9;
+pub(crate) const BRT_FMLA_BOOL: u32 = 10;
+pub(crate) const BRT_FMLA_ERROR: u32 = 11;
 const BRT_SST_ITEM: u32 = 19;
 const BRT_NAME: u32 = 39;
 pub(crate) const BRT_FMT: u32 = 44;
 pub(crate) const BRT_XF: u32 = 47;
 const BRT_WB_PROP: u32 = 153;
-const BRT_BUNDLE_SH: u32 = 156;
+pub(crate) const BRT_BUNDLE_SH: u32 = 156;
 const BRT_EXTERN_SHEET: u32 = 362;
 const BRT_ARR_FMLA: u32 = 426;
 const BRT_SHR_FMLA: u32 = 427;
-const BRT_CELL_R_STRING: u32 = 62;
+pub(crate) const BRT_CELL_R_STRING: u32 = 62;
 const BRT_BOOK_VIEW: u32 = 158;
 const BRT_COMMENT_AUTHOR: u32 = 632;
 const BRT_BEGIN_COMMENT: u32 = 635;
@@ -81,6 +81,29 @@ pub(crate) fn records(b: &[u8]) -> impl Iterator<Item = Rec<'_>> + '_ {
         p += len;
         Some(Rec { typ, data })
     })
+}
+
+/// Encode one BIFF12 record (§2.1.4).
+pub(crate) fn record(typ: u32, data: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(data.len() + 6);
+    if typ < 0x80 {
+        v.push(typ as u8);
+    } else {
+        v.push((typ & 0x7F) as u8 | 0x80);
+        v.push((typ >> 7) as u8);
+    }
+    let mut len = data.len();
+    loop {
+        let b = (len & 0x7F) as u8;
+        len >>= 7;
+        if len == 0 {
+            v.push(b);
+            break;
+        }
+        v.push(b | 0x80);
+    }
+    v.extend_from_slice(data);
+    v
 }
 
 /// §2.5.166 XLWideString: cch (4 bytes) + UTF-16 characters. Returns (text, bytes used).
@@ -479,6 +502,7 @@ struct SharedFormula {
     c2: u32,
     rgce: Vec<u8>,
     rgcb: Vec<u8>,
+    array: bool,
 }
 
 /// §2.5.? CellParsedFormula (BIFF12): cce (4), rgce, cb (4), rgcb.
@@ -521,6 +545,7 @@ fn parse_sheet(
                     c2,
                     rgce: rgce.to_vec(),
                     rgcb: rgcb.to_vec(),
+                    array: rec.typ == BRT_ARR_FMLA,
                 });
             }
             continue;
@@ -530,6 +555,10 @@ fn parse_sheet(
         }
         // §2.5.9 Cell: column (4) + iStyleRef (24 bits) + flags (8 bits)
         let col = u32_at(d, 0)?;
+        // A damaged record outside the sheet (§2.2.1: 1 048 576 rows, 16 384 columns).
+        if row >= MAX_ROWS || col >= MAX_COLS {
+            continue;
+        }
         let style = u32_at(d, 4)? & 0x00FF_FFFF;
         let mut runs = Vec::new();
         let mut shared_text = |s: &SharedText| {
@@ -573,6 +602,7 @@ fn parse_sheet(
             col,
             value,
             formula: None,
+            array: None,
             style: look.style(style),
             runs,
         };
@@ -594,6 +624,13 @@ fn parse_sheet(
             .iter()
             .find(|f| f.r1 == r && (f.r1..=f.r2).contains(&row) && (f.c1..=f.c2).contains(&col))
         {
+            if f.array {
+                // The first cell of an array has the formula, the others only their values.
+                if (row, col) != (f.r1, f.c1) {
+                    continue;
+                }
+                cells[idx].array = Some([f.r1, f.r2, f.c1, f.c2]);
+            }
             cells[idx].formula =
                 formula_to_text_with(Dialect::Biff12, &f.rgce, &f.rgcb, ctx, (row, col)).ok();
         }
@@ -605,28 +642,7 @@ fn parse_sheet(
 pub(crate) mod tests {
     use super::*;
 
-    /// Encode one BIFF12 record.
-    pub fn brt(typ: u32, data: &[u8]) -> Vec<u8> {
-        let mut v = Vec::new();
-        if typ < 0x80 {
-            v.push(typ as u8);
-        } else {
-            v.push((typ & 0x7F) as u8 | 0x80);
-            v.push((typ >> 7) as u8);
-        }
-        let mut len = data.len();
-        loop {
-            let b = (len & 0x7F) as u8;
-            len >>= 7;
-            if len == 0 {
-                v.push(b);
-                break;
-            }
-            v.push(b | 0x80);
-        }
-        v.extend_from_slice(data);
-        v
-    }
+    pub(crate) use super::record as brt;
 
     pub fn ws(s: &str) -> Vec<u8> {
         let units: Vec<u16> = s.encode_utf16().collect();
@@ -782,6 +798,35 @@ pub(crate) mod tests {
         assert_eq!(get(4, 3).value, CellValue::Number(1241.5));
         assert_eq!(get(4, 4).formula.as_deref(), Some("\"a\"&B1"));
         assert_eq!(get(4, 4).value, CellValue::Text("axin chào".into()));
+    }
+
+    #[test]
+    fn cells_outside_the_sheet_are_left_out() {
+        let row = |r: u32| brt(BRT_ROW_HDR, &r.to_le_bytes());
+        let number = |c: u32| {
+            let mut d = c.to_le_bytes().to_vec();
+            d.extend(0u32.to_le_bytes());
+            d.extend(1.0f64.to_le_bytes());
+            brt(BRT_CELL_REAL, &d)
+        };
+        let mut b = Vec::new();
+        for r in [0, MAX_ROWS - 1, MAX_ROWS, u32::MAX] {
+            b.extend(row(r));
+            for c in [0, MAX_COLS - 1, MAX_COLS, u32::MAX] {
+                b.extend(number(c));
+            }
+        }
+        let mut budget = Budget {
+            text: Some(1000),
+            cells: 1000,
+            blanks: 1000,
+            runs: 1000,
+        };
+        let look = read_styles(&[]);
+        let cells = parse_sheet(&b, &FormulaCtx::default(), &[], &look, &mut budget).unwrap();
+        let at: Vec<_> = cells.iter().map(|c| (c.row, c.col)).collect();
+        let (r, c) = (MAX_ROWS - 1, MAX_COLS - 1);
+        assert_eq!(at, [(0, 0), (0, c), (r, 0), (r, c)]);
     }
 
     proptest::proptest! {

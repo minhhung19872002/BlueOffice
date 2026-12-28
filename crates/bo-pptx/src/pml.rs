@@ -12,6 +12,7 @@ use bo_model::slide::{
     Background, ColorMapOverride, CommonSlideData, Connector, Extra, GraphicContent, GraphicFrame,
     GroupShape, NonVisual, Picture, Placeholder, Shape, ShapeNode, ShapeProps, XmlElement,
 };
+use std::collections::HashSet;
 
 /// `graphicData@uri` of DrawingML tables (§21.1.3).
 pub const URI_TABLE: &str = "http://schemas.openxmlformats.org/drawingml/2006/table";
@@ -250,6 +251,16 @@ pub fn parse_node(el: &XmlElement) -> ShapeNode {
                 _ => ShapeNode::Other(el.clone()),
             }
         }
+        // A table with an equation in a cell: the same.
+        _ if crate::equation_shape::alternate_equation_table(el).is_some() => {
+            match crate::equation_shape::alternate_equation_table(el).map(parse_node) {
+                Some(ShapeNode::Frame(mut f)) => {
+                    f.alt = Some(Box::new(el.clone()));
+                    ShapeNode::Frame(f)
+                }
+                _ => ShapeNode::Other(el.clone()),
+            }
+        }
         // A chartex chart ([MS-ODRAWXML] 2.24) in mc:AlternateContent: the same.
         _ if crate::chartex_frame::alternate_chartex_frame(el).is_some() => {
             match crate::chartex_frame::alternate_chartex_frame(el).map(parse_node) {
@@ -353,6 +364,14 @@ pub fn write_node(n: &ShapeNode) -> XmlElement {
             k.extras(&c.extra);
             k.build(El::new("p:cxnSp"))
         }
+        ShapeNode::Frame(f) if matches!(f.content, GraphicContent::Table(_)) => {
+            let el = write_frame(f);
+            if crate::equation_shape::is_equation_table(f) {
+                crate::equation_shape::write_table_alternate(f, el)
+            } else {
+                el
+            }
+        }
         ShapeNode::Frame(f) if f.alt.is_some() => {
             let Some(alt) = f.alt.as_deref() else {
                 return XmlElement::new("mc:AlternateContent");
@@ -377,23 +396,63 @@ pub fn write_node(n: &ShapeNode) -> XmlElement {
             let el = write_node(&ShapeNode::Frame(plain));
             crate::model3d::write_alternate(f, alt, &el)
         }
-        ShapeNode::Frame(f) => {
-            let gd = match &f.content {
-                GraphicContent::Table(t) => El::new("a:graphicData")
-                    .a("uri", &f.uri)
-                    .child(write_table(t))
-                    .done(),
-                GraphicContent::Other(x) => x.clone(),
-            };
-            let mut k = Kids::new(FRAME);
-            k.push(write_nv(&f.nv, "p:nvGraphicFramePr", "p:cNvGraphicFramePr"));
-            k.push(write_xfrm(&f.xfrm, "p:xfrm"));
-            k.push(El::new("a:graphic").child(gd).done());
-            k.extras(&f.extra);
-            k.build(El::new("p:graphicFrame"))
-        }
+        ShapeNode::Frame(f) => write_frame(f),
         ShapeNode::Other(x) => x.clone(),
     }
+}
+
+/// §19.3.1.21 graphicFrame.
+fn write_frame(f: &GraphicFrame) -> XmlElement {
+    let stored = f.with_stored_rows();
+    let f = stored.as_ref().unwrap_or(f);
+    let gd = match &f.content {
+        GraphicContent::Table(t) => El::new("a:graphicData")
+            .a("uri", &f.uri)
+            .child(write_table(t))
+            .done(),
+        GraphicContent::Other(x) => x.clone(),
+    };
+    let mut k = Kids::new(FRAME);
+    k.push(write_nv(&f.nv, "p:nvGraphicFramePr", "p:cNvGraphicFramePr"));
+    k.push(write_xfrm(&f.xfrm, "p:xfrm"));
+    k.push(El::new("a:graphic").child(gd).done());
+    k.extras(&f.extra);
+    k.build(El::new("p:graphicFrame"))
+}
+
+/// Gives new ids to shapes whose id (§19.3.1.12 `cNvPr/@id`, unique in its part) is taken by an
+/// earlier one, as `PowerPoint` does: every command, animation and link finds a shape by its id.
+fn unique_ids(shapes: &mut [ShapeNode]) {
+    fn each(shapes: &mut [ShapeNode], f: &mut impl FnMut(&mut u32)) {
+        for n in shapes {
+            match n {
+                ShapeNode::Shape(s) => f(&mut s.nv.id),
+                ShapeNode::Picture(p) => f(&mut p.nv.id),
+                ShapeNode::Connector(c) => f(&mut c.nv.id),
+                ShapeNode::Frame(x) => f(&mut x.nv.id),
+                ShapeNode::Group(g) => {
+                    f(&mut g.nv.id);
+                    each(&mut g.children, f);
+                }
+                ShapeNode::Other(_) => {}
+            }
+        }
+    }
+    let (mut used, mut twice) = (HashSet::from([1]), false);
+    each(shapes, &mut |id| twice |= !used.insert(*id));
+    if !twice {
+        return;
+    }
+    let (mut seen, mut next) = (HashSet::new(), 2);
+    each(shapes, &mut |id| {
+        if !seen.insert(*id) {
+            while used.contains(&next) {
+                next += 1;
+            }
+            used.insert(next);
+            *id = next;
+        }
+    });
 }
 
 /// §19.3.1.16 cSld.
@@ -435,6 +494,7 @@ pub fn parse_csld(el: &XmlElement) -> CommonSlideData {
             }
             "p:spTree" => {
                 d.tree_extra = walk_tree(c, &mut d.tree_nv, &mut d.tree_props, &mut d.shapes);
+                unique_ids(&mut d.shapes);
             }
             _ => return false,
         }

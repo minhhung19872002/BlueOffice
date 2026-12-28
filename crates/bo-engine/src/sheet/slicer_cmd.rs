@@ -6,7 +6,7 @@
 use super::cmd::Recalc;
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::{CellRef, SlicerSource, Workbook, MAX_COLS, MAX_ROWS};
+use bo_model::sheet::{CellRange, CellRef, SlicerSource, Workbook, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_sheet::pivot::PivotLabels;
 use serde_json::{json, Value};
 
@@ -41,21 +41,24 @@ fn place(wb: &Workbook, sheet: usize, pivot_sheet: usize, pivot: usize) -> CellR
         .and_then(|ws| ws.pivots.get(pivot))
         .map_or(CellRef::new(1, 1), |p| {
             let area = bo_sheet::pivot::occupied(p);
-            // Below the frames and charts already placed there (a pivot chart starts in
-            // the same column).
-            let col = (area.last.col + 2).min(MAX_COLS - 1);
-            let ws = &wb.sheets[sheet];
-            let taken = ws
-                .slicers
-                .iter()
-                .map(|s| (s.from, s.to))
-                .chain(ws.timelines.iter().map(|t| (t.from, t.to)))
-                .chain(ws.charts.iter().map(|c| (c.from, c.to)))
-                .filter(|(from, _)| from.col == col)
-                .map(|(from, to)| to.map_or(from.row + 15, |t| t.row) + 1)
-                .max();
-            CellRef::new(taken.unwrap_or(area.first.row).min(MAX_ROWS - 1), col)
+            beside(&wb.sheets[sheet], area)
         })
+}
+
+/// The place for a frame right of `area`, below the frames and charts already placed there
+/// (a pivot chart starts in the same column).
+pub(super) fn beside(ws: &Worksheet, area: CellRange) -> CellRef {
+    let col = (area.last.col + 2).min(MAX_COLS - 1);
+    let taken = ws
+        .slicers
+        .iter()
+        .map(|s| (s.from, s.to))
+        .chain(ws.timelines.iter().map(|t| (t.from, t.to)))
+        .chain(ws.charts.iter().map(|c| (c.from, c.to)))
+        .filter(|(from, _)| from.col == col)
+        .map(|(from, to)| to.map_or(from.row + 15, |t| t.row) + 1)
+        .max();
+    CellRef::new(taken.unwrap_or(area.first.row).min(MAX_ROWS - 1), col)
 }
 
 /// Before pivot table `name` is deleted: slicers and timelines connected to it lose that
@@ -97,6 +100,29 @@ pub(super) fn detach_frames(wb: &mut Workbook, name: &str) {
             }
         }
     }
+}
+
+/// Runs `f`, which may refresh pivot tables, and removes the slicers and timelines whose field is
+/// gone then (its source column was deleted or renamed), as the reference does; a workbook that
+/// keeps one is refused.
+pub(super) fn drop_orphans<R>(wb: &mut Workbook, f: impl FnOnce(&mut Workbook) -> R) -> R {
+    let before = bo_sheet::slicer::orphans(wb);
+    let out = f(wb);
+    for o in bo_sheet::slicer::orphans(wb) {
+        if before.contains(&o) {
+            continue;
+        }
+        let (si, timeline, name) = o;
+        let ws = &wb.sheets[si];
+        if timeline {
+            if let Some(i) = ws.timelines.iter().position(|t| t.name == name) {
+                bo_xlsx::timeline::remove_timeline(wb, si, i);
+            }
+        } else if let Some(i) = ws.slicers.iter().position(|s| s.name == name) {
+            bo_xlsx::slicer::remove_slicer(wb, si, i);
+        }
+    }
+    out
 }
 
 /// After pivot table `name` moved to another sheet: the parts of the slicers and timelines
@@ -259,6 +285,7 @@ impl SheetEngine {
                     "columns": s.columns.max(1),
                     "style": s.style,
                     "colors": bo_sheet::slicer::frame_colors(wb, s.style.as_deref()),
+                    "look": bo_sheet::slicer::slicer_colors(wb, s.style.as_deref()),
                     "customStyles": custom_styles(wb, false),
                     "from": [s.from.row, s.from.col],
                     "to": [to.row, to.col],

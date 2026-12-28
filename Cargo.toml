@@ -32,6 +32,7 @@ rustybuzz = "0.20"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "png-format"] }
 pdf-writer = "0.15"
 subsetter = "0.2"
+skrifa = "0.42"
 unicode-linebreak = "0.1"
 unicode-bidi = "0.3"
 unicode-normalization = "0.1"
@@ -49,6 +50,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode-c
 bo-edit = { path = "crates/bo-edit" }
 bo-encoding = { path = "crates/bo-encoding" }
 bo-html = { path = "crates/bo-html" }
+bo-rtf = { path = "crates/bo-rtf" }
 bo-tabular = { path = "crates/bo-tabular" }
 
 [workspace.lints.rust]

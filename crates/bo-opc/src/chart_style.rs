@@ -62,8 +62,11 @@ const ENTRIES: [&[&str]; 2] = [
     ],
 ];
 
-/// The look of one entry: references into the theme, then shape and text properties.
-fn entry(name: &str) -> String {
+/// The look of one entry for charts of the type `layout` (cx:series@layoutId): references into the
+/// theme, then shape and text properties. What Excel draws from it is what BlueOffice draws: pale
+/// connectors, white between the cells of a tree and white names on them, boxes in a darker line, and
+/// in a workbook (`framed`) a white area in a pale frame.
+fn entry(name: &str, layout: &str, framed: bool) -> String {
     /// The colour of the series, from the colour part.
     const AUTO: &str = "<cs:styleClr val=\"auto\"/>";
     /// Text and lines: tints of the text colour, as BlueOffice draws a new chart.
@@ -71,12 +74,22 @@ fn entry(name: &str) -> String {
         "<a:schemeClr val=\"tx1\"><a:lumMod val=\"65000\"/><a:lumOff val=\"35000\"/></a:schemeClr>";
     const PALE: &str =
         "<a:schemeClr val=\"tx1\"><a:lumMod val=\"15000\"/><a:lumOff val=\"85000\"/></a:schemeClr>";
+    const LIGHT: &str = "<a:schemeClr val=\"bg1\"/>";
+    const DARKER: &str = "<a:schemeClr val=\"phClr\"><a:lumMod val=\"75000\"/></a:schemeClr>";
     let line = |w: u32, c: &str| {
         format!("<cs:spPr><a:ln w=\"{w}\"><a:solidFill>{c}</a:solidFill></a:ln></cs:spPr>")
     };
     let phclr = "<a:schemeClr val=\"phClr\"/>";
     let filled = format!("<cs:spPr><a:solidFill>{phclr}</a:solidFill></cs:spPr>");
+    let tree = matches!(layout, "treemap" | "sunburst");
+    let bordered = |w: u32, c: &str| {
+        format!("<cs:spPr><a:solidFill>{phclr}</a:solidFill><a:ln w=\"{w}\"><a:solidFill>{c}</a:solidFill></a:ln></cs:spPr>")
+    };
     let (ln, fill, sp) = match name {
+        "chartArea" if framed => ("", "", bordered(9_525, PALE).replacen(phclr, LIGHT, 1)),
+        "dataPoint" if tree => ("", AUTO, bordered(19_050, LIGHT)),
+        "dataPoint" if layout == "boxWhisker" => (AUTO, AUTO, bordered(9_525, DARKER)),
+        "seriesLine" if layout == "waterfall" => ("", "", line(9_525, PALE)),
         // Without a fill here a series that names no colour of its own is not seen.
         "dataPoint" | "dataPoint3D" => ("", AUTO, filled),
         "dataPointMarker" => (AUTO, AUTO, filled),
@@ -89,23 +102,29 @@ fn entry(name: &str) -> String {
     };
     let idx = |c: &str| u8::from(!c.is_empty());
     let size = if name == "title" { 1_400 } else { 900 };
+    let ink = if tree && name == "dataLabel" {
+        LIGHT
+    } else {
+        INK
+    };
     format!(
-        "<cs:{name}><cs:lnRef idx=\"{}\">{ln}</cs:lnRef><cs:fillRef idx=\"{}\">{fill}</cs:fillRef><cs:effectRef idx=\"0\"/><cs:fontRef idx=\"minor\">{INK}</cs:fontRef>{sp}<cs:defRPr sz=\"{size}\"/></cs:{name}>",
+        "<cs:{name}><cs:lnRef idx=\"{}\">{ln}</cs:lnRef><cs:fillRef idx=\"{}\">{fill}</cs:fillRef><cs:effectRef idx=\"0\"/><cs:fontRef idx=\"minor\">{ink}</cs:fontRef>{sp}<cs:defRPr sz=\"{size}\"/></cs:{name}>",
         idx(ln),
         idx(fill)
     )
 }
 
-/// A style part: series in the colours of the theme, grey text, pale grid and axis lines.
+/// A style part for charts of the type `layout`: series in the colours of the theme, grey text,
+/// pale grid and axis lines; in a workbook (`framed`) on white in a pale frame.
 #[must_use]
-pub fn style_xml() -> String {
+pub fn style_xml(layout: &str, framed: bool) -> String {
     let mut out = format!("{HEAD}<cs:chartStyle {NS} id=\"201\">");
     for (i, names) in ENTRIES.iter().enumerate() {
         if i == 1 {
             out.push_str("<cs:dataPointMarkerLayout symbol=\"circle\" size=\"5\"/>");
         }
         for n in *names {
-            out.push_str(&entry(n));
+            out.push_str(&entry(n, layout, framed));
         }
     }
     out.push_str("</cs:chartStyle>");
@@ -189,6 +208,11 @@ pub fn complete(pkg: &mut Package) -> Result<usize> {
             pkg.put_part(&chart, xml.into_bytes());
             added += 1;
         }
+        let layout = pkg
+            .part(&chart)
+            .and_then(|p| std::str::from_utf8(&p.data).ok())
+            .and_then(|x| x.split_once("layoutId=\"")?.1.split_once('"'))
+            .map_or_else(String::new, |(l, _)| l.to_owned());
         // Relationships that cannot be read stay as they are.
         let Ok(mut rels) = pkg.relationships(&chart) else {
             continue;
@@ -196,8 +220,13 @@ pub fn complete(pkg: &mut Package) -> Result<usize> {
         let before = rels.len();
         let dir = chart.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
         for (rel_type, content_type, stem, xml) in [
-            (REL_STYLE, CT_STYLE, "style", style_xml as fn() -> String),
-            (REL_COLORS, CT_COLORS, "colors", colors_xml),
+            (
+                REL_STYLE,
+                CT_STYLE,
+                "style",
+                style_xml(&layout, chart.starts_with("/xl/")),
+            ),
+            (REL_COLORS, CT_COLORS, "colors", colors_xml()),
         ] {
             let name = match rels.iter().find(|r| r.rel_type == rel_type) {
                 Some(r) if r.mode == TargetMode::External => continue,
@@ -225,7 +254,7 @@ pub fn complete(pkg: &mut Package) -> Result<usize> {
             };
             // A relationship may also point at a part that is not there.
             if pkg.part(&name).is_none() {
-                pkg.add_part(&name, content_type, xml().into_bytes())?;
+                pkg.add_part(&name, content_type, xml.into_bytes())?;
                 added += 1;
             }
         }
@@ -349,7 +378,7 @@ mod tests {
 
     #[test]
     fn series_without_a_colour_of_their_own_are_filled() {
-        let e = entry("dataPoint");
+        let e = entry("dataPoint", "funnel", true);
         assert!(
             e.contains("<cs:fillRef idx=\"1\"><cs:styleClr val=\"auto\"/>"),
             "{e}"
@@ -358,7 +387,12 @@ mod tests {
 
     #[test]
     fn both_parts_are_well_formed() {
-        for xml in [style_xml(), colors_xml()] {
+        for xml in [
+            style_xml("waterfall", true),
+            style_xml("treemap", false),
+            style_xml("boxWhisker", true),
+            colors_xml(),
+        ] {
             let mut r = crate::xml::XmlReader::new(xml.as_bytes(), "part");
             while !matches!(r.read().unwrap(), quick_xml::events::Event::Eof) {}
             assert_eq!(r.depth(), 0);

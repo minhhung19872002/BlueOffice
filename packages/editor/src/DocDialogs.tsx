@@ -48,6 +48,8 @@ export const MARGINS: Record<string, [number, number, number, number]> = {
   narrow: [720, 720, 720, 720],
   moderate: [1440, 1440, 1080, 1080],
   wide: [1440, 1440, 2880, 2880],
+  // Facing pages: inside and outside instead of left and right.
+  mirrored: [1440, 1440, 1800, 1440],
 };
 
 function unitOf(language: string) {
@@ -425,32 +427,57 @@ export function fieldInstr(kind: string, args: string, picture: string, format: 
   return instr;
 }
 
+/** The choices of the dialog for a field as it is: the switches it knows, the rest as arguments. */
+export function fieldParts(code: string) {
+  let rest = code.trim();
+  const head = /^(=|\S+)\s*/.exec(rest);
+  const kind = head?.[1]?.toUpperCase() ?? '';
+  rest = rest.slice(head?.[0].length ?? 0);
+  const take = (sw: string) => {
+    const m = new RegExp(`\\s*\\\\${sw}\\s*("[^"]*"|\\S+)`).exec(` ${rest}`);
+    if (!m) return '';
+    rest = ` ${rest}`.replace(m[0], '').trim();
+    return m[1]!.replace(/^"|"$/g, '');
+  };
+  const picture = take(DATE_KINDS.has(kind) ? '@' : '#');
+  const known = NUMBER_KINDS.has(kind) ? NUMBER_FORMATS : TEXT_FORMATS;
+  // Only a format of the list: MERGEFORMAT and others stay with the arguments.
+  const format = known.find((f) => f && new RegExp(`\\\\\\*\\s*${f}(\\s|$)`).test(rest)) ?? '';
+  if (format) rest = rest.replace(new RegExp(`\\\\\\*\\s*${format}(?=\\s|$)`), '');
+  return { kind, args: rest.replace(/\s+/g, ' ').trim(), picture, format };
+}
+
 /** Insert Field: kind, arguments, format switches (§17.16.4) and the resulting instruction. */
 export function FieldDialog({
+  code,
   onInsert,
   onInclude,
   onClose,
 }: {
+  /** Edit Field: the code of the field to change. */
+  code?: string;
   onInsert: (instr: string) => void;
   /** A field whose content comes from a file: the host asks for it. */
   onInclude: (kind: 'INCLUDETEXT' | 'INCLUDEPICTURE', bookmark: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [kind, setKind] = useState('DATE');
-  const [args, setArgs] = useState('');
-  const [picture, setPicture] = useState('dd/MM/yyyy');
-  const [format, setFormat] = useState('');
+  const own = code === undefined ? null : fieldParts(code);
+  const [kind, setKind] = useState(own?.kind ?? 'DATE');
+  const [args, setArgs] = useState(own?.args ?? '');
+  const [picture, setPicture] = useState(own ? own.picture : 'dd/MM/yyyy');
+  const [format, setFormat] = useState(own?.format ?? '');
   const isDate = DATE_KINDS.has(kind);
   const isNumber = NUMBER_KINDS.has(kind);
   const instr = fieldInstr(kind, args, isDate || isNumber ? picture : '', format);
   const hint = kind === '=' ? 'formula' : kind;
-  const include = kind === 'INCLUDETEXT' || kind === 'INCLUDEPICTURE';
+  const include = !own && (kind === 'INCLUDETEXT' || kind === 'INCLUDEPICTURE');
+  const listed = FIELD_KINDS.some((g) => (g.kinds as readonly string[]).includes(kind));
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('fieldDialog.title')}
+      title={t(own ? 'fieldDialog.edit' : 'fieldDialog.title')}
       testId="field-dialog"
       footer={
         <>
@@ -463,7 +490,9 @@ export function FieldDialog({
             data-testid="field-ok"
             onClick={() => (include ? onInclude(kind, args.trim()) : onInsert(instr))}
           >
-            {t(include ? 'fieldDialog.chooseFile' : 'fieldDialog.insert')}
+            {t(
+              own ? 'fieldDialog.apply' : include ? 'fieldDialog.chooseFile' : 'fieldDialog.insert',
+            )}
           </button>
         </>
       }
@@ -481,6 +510,7 @@ export function FieldDialog({
             setPicture(DATE_KINDS.has(k) ? (k === 'TIME' ? 'HH:mm' : 'dd/MM/yyyy') : '');
           }}
         >
+          {!listed && <option value={kind}>{kind}</option>}
           {FIELD_KINDS.map((g) => (
             <optgroup key={g.group} label={t(`fieldDialog.groups.${g.group}`)}>
               {g.kinds.map((k) => (
@@ -497,7 +527,7 @@ export function FieldDialog({
           {t('fieldDialog.includeHint')}
         </p>
       )}
-      <label className={styles.field} hidden={kind === 'INCLUDEPICTURE'}>
+      <label className={styles.field} hidden={include && kind === 'INCLUDEPICTURE'}>
         {t(include ? 'fieldDialog.bookmark' : 'fieldDialog.args')}
         <input
           data-testid="field-args"

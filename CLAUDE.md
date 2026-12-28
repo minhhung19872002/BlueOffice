@@ -90,6 +90,7 @@ node tests/e2e/collab/stack.mjs                # stack cộng tác để thử t
 # Giao diện Rust tự vẽ (ADR-0018, docs/plan/native-ui.md) — đang thay React trên mọi nền tảng
 cargo run --release -p bo-native-win -- tests/corpus/doc/phase1-sample.docx   # bluedoc-native.exe (Windows): Win32 + Direct2D/DirectWrite, engine trong tiến trình
 # BLUEOFFICE_NATIVE_PERF=<file.jsonl> (thời gian mỗi input) · BLUEOFFICE_TEXT=system|light|gray (so cách vẽ chữ)
+cargo build --release -p bo-ocr --features helper   # blueocr.exe (Tesseract + mô hình vie/eng), đặt cạnh blueeditor-native.exe để nhận dạng chữ
 cargo test -p bo-ui                            # DocView: bố cục trang, phím/chuột, vẽ lại theo dải (headless)
 cargo test -p bo-gpu-win --test incremental    # ghép dải thay đổi = vẽ lại cả trang (pixel)
 
@@ -134,6 +135,7 @@ bo-ui (giao diện Rust tự vẽ, không phụ thuộc nền tảng: DocView, I
 bo-dwrite (DirectWrite, FaceCache) ◄─ bo-gpu-win (Direct2D: vẽ display list, PageBitmap GPU, WindowSurface swap chain) ◄─ apps/native-win · apps/desktop (gpu-preview)
 bo-render::diff (changed_region: dải thay đổi giữa hai display list) — dùng chung mọi backend
 bo-savefile (ghi tài liệu qua tệp tạm cùng thư mục rồi `ReplaceFileW`, không được thì ghi thẳng và báo; mọi chỗ lưu tài liệu trên đĩa đi qua đây) ◄─ apps/desktop/src-tauri · apps/native-win
+bo-clipboard (khay nhớ tạm hệ thống: văn bản, trang web, RTF, ảnh và định dạng riêng theo MIME qua "Web Custom Format Map" để trao đổi với bản web) ◄─ apps/desktop/src-tauri
 bo-winchrome (Win32: snap layouts trên nút phóng to tự vẽ, menu hệ thống, build Windows; ADR-0016) ◄─ apps/desktop/src-tauri
 bo-collab (Yrs: y-sync, awareness, undo cục bộ) ◄─ bo-wasm (WasmCollab)
 bo-script (BlueScript headless: QuickJS-ng/rquickjs + bundle API của packages/script, cầu engine đồng bộ) ◄─ bo-cli (`script run`)

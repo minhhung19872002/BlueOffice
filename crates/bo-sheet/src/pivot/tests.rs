@@ -2263,6 +2263,215 @@ fn pivot_slicer_filters_a_field_outside_the_report() {
     );
 }
 
+/// Text, numbers, dates, booleans and blanks, as measured in the reference spreadsheet on
+/// 2026-12-28: the slicers of a pivot table and those of a table list the items the same way.
+#[test]
+fn slicers_list_by_value_and_those_without_data_last() {
+    let text_ = |s: &str| CellValue::Text(s.into());
+    let n = CellValue::Number;
+    let rows: [[CellValue; 5]; 8] = [
+        [
+            text_("b"),
+            n(10.0),
+            n(45292.0),
+            CellValue::Bool(true),
+            n(1.0),
+        ],
+        [
+            text_("A"),
+            n(9.0),
+            n(45300.0),
+            CellValue::Bool(false),
+            n(2.0),
+        ],
+        [
+            text_("c 10"),
+            n(100.0),
+            n(45293.0),
+            CellValue::Bool(true),
+            n(3.0),
+        ],
+        [
+            text_("c 9"),
+            n(-2.5),
+            n(45658.0),
+            CellValue::Bool(false),
+            n(4.0),
+        ],
+        [
+            text_("Zed"),
+            n(1000.0),
+            n(45292.0),
+            CellValue::Bool(true),
+            n(5.0),
+        ],
+        [
+            CellValue::Empty,
+            n(9.0),
+            n(45300.0),
+            CellValue::Empty,
+            n(6.0),
+        ],
+        [
+            text_("a2"),
+            n(1_234_567.891),
+            n(45301.5),
+            CellValue::Bool(true),
+            n(7.0),
+        ],
+        [
+            text_("12"),
+            CellValue::Empty,
+            CellValue::Empty,
+            CellValue::Bool(false),
+            n(8.0),
+        ],
+    ];
+    let mut wb = Workbook::new();
+    let mut format = |id: u32, code: &str| {
+        wb.styles.num_fmts.push(bo_model::sheet::NumFmt {
+            id,
+            code: code.into(),
+        });
+        wb.styles.add_xf(CellXf {
+            num_fmt_id: id,
+            xf_id: Some(0),
+            apply_number_format: Some(true),
+            ..CellXf::default()
+        })
+    };
+    let styles = [0, format(170, "0.0"), format(171, "yyyy\\-mm\\-dd"), 0, 0];
+    let names = ["Name", "Num", "Day", "Flag", "Val"];
+    let ws = &mut wb.sheets[0];
+    for (c, h) in names.iter().enumerate() {
+        ws.set_cell(0, c as u32, Cell::new(text_(h)));
+    }
+    for (r, row) in rows.into_iter().enumerate() {
+        for (c, v) in row.into_iter().enumerate() {
+            if v != CellValue::Empty {
+                let mut cell = Cell::new(v);
+                cell.style = styles[c];
+                ws.set_cell(r as u32 + 1, c as u32, cell);
+            }
+        }
+    }
+    let range = CellRange::parse("A1:E9").unwrap();
+    ws.tables.push(bo_model::sheet::Table {
+        id: 1,
+        name: "Tbl".into(),
+        display_name: "Tbl".into(),
+        range,
+        columns: (names.iter().zip(1..))
+            .map(|(name, id)| bo_model::sheet::TableColumn {
+                id,
+                name: (*name).into(),
+                ..bo_model::sheet::TableColumn::default()
+            })
+            .collect(),
+        ..bo_model::sheet::Table::default()
+    });
+    wb.sheets.push(Worksheet::new("Pivot"));
+    let labels = PivotLabels::default();
+    let locale = crate::numfmt::Locale::EN_US;
+    let spec = PivotSpec {
+        rows: vec![0],
+        values: vec![sum_of(4, PivotFunction::Sum)],
+        ..PivotSpec::default()
+    };
+    create_pivot(&mut wb, 0, range, 1, CellRef::new(0, 0), &spec, &labels).unwrap();
+    let at = CellRef::new(0, 4);
+    for f in 0..4 {
+        crate::slicer::insert_pivot_slicer(&mut wb, 1, 1, 0, f, at, &labels).unwrap();
+    }
+    for c in 1..=4 {
+        crate::slicer::insert_table_slicer(&mut wb, 1, 1, c, at).unwrap();
+    }
+    // The labels of slicer `i`, those without data in brackets.
+    let shown = |wb: &Workbook, i: usize| -> Vec<String> {
+        (crate::slicer::items(wb, 1, i, &locale).into_iter())
+            .map(|x| {
+                if x.no_data {
+                    format!("[{}]", x.label)
+                } else {
+                    x.label
+                }
+            })
+            .collect()
+    };
+    let all: [&[&str]; 4] = [
+        &["12", "A", "a2", "b", "c 10", "c 9", "Zed", ""],
+        &["-2.5", "9.0", "10.0", "100.0", "1000.0", "1234567.9", ""],
+        &[
+            "2024-01-01",
+            "2024-01-02",
+            "2024-01-09",
+            "2024-01-10",
+            "2025-01-01",
+            "",
+        ],
+        &["FALSE", "TRUE", ""],
+    ];
+    for (f, want) in all.iter().enumerate() {
+        assert_eq!(shown(&wb, f), *want, "pivot {f}");
+        assert_eq!(shown(&wb, f + 4), *want, "table {f}");
+    }
+    // Only the rows with TRUE are left: b, c 10, Zed and a2.
+    let left: [&[&str]; 4] = [
+        &["a2", "b", "c 10", "Zed", "[12]", "[A]", "[c 9]", "[]"],
+        &[
+            "10.0",
+            "100.0",
+            "1000.0",
+            "1234567.9",
+            "[-2.5]",
+            "[9.0]",
+            "[]",
+        ],
+        &[
+            "2024-01-01",
+            "2024-01-02",
+            "2024-01-10",
+            "[2024-01-09]",
+            "[2025-01-01]",
+            "[]",
+        ],
+        &["FALSE", "TRUE", ""],
+    ];
+    for i in [3, 7] {
+        crate::slicer::select(&mut wb, 1, i, &["TRUE".into()], &locale, &labels).unwrap();
+    }
+    for (f, want) in left.iter().enumerate() {
+        assert_eq!(shown(&wb, f), *want, "pivot {f}");
+        assert_eq!(shown(&wb, f + 4), *want, "table {f}");
+    }
+    let on = |wb: &Workbook, i: usize| -> Vec<bool> {
+        let items = crate::slicer::items(wb, 1, i, &locale);
+        items.iter().map(|x| x.selected).collect()
+    };
+    assert_eq!(
+        (on(&wb, 3), on(&wb, 7)),
+        (vec![false, true, false], vec![false, true, false])
+    );
+    assert!(on(&wb, 0).iter().all(|x| *x));
+    // A choice by the text shown; the blank item of a table is an attribute of its filter.
+    for i in [1, 5] {
+        let chosen = ["10.0".into(), String::new()];
+        crate::slicer::select(&mut wb, 1, i, &chosen, &locale, &labels).unwrap();
+        let want = [true, false, false, false, false, false, true];
+        assert_eq!(on(&wb, i), want, "slicer {i}");
+    }
+    let filter = wb.sheets[0].tables[0].auto_filter.clone().unwrap();
+    assert!(
+        filter.contains("<filters blank=\"1\"><filter val=\"10.0\"/></filters>"),
+        "{filter}"
+    );
+    // Without a filter all have data again.
+    for i in [1, 3] {
+        crate::slicer::select(&mut wb, 1, i, &[], &locale, &labels).unwrap();
+    }
+    assert_eq!(shown(&wb, 0), all[0]);
+}
+
 /// [`dated`] with the dates formatted as dates (§18.8.30 built-in format 14).
 fn dated_formatted() -> Workbook {
     let mut wb = dated();
@@ -2596,4 +2805,142 @@ fn several_values_have_the_lines_and_captions_of_the_reference() {
     // The value names are below the items only.
     assert_eq!(lines[3][n - 2..], [String::new(), String::new()]);
     assert_eq!(lines[3][..2], ["Sum of Doanh thu", "Count of Doanh thu"]);
+}
+
+// ------------------------------------------------------------- expand / collapse
+
+/// `rows2` with the item "Bắc" collapsed.
+fn closed(layout: PivotLayout) -> PivotSpec {
+    PivotSpec {
+        layout,
+        fields: region_opts(opts(|o| o.collapsed = vec![CellValue::Text("Bắc".into())])),
+        ..rows2()
+    }
+}
+
+// source: ECMA-376 Part 1, §18.10.1.45 item/@sd; lines measured black-box in the three forms
+#[test]
+fn a_collapsed_item_shows_one_line_with_its_values() {
+    assert_eq!(
+        report(&closed(PivotLayout::Tabular)),
+        [
+            "Region|Product|Sum",
+            "Bắc||230",
+            "Nam|Chè|30",
+            "|Gạo|100",
+            "Nam Total||130",
+            "Trung|Chè|40",
+            "Trung Total||40",
+            "Grand Total||400",
+        ]
+    );
+    let compact = [
+        "Row Labels|Sum",
+        "Bắc|230",
+        "Nam|130",
+        "Chè|30",
+        "Gạo|100",
+        "Trung|40",
+        "Chè|40",
+        "Grand Total|400",
+    ];
+    assert_eq!(report(&closed(PivotLayout::Compact)), compact);
+    // Its values show where the subtotals are at the bottom or off, too.
+    let mut off = closed(PivotLayout::Compact);
+    off.fields[0].subtotal = false;
+    assert_eq!(report(&off)[1..4], ["Bắc|230", "Nam", "Chè|30"]);
+    // On the columns it has one column and no labels below its own.
+    let across = PivotSpec {
+        rows: Vec::new(),
+        cols: vec![REGION, PRODUCT],
+        ..closed(PivotLayout::Tabular)
+    };
+    assert_eq!(
+        report(&across),
+        [
+            "|Region|Product",
+            "|Bắc|Nam||Nam Total|Trung|Trung Total|Grand Total",
+            "||Chè|Gạo||Chè",
+            "Sum|230|30|100|130|40|40|400",
+        ]
+    );
+}
+
+// source: rowItems of a report of the reference with values on the rows (`x v="1048832"`)
+#[test]
+fn a_collapsed_item_keeps_its_value_lines() {
+    let twice = PivotDataField {
+        name: Some("Twice".into()),
+        ..amount()
+    };
+    let spec = PivotSpec {
+        values: vec![amount(), twice],
+        data_on_rows: true,
+        ..closed(PivotLayout::Compact)
+    };
+    let wb = created(&spec);
+    let ws = &wb.sheets[1];
+    let col = |r: std::ops::Range<u32>| -> Vec<String> {
+        r.map(|r| text(ws, &CellRef::new(r, 0).to_string()))
+            .collect()
+    };
+    assert_eq!(col(1..6), ["Bắc", "Sum", "Twice", "Nam", "Chè"]);
+    assert_eq!(ws.pivots[0].row_items[1].items, [0, drill::NO_ITEM, 0]);
+    // The value names are one level below the innermost field in every item.
+    let indent = |r: u32| {
+        let style = ws.cell(r, 0).unwrap().style;
+        let align = wb.styles.xf(style).and_then(|x| x.alignment.clone());
+        align.and_then(|a| a.indent).unwrap_or(0)
+    };
+    assert_eq!([indent(1), indent(2), indent(5), indent(6)], [0, 2, 1, 2]);
+}
+
+#[test]
+fn items_are_expanded_and_collapsed_by_their_label() {
+    let mut wb = created(&PivotSpec {
+        layout: PivotLayout::Compact,
+        ..rows2()
+    });
+    let places = |wb: &Workbook| {
+        drill::buttons(&wb.sheets[1].pivots[0], &wb.pivot_caches[0], 10)
+            .into_iter()
+            .map(|b| (b.0, b.1))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(places(&wb), [(1, 0), (4, 0), (7, 0)]);
+    // Labels make room for the buttons, the innermost ones a level deeper.
+    let marks = drill::sheet_labels(&wb, 1, &(0..3), &(0..5), true);
+    let shifts: Vec<_> = marks.iter().map(|l| (l.row, l.shift, l.button)).collect();
+    assert_eq!(shifts.len(), 2);
+    assert_eq!((shifts[0].0, shifts[0].1), (1, 10.8));
+    assert_eq!((shifts[1].0, shifts[1].2), (2, None));
+    assert!((shifts[1].1 - 14.4).abs() < 1e-9);
+    // Not printed unless the report asks for it.
+    assert_eq!(
+        drill::sheet_labels(&wb, 1, &(0..3), &(0..5), false).len(),
+        0
+    );
+
+    let labels = PivotLabels::default();
+    let go = |wb: &mut Workbook, target, state| drill_pivot(wb, 1, 0, target, state, &labels);
+    let item = drill::DrillTarget::Item { row: 1, col: 0 };
+    assert_eq!(go(&mut wb, item, DrillState::Toggle), Ok(REGION));
+    assert_eq!(text(&wb.sheets[1], "A3"), "Nam");
+    assert_eq!(text(&wb.sheets[1], "B2"), "230");
+    assert_eq!(places(&wb), [(1, 0), (2, 0), (5, 0)]);
+    // A refresh keeps it.
+    refresh_pivot(&mut wb, 1, 0, &labels).unwrap();
+    assert_eq!(text(&wb.sheets[1], "A3"), "Nam");
+    assert_eq!(go(&mut wb, item, DrillState::Toggle), Ok(REGION));
+    assert_eq!(text(&wb.sheets[1], "A3"), "Chè");
+    // The whole field; the innermost field and a value cell have nothing to expand.
+    let all = drill::DrillTarget::Field(REGION);
+    go(&mut wb, all, DrillState::Collapse).unwrap();
+    assert_eq!(wb.sheets[1].pivots[0].location.rows(), 5);
+    go(&mut wb, all, DrillState::Expand).unwrap();
+    assert_eq!(wb.sheets[1].pivots[0].location.rows(), 10);
+    let inner = drill::DrillTarget::Field(PRODUCT);
+    assert!(go(&mut wb, inner, DrillState::Collapse).is_err());
+    let value = drill::DrillTarget::Item { row: 1, col: 1 };
+    assert!(go(&mut wb, value, DrillState::Toggle).is_err());
 }

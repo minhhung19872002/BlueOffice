@@ -7,11 +7,14 @@
 use crate::bytes::{f64_at, slice, u16_at, u32_at, u8_at};
 use crate::look::{intern, palette_in_dxf};
 use crate::rules::{dxfn, ICONS, MAX_DXFS};
+use crate::sheet::{Cell, CellValue};
+use crate::xls::{records, BOF, EOF, OBJ};
 use crate::{malformed, Result};
 use bo_model::sheet::{
-    AutoFilter, CellError, CellRange, ColumnFilter, CustomFilter, DateGroup, Dxf, FilterColumn,
-    SheetColor,
+    AutoFilter, CellError, CellRange, CellRef, ColumnFilter, CustomFilter, DateGroup, Dxf,
+    FilterColumn, SheetColor,
 };
+use std::collections::{BTreeSet, HashSet};
 
 const AUTO_FILTER: u16 = 0x009E;
 const AUTO_FILTER12: u16 = 0x087E;
@@ -229,6 +232,16 @@ impl XlsFilter {
         }
     }
 
+    /// Column `col_id` has no arrow.
+    pub fn hide(&mut self, col_id: u32) {
+        let column = FilterColumn {
+            col_id,
+            hidden_button: true,
+            ..FilterColumn::default()
+        };
+        self.incomplete |= self.push(column).is_err();
+    }
+
     /// Puts the values read so far in their column.
     fn settle(&mut self) {
         if let (Some(newer), Some(column)) = (self.newer.take(), self.columns.last_mut()) {
@@ -379,6 +392,116 @@ impl XlsFilter {
         };
         (out, self.incomplete)
     }
+}
+
+/// The header of the filter of the sheet at `pos`: the cells its arrows stand on (§2.4.181 Obj
+/// with `fUIObj`), as many side by side as §2.4.32 AutoFilterInfo says.
+pub(crate) fn header(stream: &[u8], pos: usize) -> Option<CellRange> {
+    const INFO: u16 = 0x009D;
+    const MSO_DRAWING: u16 = 0x00EC;
+    // The record header of [MS-XLS] §2.5.193 OfficeArtClientAnchorSheet: 18 bytes.
+    const ANCHOR: [u8; 8] = [0, 0, 0x10, 0xF0, 18, 0, 0, 0];
+    let (mut count, mut at, mut depth) = (0u16, None, 0usize);
+    let mut arrows: BTreeSet<(u16, u16)> = BTreeSet::new();
+    for rec in records(stream, pos) {
+        match rec.typ {
+            BOF => depth += 1,
+            EOF if depth <= 1 => break,
+            EOF => depth -= 1,
+            _ if depth != 1 => {}
+            INFO => count = u16_at(rec.data, 0).ok()?,
+            MSO_DRAWING => {
+                let anchor = rec.data.windows(8).rposition(|w| w == ANCHOR);
+                at = anchor.and_then(|i| {
+                    let (col, row) = (u16_at(rec.data, i + 10), u16_at(rec.data, i + 14));
+                    Some((row.ok()?, col.ok()?))
+                });
+            }
+            OBJ => {
+                let part = |off| u16_at(rec.data, off).unwrap_or(0);
+                // A drop-down list of the program itself: a filter or a validation list.
+                if part(4) == 0x14 && part(8) & 0x0100 != 0 {
+                    arrows.extend(at.take());
+                }
+            }
+            _ => {}
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let whole = |&&(row, col): &&(u16, u16)| {
+        (0..count).all(|i| {
+            col.checked_add(i)
+                .is_some_and(|c| arrows.contains(&(row, c)))
+        })
+    };
+    let &(row, col) = arrows.iter().find(whole)?;
+    let cell = |col: u16| CellRef {
+        row: row.into(),
+        col: col.into(),
+    };
+    Some(CellRange {
+        first: cell(col),
+        last: cell(col + (count - 1)),
+    })
+}
+
+/// The range of a filter with this header: the rows below it up to the first empty one.
+pub(crate) fn below(mut header: CellRange, cells: &[Cell]) -> CellRange {
+    let columns = header.first.col..=header.last.col;
+    let filled = |c: &&Cell| columns.contains(&c.col) && c.value != CellValue::Empty;
+    let rows: HashSet<u32> = cells.iter().filter(filled).map(|c| c.row).collect();
+    while rows.contains(&(header.last.row + 1)) {
+        header.last.row += 1;
+    }
+    header
+}
+
+/// The condition of a filter of a pivot table ([MS-XLS] §2.4.273.86, from `cft` on) as the
+/// filter of one column; `texts`: what the first and the second condition compare with.
+pub(crate) fn pivot_filter(d: &[u8], texts: &[Option<String>; 2]) -> Result<AutoFilter> {
+    let (kind, count) = (u32_at(d, 0)?, u32_at(d, 4)?.min(2));
+    let mut conditions = Vec::new();
+    if kind != 3 {
+        for (k, text) in texts.iter().enumerate().take(count as usize) {
+            let mut c = Condition::read(d, 8 + 10 * k)?;
+            if c.kind == 6 {
+                c.text = text.clone().unwrap_or_default();
+            }
+            conditions.push(c);
+        }
+    }
+    let filter = match kind {
+        // §2.5.292 XlsFilter_Top10
+        3 => ColumnFilter::Top10 {
+            top: u16_at(d, 12)? & 1 != 0,
+            percent: u32_at(d, 8)? == 2,
+            val: f64_at(d, 14)?,
+            filter_val: None,
+        },
+        8..=39 => ColumnFilter::Dynamic {
+            kind: dynamic(kind).unwrap_or_default(),
+            val: conditions.first().and_then(|c| c.number),
+            max_val: conditions.get(1).and_then(|c| c.number),
+        },
+        _ => ColumnFilter::Custom {
+            and: u32_at(d, 28)? == 1,
+            conditions: conditions.into_iter().map(Condition::custom).collect(),
+        },
+    };
+    let place = CellRange {
+        first: CellRef { row: 0, col: 0 },
+        last: CellRef { row: 0, col: 0 },
+    };
+    Ok(AutoFilter {
+        range: place,
+        columns: vec![FilterColumn {
+            filter,
+            ..FilterColumn::default()
+        }],
+        ..AutoFilter::default()
+    })
 }
 
 fn icon(set: u32, icon: u32) -> Result<ColumnFilter> {

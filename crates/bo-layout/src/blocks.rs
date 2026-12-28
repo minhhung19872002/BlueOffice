@@ -6,6 +6,7 @@
 //! band are relative to its top-left corner (x = 0 is the left edge of the
 //! content box the band was laid out for).
 
+use crate::cellwrap::{stack_around, CellRoom, CellWrap};
 use crate::drawing::Float;
 use crate::paragraph::{layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone};
 use crate::style::{para_props, ListCounters};
@@ -13,7 +14,7 @@ use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, PageItem};
 use crate::{LayoutError, RevisionView};
 use bo_model::{
     Block, Border, Borders, CellPlace, CellVAlign, Color, Document, HeightRule, Image, ParaProps,
-    Paragraph, RunContent, Table, TableGeometry, TableView, TableWidth, Twips, VMerge,
+    Paragraph, RunContent, Table, TableGeometry, TableView, TableWidth, TextAnchor, Twips, VMerge,
 };
 use bo_text::FontManager;
 use std::collections::HashMap;
@@ -55,11 +56,16 @@ pub(crate) struct Ctx<'a> {
     /// x from its left) narrowing its lines to the frame each will stand in. Taken by
     /// that stack only (nested stacks such as table cells do not see them).
     pub story_zones: Option<Vec<WrapZone>>,
+    /// Objects the text of the next stack, a table cell, flows around. Taken by that stack
+    /// only, as [`Ctx::story_zones`].
+    pub cell_wrap: Option<CellWrap>,
     /// Shading behind the paragraphs being stacked (a table cell's fill): auto-coloured
     /// text on a dark one is drawn white (see `crate::style::auto_text_on`).
     pub background: Option<Color>,
     /// The blocks laid out are inside a table cell.
     pub in_cell: bool,
+    /// The blocks laid out are vertical text of a box or a cell.
+    pub vertical: bool,
     /// Line pitch of the section's document grid (§17.6.5 docGrid `lines` /
     /// `linesAndChars`) for the body paragraphs being built, in points.
     pub line_grid: Option<f32>,
@@ -422,7 +428,9 @@ pub(crate) fn build_para(
         } else {
             &mut ctx.other_lists
         };
-        props.num.and_then(|n| lists.next(ctx.doc, n))
+        props
+            .num
+            .and_then(|n| crate::style::next_label(lists, ctx.doc, n))
     };
     let pure = props.num.is_none()
         && !p.runs.iter().any(|r| {
@@ -542,6 +550,7 @@ pub(crate) fn para_block(
         fields: ctx.fields,
         default_tab: ctx.default_tab,
         in_cell: ctx.in_cell,
+        vertical: ctx.vertical,
         note_numbers: &ctx.notes,
         note_mark,
         view: ctx.view,
@@ -908,6 +917,8 @@ pub(crate) struct Stack {
     /// (top, band) pairs, top relative to the stack top.
     pub bands: Vec<(f32, Band)>,
     pub h: f32,
+    /// Width a note was broken at.
+    pub width: f32,
     /// Header / footer frames anchored to the page or the margins.
     pub placed: Vec<PlacedFrame>,
     /// Anchored pictures with the top of their anchor paragraph.
@@ -939,13 +950,32 @@ pub(crate) fn stack_blocks(
     stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
 }
 
-/// Stack a header or footer, whose floating frames do not advance its text flow.
+/// Stack a header or footer, whose floating frames do not advance its text flow; with `body`
+/// its paragraphs are numbered like the body's. From compatibility mode 15 on its text flows
+/// around its own objects (measured, layout round 19: 126 headers and 42 footers).
 pub(crate) fn stack_header_footer(
     ctx: &mut Ctx<'_>,
     blocks: &[Block],
     width: f32,
+    setup: &bo_model::PageSetup,
+    header: bool,
+    body: bool,
 ) -> Result<Stack, LayoutError> {
-    stack_blocks_impl(ctx, blocks, width, false, None, true)
+    if !ctx.doc.modern_layout() {
+        return stack_blocks_impl(ctx, blocks, width, body, None, true);
+    }
+    let room = CellRoom {
+        width,
+        margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
+        page: true,
+        tops: header.then(|| {
+            let top = setup.header.to_pt();
+            (-top, setup.margin_top.to_pt().abs() - top)
+        }),
+    };
+    stack_around(ctx, blocks, room, |ctx| {
+        stack_blocks_impl(ctx, blocks, width, body, None, true)
+    })
 }
 
 fn header_frame(
@@ -1068,6 +1098,7 @@ fn stack_blocks_impl(
 ) -> Result<Stack, LayoutError> {
     let mut st = Stack::default();
     let story = ctx.story_zones.take();
+    let mut cell = ctx.cell_wrap.take();
     let inherited_frames = header_footer
         && (ctx.doc.default_para.floating_frame.is_some()
             || ctx
@@ -1164,6 +1195,9 @@ fn stack_blocks_impl(
                     pb
                 };
                 let mut before = pb.space_before;
+                // Objects are placed from the top of the space before that exceeds the space
+                // after above (measured in table cells, layout round 19).
+                let mut lead = before;
                 let spacing_prev = group
                     .as_ref()
                     .map(|(_, previous)| previous)
@@ -1179,6 +1213,7 @@ fn stack_blocks_impl(
                             after = 0.0;
                         }
                     }
+                    lead = (before - *pa).max(0.0);
                     before = if group.is_some() {
                         crate::flow::collapse_spacing(&mut frame_offset, *pa, after, before)
                     } else {
@@ -1212,6 +1247,29 @@ fn stack_blocks_impl(
                     }
                     _ => pb,
                 };
+                // Objects of the paragraph, and its lines around those of the cell.
+                let mut tops = Vec::new();
+                let pb = match &mut cell {
+                    Some(c) if frame.is_none() => {
+                        if !c.place(k, &pb.floats, y - lead, &st.bands, &mut tops) {
+                            break;
+                        }
+                        let first = pb.lines.first().map_or(0.0, |l| l.text_h);
+                        y = c.skip(y - lead, lead + first) + lead;
+                        let local = c.zones(y, lead);
+                        if local.is_empty() {
+                            pb
+                        } else {
+                            let again = rewrap_story_para(ctx, p, &pb, paragraph_width, &local)?;
+                            if joined_above.is_some() || joined_below {
+                                regroup(&again, joined_above.is_some(), joined_below)
+                            } else {
+                                again
+                            }
+                        }
+                    }
+                    _ => pb,
+                };
                 let y0 = y;
                 let first_idx = st.bands.len();
                 // The empty paragraph that must follow a nested table at the end of a cell
@@ -1232,6 +1290,9 @@ fn stack_blocks_impl(
                     }
                     let h = band.h;
                     band.widow_control = pb.widow_control && !band.lines.is_empty();
+                    if let Some(c) = cell.as_ref().filter(|_| !hidden) {
+                        y = c.skip(y, band.text_h);
+                    }
                     st.bands.push((y, band));
                     y += h;
                 }
@@ -1257,9 +1318,9 @@ fn stack_blocks_impl(
                         open = Some((d.clone(), y));
                     }
                 }
-                let _ = y0;
-                for f in pb.floats {
-                    st.floats.push((y0, f));
+                for (i, f) in pb.floats.into_iter().enumerate() {
+                    st.floats
+                        .push((tops.get(i).copied().unwrap_or(y0 - lead), f));
                 }
                 if !hidden {
                     y += pb.space_after;
@@ -1322,8 +1383,9 @@ fn stack_blocks_impl(
             }
         }
     }
-    st.h = y.max(0.0);
+    st.h = y.max(cell.as_ref().map_or(0.0, |c| c.low));
     ctx.story_zones = story;
+    ctx.cell_wrap = cell;
     Ok(st)
 }
 
@@ -1450,13 +1512,20 @@ pub(crate) fn cell_highlight(p: &bo_model::CellProps, marks: &crate::MarkFilter)
 #[derive(Debug, Clone)]
 pub(crate) struct RowBox {
     pub h: f32,
+    /// `h` without what a vertical merge ending in this row adds to it.
+    pub own_h: f32,
     /// The part of `h` its borders take, which a set height leaves out (§17.4.81 trHeight).
     pub borders: f32,
+    /// Room its bottom border needs below it at a page end; the table's last row has it
+    /// inside its height (measured, layout round 18: borders of 0.5 to 3 pt, 1100 rows).
+    pub closing: f32,
     pub cells: Vec<CellBox>,
     pub header: bool,
     pub cant_split: bool,
     /// The first paragraph of the row's first cell has §17.3.1.14 keepNext.
     pub keep_next: bool,
+    /// Height set exactly (§17.18.37 `exact`): text that needs more is cut off.
+    pub exact: bool,
     /// The table's last row: its bottom border lies inside its height.
     pub last: bool,
     /// Tracked row insertion/deletion in markup (§17.13.5.19, §17.13.5.12): (author
@@ -1658,6 +1727,7 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
         let first: Vec<f32> = t
             .rows
             .first()
+            .filter(|r| r.props.before.is_none())
             .map(|r| {
                 r.cells
                     .iter()
@@ -2053,10 +2123,8 @@ pub(crate) fn measure_table(
         t.rows
             .iter()
             .map(|r| {
-                r.cells
-                    .iter()
-                    .map(|c| c.props.grid_span.max(1) as usize)
-                    .sum()
+                let cells = r.cells.iter().map(|c| c.props.grid_span.max(1) as usize);
+                r.props.before.cols as usize + cells.sum::<usize>()
             })
             .max()
             .unwrap_or(0),
@@ -2065,7 +2133,7 @@ pub(crate) fn measure_table(
     // Cells spanning several grid columns (§17.4.17 gridSpan): (first column, span, width).
     let mut spans: Vec<(usize, usize, f32)> = Vec::new();
     for row in &t.rows {
-        let mut g = 0usize;
+        let mut g = row.props.before.cols as usize;
         for c in &row.cells {
             let n = c.props.grid_span.max(1) as usize;
             if c.props.v_merge != Some(VMerge::Continue) && g + n <= cols {
@@ -2257,8 +2325,15 @@ pub(crate) fn layout_table(
                 }
                 None => &cell.blocks,
             };
+            let room = |w: f32| CellRoom {
+                width: (w - ml - mr).max(1.0),
+                margins: (ml, mr),
+                page: false,
+                tops: None,
+            };
             let saved_background = ctx.background;
             let nested = std::mem::replace(&mut ctx.in_cell, true);
+            let outer = std::mem::replace(&mut ctx.vertical, rot != 0);
             if let Some(fill) = crate::charfx::mixed_shading(
                 cell.props.shading,
                 cell.props.shading_pattern.as_ref(),
@@ -2287,10 +2362,14 @@ pub(crate) fn layout_table(
                 } else {
                     w
                 };
-                stack_blocks(ctx, cell_blocks, (lw - ml - mr).max(1.0), body, None)?
+                let room = room(lw);
+                stack_around(ctx, cell_blocks, room, |ctx| {
+                    stack_blocks(ctx, cell_blocks, room.width, body, None)
+                })?
             };
             ctx.background = saved_background;
             ctx.in_cell = nested;
+            ctx.vertical = outer;
             let mut stack = stack;
             if pl.hidden {
                 stack = Stack::default();
@@ -2306,10 +2385,9 @@ pub(crate) fn layout_table(
             // Floating pictures inside cells are positioned relative to the cell (approximation).
             for (top, f) in stack.floats {
                 let img = &f.img;
-                let (ix, iy) = img
-                    .anchor
-                    .as_ref()
-                    .map_or((0.0, 0.0), |a| (a.x.to_pt(), a.y.to_pt()));
+                let (ix, iy) = img.anchor.as_ref().map_or((0.0, 0.0), |a| {
+                    (room(w).object_x(a, img.width.to_pt()), a.y.to_pt())
+                });
                 let mut band = Band::empty(0.0);
                 if let Some(d) = &f.drawing {
                     let (items, lines) = d.placed(ix, 0.0, f.para);
@@ -2339,19 +2417,15 @@ pub(crate) fn layout_table(
             if rot != 0 {
                 // The stacked lines turn into columns `stack.h` wide; §17.4.84 vAlign
                 // then places them across the cell (top = where the lines begin).
-                // Columns stand further apart than lines (as in vertical text boxes).
-                let (spread, thick) =
-                    crate::drawing::spread_vertical(std::mem::take(&mut content), stack.h);
-                // The first column keeps to the start edge even when the columns overflow
-                // the cell (black-box: tbRl keeps the first column at the right border and
-                // the overset ones run on past the left one).
-                let free = w - ml - mr - thick;
-                let shift = match (v_align, rot > 0) {
-                    (CellVAlign::Center, _) => free.max(0.0) / 2.0,
-                    (CellVAlign::Top, true) | (CellVAlign::Bottom, false) => free,
-                    _ => 0.0,
+                let anchor = match v_align {
+                    CellVAlign::Center => TextAnchor::Center,
+                    CellVAlign::Bottom => TextAnchor::Bottom,
+                    CellVAlign::Top => TextAnchor::Top,
                 };
-                let mut turned = rotate_content(spread, rot, thick, vlen, shift);
+                let modern = ctx.doc.modern_layout();
+                let shift = crate::drawing::across(w - ml - mr - stack.h, anchor, rot > 0, modern);
+                let columns = std::mem::take(&mut content);
+                let mut turned = rotate_content(columns, rot, stack.h, vlen, shift);
                 // Overset columns are cut at the cell's left and right edges (black-box:
                 // the reference shows only the columns inside a fixed-height tbRl cell).
                 for l in &mut turned.lines {
@@ -2368,8 +2442,10 @@ pub(crate) fn layout_table(
             }
             let first_row = ri == 0;
             let last_row = ri + 1 == nrows;
-            let first_col = g == 0;
-            let last_col = g + span >= ncols;
+            // The edge of a row that leaves grid columns empty (§17.4.15 gridBefore, §17.4.14
+            // gridAfter) is an outer edge too.
+            let first_col = g <= row.props.before.cols as usize;
+            let last_col = g + span + row.props.after.cols as usize >= ncols;
             let own = cell.props.borders.as_ref();
             let pick = |own_e: Option<&Option<Border>>,
                         outer: &Option<Border>,
@@ -2579,17 +2655,30 @@ pub(crate) fn layout_table(
             (Some(ch), RevisionView::Original) => ch.header,
             _ => row.props.header,
         };
+        // §17.4.78: only the rows from the first one on are headings.
+        let header = header && rows.iter().all(|r| r.header);
         rows.push(RowBox {
             h: if hidden { 0.0 } else { h.max(1.0) },
+            own_h: if hidden { 0.0 } else { h.max(1.0) },
             borders: match row.props.height {
                 _ if hidden => 0.0,
                 Some((_, HeightRule::Exact)) => 0.0,
                 _ => row_top_border + row_bottom_border,
             },
+            closing: match row.props.height {
+                _ if hidden || spacing.is_some() || ri + 1 == nrows => 0.0,
+                Some((_, HeightRule::Exact)) => 0.0,
+                _ => cells
+                    .iter()
+                    .filter_map(|c| c.edges[2].as_ref())
+                    .map(border_extent)
+                    .fold(0.0, f32::max),
+            },
             cells,
             header,
             cant_split: row.props.cant_split,
             keep_next: row_keep_next(ctx.doc, t, row),
+            exact: matches!(row.props.height, Some((_, HeightRule::Exact))),
             last: ri + 1 == nrows,
             revision,
             changed,
@@ -2754,11 +2843,22 @@ pub(crate) fn row_band(
                     CellVAlign::Bottom => free,
                 };
             for (top, b) in &c.content {
-                let from = band.lines.len();
+                let (from, first) = (band.lines.len(), band.items.len());
                 band.absorb(b.translated(x0 + ml, dy + top));
+                if row.exact {
+                    for item in &mut band.items[first..] {
+                        cut_picture(item, h + c.span_below);
+                    }
+                }
                 for l in &mut band.lines[from..] {
                     // The lines of a table in the cell keep their own cell.
-                    l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                    let cell = *l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                    let low = cell[1] + cell[3];
+                    if row.exact && l.rotation.is_none() && l.top + l.height > low + 0.01 {
+                        // Only the height is cut: the text may hang out of the cell's sides.
+                        l.clip
+                            .get_or_insert([x0 - c.w, 0.0, 3.0 * c.w, h + c.span_below]);
+                    }
                 }
             }
         }
@@ -2857,6 +2957,43 @@ pub(crate) fn row_band(
     band
 }
 
+/// Cut an inline picture at `low`, the end of its row of exact height (§17.18.37).
+fn cut_picture(item: &mut PageItem, low: f32) {
+    let PageItem::Image {
+        y,
+        h,
+        crop,
+        rotation,
+        z: 0,
+        ..
+    } = item
+    else {
+        return;
+    };
+    if *rotation != 0.0 || *y + *h <= low + 0.01 || *h <= 0.0 {
+        return;
+    }
+    let left = (low - *y).max(0.0);
+    let c = crop.get_or_insert([0.0; 4]);
+    // The part of the picture shown so far loses its lower end.
+    c[3] += (1.0 - c[1] - c[3]) * (1.0 - left / *h);
+    *h = left;
+}
+
+/// The lines under the vertically merged cells of `row`, `y` its end, where the next page
+/// goes on with them (§17.4.84 vMerge; reference, layout round 18).
+pub(crate) fn merged_closing(row: &RowBox, table_x: f32, y: f32) -> Vec<PageItem> {
+    row.cells
+        .iter()
+        .filter(|c| c.merged_below && row.frame.is_none())
+        .filter_map(|c| {
+            let b = c.edges[2].as_ref()?;
+            let (x, y) = (table_x + c.x, y + border_extent(b) / 2.0);
+            Some(rule(b, x, y, x + c.w, y))
+        })
+        .collect()
+}
+
 /// Notes referenced anywhere in a row.
 pub(crate) fn row_notes(row: &RowBox) -> Vec<NoteKey> {
     row.cells
@@ -2925,8 +3062,8 @@ pub(crate) fn row_keep_next(doc: &Document, t: &Table, row: &bo_model::Row) -> b
 /// Height of the smallest part of a row that a page may end with (§17.4.6 cantSplit): the
 /// lines each cell keeps together at its top, else the whole row.
 pub(crate) fn row_head(row: &RowBox) -> f32 {
-    if row.cant_split {
-        return row.h;
+    if row.cant_split || row.header {
+        return row.h + row.closing;
     }
     let mut ends: Vec<f32> = row
         .cells
@@ -2942,33 +3079,27 @@ pub(crate) fn row_head(row: &RowBox) -> f32 {
     ends.sort_by(f32::total_cmp);
     ends.into_iter()
         .take(64)
-        .find_map(|h| split_row(row, h).map(|(a, _)| a.h))
+        .find_map(|h| split_row(row, h + row.closing).map(|(a, _)| a.h))
         .unwrap_or(row.h)
+        + row.closing
 }
 
 /// Split a row so that the first part is `avail` tall (ECMA-376 Part 1, §17.4.6 cantSplit
 /// unset: rows may break across pages). Returns `None` when nothing fits or nothing remains.
 pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
+    let avail = avail - row.closing;
     let mut first = row.clone();
     let mut rest = row.clone();
     let mut any_first = false;
     let mut any_rest = false;
     let mut rest_h = 0.0f32;
-    let height = |bands: &[(f32, Band)]| {
-        bands
-            .iter()
-            .map(|(t, band)| t + band.h + band.after)
-            .fold(0.0f32, f32::max)
-    };
-    for (ci, c) in row.cells.iter().enumerate() {
+    let mut first_h = 0.0f32;
+    // A cell merged with those of the rows below (§17.4.84 vMerge) takes what the others
+    // leave it (measured, layout round 18: 640 cases).
+    let merged = |c: &CellBox| c.rows_spanned > 1;
+    for (ci, c) in row.cells.iter().enumerate().filter(|(_, c)| !merged(c)) {
         let [_, _, mt, mb] = c.margins;
-        let limit = avail - mt - mb;
-        let (a, b): (Vec<_>, Vec<_>) = c
-            .content
-            .iter()
-            .cloned()
-            .partition(|(top, band)| top + band.h + band.after <= limit + 0.01);
-        let (a, b) = keep_widow_lines(a, b);
+        let (a, b) = cut_bands(&c.content, avail - mt - mb, false);
         // A cell that would show nothing before the break (its first line or picture is too
         // tall, or widow control takes its lines along) moves the whole row on (measured
         // black-box, layout round 17: 55 rows beside a 100 pt line, 3 and 4 line paragraphs).
@@ -2977,34 +3108,140 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
         {
             return None;
         }
-        let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);
-        let b: Vec<(f32, Band)> = b.into_iter().map(|(t, band)| (t - base, band)).collect();
-        let bh = height(&b);
         any_first |= !a.is_empty();
         any_rest |= !b.is_empty();
-        rest_h = rest_h.max(bh + mt + mb);
-        let fc = &mut first.cells[ci];
-        fc.content_h = height(&a);
-        fc.content = a;
-        fc.v_align = CellVAlign::Top;
-        fc.span_below = 0.0;
-        let rc = &mut rest.cells[ci];
-        rc.content_h = bh;
-        rc.content = b;
-        rc.v_align = CellVAlign::Top;
-        rc.span_below = 0.0;
+        first_h = first_h.max(bands_height(&a) + mt + mb);
+        rest_h = rest_h.max(bands_height(&b) + mt + mb);
+        // The first part is aligned in its own height, the rest starts at the top (measured,
+        // layout round 19: 60 rows).
+        first.cells[ci].set_part(a, c.v_align);
+        rest.cells[ci].set_part(b, CellVAlign::Top);
     }
     if !any_first || !any_rest {
         return None;
     }
     // The part before the break ends below its last line (its bottom border drawn
     // there, as in the reference word processor), not at the page bottom.
-    first.h = first
-        .cells
-        .iter()
-        .map(|c| c.content_h + c.margins[2] + c.margins[3])
-        .fold(0.0f32, f32::max)
-        .min(avail);
+    first.h = first_h.min(avail);
     rest.h = rest_h.max(1.0);
+    first.own_h = first.h;
+    rest.own_h = rest.h;
+    for (ci, c) in row.cells.iter().enumerate().filter(|(_, c)| merged(c)) {
+        let (a, b) = cut_cell(c, first.h - c.margins[2] - c.margins[3]);
+        first.cells[ci].set_part(a, c.v_align);
+        rest.cells[ci].set_part(b, CellVAlign::Top);
+    }
     Some((first, rest))
+}
+
+/// Height of the content `bands` of a cell.
+fn bands_height(bands: &[(f32, Band)]) -> f32 {
+    bands
+        .iter()
+        .map(|(t, band)| t + band.h + band.after)
+        .fold(0.0f32, f32::max)
+}
+
+/// The content of a merged cell that ends above `limit`, and the rest from 0 on. The space
+/// after a paragraph (§17.3.1.33) may be cut off (measured, layout round 18).
+pub(crate) fn cut_cell(c: &CellBox, limit: f32) -> (Bands, Bands) {
+    cut_bands(&c.content, limit, true)
+}
+
+fn cut_bands(content: &[(f32, Band)], limit: f32, cut_after: bool) -> (Bands, Bands) {
+    let end = |top: f32, band: &Band| top + band.h + if cut_after { 0.0 } else { band.after };
+    let (mut a, b): (Bands, Bands) = content
+        .iter()
+        .cloned()
+        .partition(|(top, band)| end(*top, band) <= limit + 0.01);
+    for (top, band) in &mut a {
+        band.after = band.after.min((limit - *top - band.h).max(0.0));
+    }
+    let (a, b) = keep_widow_lines(a, b);
+    let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);
+    let b = b.into_iter().map(|(t, band)| (t - base, band)).collect();
+    (a, b)
+}
+
+impl CellBox {
+    /// Shows only the part `content` of its content.
+    pub(crate) fn set_part(&mut self, content: Bands, v_align: CellVAlign) {
+        self.content_h = bands_height(&content);
+        self.content = content;
+        self.v_align = v_align;
+        self.span_below = 0.0;
+    }
+
+    /// Height its content needs.
+    pub(crate) fn need(&self) -> f32 {
+        self.content_h + self.margins[2] + self.margins[3]
+    }
+}
+
+/// Measures the rows `from..=to` again: each has its own height, and the last row of a
+/// vertical merge starting in `start..` grows by what the merged content needs more.
+pub(crate) fn grow_rows(rows: &mut [RowBox], start: usize, from: usize, to: usize) {
+    let to = to.min(rows.len().saturating_sub(1));
+    for r in rows.iter_mut().take(to + 1).skip(from) {
+        r.h = r.own_h;
+    }
+    let merges = |rows: &[RowBox], s: usize| -> Vec<(usize, usize, f32)> {
+        rows.get(s).map_or(Vec::new(), |r| {
+            let cells = r.cells.iter().enumerate();
+            cells
+                .filter(|(_, c)| c.rows_spanned > 1)
+                .map(|(ci, c)| (ci, (s + c.rows_spanned - 1).min(to), c.need()))
+                .collect()
+        })
+    };
+    for s in start..=to {
+        for (_, end, need) in merges(rows, s) {
+            let have: f32 = rows[s..=end].iter().map(|r| r.h).sum();
+            if end >= from && need > have {
+                rows[end].h += need - have;
+            }
+        }
+    }
+    for s in from..=to {
+        for (ci, end, _) in merges(rows, s) {
+            rows[s].cells[ci].span_below = rows[s + 1..=end].iter().map(|r| r.h).sum();
+        }
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::{cut_picture, Layer, PageItem};
+
+    #[test]
+    fn a_picture_ends_with_its_row_of_exact_height() {
+        let picture = |y: f32, crop| PageItem::Image {
+            x: 0.0,
+            y,
+            w: 40.0,
+            h: 100.0,
+            media: "m".into(),
+            crop,
+            rotation: 0.0,
+            layer: Layer::Front,
+            alpha: 1.0,
+            z: 0,
+            body: true,
+        };
+        let cut = |y, crop| {
+            let mut item = picture(y, crop);
+            cut_picture(&mut item, 60.0);
+            let PageItem::Image { h, crop, .. } = item else {
+                panic!("picture");
+            };
+            (h, crop)
+        };
+        assert_eq!(cut(-50.0, None), (100.0, None));
+        assert_eq!(cut(10.0, None), (50.0, Some([0.0, 0.0, 0.0, 0.5])));
+        // Half of what an own crop leaves.
+        assert_eq!(
+            cut(10.0, Some([0.0, 0.25, 0.0, 0.25])),
+            (50.0, Some([0.0, 0.25, 0.0, 0.5]))
+        );
+    }
 }

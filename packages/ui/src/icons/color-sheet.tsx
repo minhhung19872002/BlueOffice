@@ -327,6 +327,22 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="3" y="4" width="18" height="16" rx="1" />
     </>,
   ),
+  'insert.pivotRecommended': icon(
+    'ColorRecommendedPivots',
+    <>
+      <rect x="2.5" y="7" width="15" height="13" rx="1" fill={PAGE} />
+      <path d="M2.5 8a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v2.5h-15z" fill={SOFT} />
+      <path d="M2.5 10.5h4.5V20H3.5a1 1 0 0 1-1-1z" fill={BLUE} stroke={BLUE} />
+      <path d="M10 14h4.5M10 17h4.5" />
+      <rect x="2.5" y="7" width="15" height="13" rx="1" />
+      <path
+        d="M18.5 2l1.3 2.9 2.9 1.1-2.9 1.2-1.3 2.8-1.2-2.8L14.5 6l2.8-1.1z"
+        fill={ORANGE}
+        stroke={ORANGE}
+        strokeWidth={1}
+      />
+    </>,
+  ),
   'insert.pictureInCell': icon(
     'ColorPictureInCell',
     <>
@@ -1652,6 +1668,83 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
     <>
       {report}
       <path d="M12.5 17.5h8M16.5 13.5v8" stroke={GREEN} strokeWidth={2.4} />
+    </>,
+  ),
+  'sheet.pivot.expandField': icon(
+    'ColorPivotExpand',
+    <>
+      <rect x="3" y="4" width="8" height="8" rx="1.5" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <path d="M5 8h4M7 6v4" stroke={GREEN} strokeWidth={1.8} />
+      <path d="M14 8h7M14 14h7M14 19h7" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.collapseField': icon(
+    'ColorPivotCollapse',
+    <>
+      <rect x="3" y="4" width="8" height="8" rx="1.5" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <path d="M5 8h4" stroke={ORANGE} strokeWidth={1.8} />
+      <path d="M14 8h7" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.groupField': icon(
+    'ColorPivotGroupField',
+    <>
+      <rect x="8.5" y="3" width="12.5" height="5" rx="1" fill={ORANGE} stroke={ORANGE} />
+      <path d="M8.5 12h12.5M8.5 16h12.5M8.5 20h12.5" stroke={SOFT} strokeWidth={1.8} />
+      <path d="M6.5 5.5h-3v14h3" strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.clearMenu': icon(
+    'ColorPivotClear',
+    <>
+      {report}
+      <path d="M11.5 18.5l5.5-6 4.5 4-4 4.5h-4z" fill={ORANGE} stroke={ORANGE} />
+      <path d="M11 21.5h10" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.selectMenu': icon(
+    'ColorPivotSelect',
+    <>
+      {report}
+      <path d="M12.5 10.5l8.5 6-4 .8-1.8 3.9z" fill={PAGE} stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.drillButtons': icon(
+    'ColorPivotButtons',
+    <>
+      <rect x="3" y="3.5" width="7" height="7" rx="1" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <rect
+        x="3"
+        y="13.5"
+        width="7"
+        height="7"
+        rx="1"
+        fill={PAGE}
+        stroke={BLUE}
+        strokeWidth={1.8}
+      />
+      <path d="M4.8 7h3.4M6.5 5.3v3.4" stroke={GREEN} strokeWidth={1.6} />
+      <path d="M4.8 17h3.4" stroke={ORANGE} strokeWidth={1.6} />
+      <path d="M13 7h8M13 17h8" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.fieldHeaders': icon(
+    'ColorPivotHeaders',
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" fill={PAGE} />
+      <path d="M3 4h18v5H3z" fill={BLUE} stroke={BLUE} />
+      <path d="M15.5 5.6h3.6l-1.8 2.2z" fill={PAGE} stroke={PAGE} strokeWidth={0.8} />
+      <path d="M6.5 13h11M6.5 16.5h7" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.tableDesign.unlink': icon(
+    'ColorTableUnlink',
+    <>
+      <rect x="2.5" y="3" width="13" height="12" rx="1" fill={PAGE} />
+      <path d="M2.5 3h13v3.5h-13z" fill={BLUE} stroke={BLUE} />
+      <path d="M2.5 10.7h13M9 6.5V15" stroke={SOFT} />
+      <path d="M13 18.5h-1.5a2 2 0 0 1 0-4M18 14.5h1.5a2 2 0 0 1 0 4" strokeWidth={1.8} />
+      <path d="M17.8 11.5l-3.6 10" stroke={ORANGE} strokeWidth={1.8} />
     </>,
   ),
   'sheet.pivot.groupSelection': icon(

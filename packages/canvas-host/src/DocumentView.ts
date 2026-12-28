@@ -88,8 +88,17 @@ export interface DocumentViewOptions {
   mirrorLabels?: MirrorLabels;
 }
 
-/** Spacing of View › Gridlines, points. */
-export const GRID_PITCH_PT = 9;
+/** Lines of View › Gridlines, points. */
+export interface Gridlines {
+  /** Between two lines. */
+  dx: number;
+  dy: number;
+  /** Part of the page without a grid: top, right, bottom, left. */
+  inset: readonly [number, number, number, number];
+}
+
+/** An eighth of an inch over the whole page. */
+const DEFAULT_GRIDLINES: Gridlines = { dx: 9, dy: 9, inset: [0, 0, 0, 0] };
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
 
@@ -140,6 +149,19 @@ export interface StoryFrame {
   label: string;
   /** The document text is shown, faded. */
   showText: boolean;
+  /** Objects of the headers and footers within that text, left as they are. */
+  objects?: readonly SelRect[];
+}
+
+/** `clip-path` that leaves the `holes` out of a box of `w` × `h`; none without holes. */
+export function clipAround(
+  w: number,
+  h: number,
+  holes: readonly { x: number; y: number; w: number; h: number }[],
+): string {
+  if (!holes.length) return '';
+  const box = (x: number, y: number, bw: number, bh: number) => `M${x} ${y}h${bw}v${bh}h${-bw}z`;
+  return `path(evenodd, "${box(0, 0, w, h)}${holes.map((r) => box(r.x, r.y, r.w, r.h)).join('')}")`;
 }
 
 /** Sizing handles of a drawing object, as shares of its width and height (`handleAt`). */
@@ -194,6 +216,7 @@ export class DocumentView {
     title: string | null;
     appearance: string | null;
     color: string | null;
+    action?: { label: string; run: () => void } | null;
   } = { rects: [], title: null, appearance: null, color: null };
   private readonly ime: ImeInput;
   /** Screen-reader mirror of the text of the pages in view (WCAG 1.3.1 / 4.1.2). */
@@ -414,7 +437,7 @@ export class DocumentView {
         const x = this.content.offsetLeft + slot.el.offsetLeft + caret.x * k;
         const y = this.content.offsetTop + slot.el.offsetTop + caret.y * k;
         this.ime.moveTo(x, y, caret.h * k);
-        if (scrollIntoView) {
+        if (scrollIntoView && !this.objectInView()) {
           const h = caret.h * k;
           const st = this.scroller.scrollTop;
           const vh = this.scroller.clientHeight;
@@ -487,21 +510,28 @@ export class DocumentView {
   setControlFrame(
     rects: SelRect[],
     title: string | null,
-    look: { appearance?: string | null; color?: string | null } = {},
+    look: {
+      appearance?: string | null;
+      color?: string | null;
+      /** A button beside the title (a contents table: "Update Table…"). */
+      action?: { label: string; run: () => void } | null;
+    } = {},
   ): void {
+    const action = look.action ?? null;
     const appearance = look.appearance ?? null;
     const color = look.color ?? null;
     const same =
       title === this.controlFrame.title &&
       appearance === this.controlFrame.appearance &&
       color === this.controlFrame.color &&
+      action?.label === this.controlFrame.action?.label &&
       rects.length === this.controlFrame.rects.length &&
       rects.every((r, i) => {
         const o = this.controlFrame.rects[i];
         return !!o && o.page === r.page && o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h;
       });
     if (same) return;
-    this.controlFrame = { rects, title, appearance, color };
+    this.controlFrame = { rects, title, appearance, color, action };
     this.setSelection(this.caret, this.lastRects, false);
   }
 
@@ -571,11 +601,32 @@ export class DocumentView {
         tab.dataset.testid = 'control-frame-title';
         tab.textContent = this.controlFrame.title;
         if (hex) tab.style.borderColor = hex;
+        const { action } = this.controlFrame;
+        if (action) tab.appendChild(this.frameButton(action));
         d.appendChild(tab);
       }
       first = false;
       slot.overlay.appendChild(d);
     }
+  }
+
+  /** The button of a frame's title tab; pressing it leaves the caret where it is. */
+  private frameButton(action: { label: string; run: () => void }): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bo-cc-action';
+    b.dataset.testid = 'control-frame-action';
+    b.textContent = action.label;
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick'])
+      b.addEventListener(type, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      action.run();
+    });
+    return b;
   }
 
   /** Highlight every find match (drawn under the selection); `[]` clears. */
@@ -617,6 +668,19 @@ export class DocumentView {
       d.dataset.testid = 'hf-frame';
       d.dataset.text = f.showText ? 'faded' : 'hidden';
       d.style.cssText = `top:${f.top * k}px;height:${h * k}px;`;
+      d.style.clipPath = clipAround(
+        (this.info?.pages[i]?.width ?? 0) * k,
+        h * k,
+        // One point more: the line around the object.
+        (f.objects ?? [])
+          .filter((r) => r.page === i)
+          .map((r) => ({
+            x: (r.x - 1) * k,
+            y: (r.y - 1 - f.top) * k,
+            w: (r.w + 2) * k,
+            h: (r.h + 2) * k,
+          })),
+      );
       if (i === f.page) {
         const tag = document.createElement('span');
         tag.className = 'bo-story-tag';
@@ -629,16 +693,37 @@ export class DocumentView {
     });
   }
 
-  private handles: { frame: SelRect; sizes: boolean; turn?: ObjectTurn } | null = null;
+  /** A selected object stands in view: the caret of its anchor may be far from it, and the view
+   * does not leave the object for that. */
+  private objectInView(): boolean {
+    const f = this.handles?.sizes ? this.handles.frame : null;
+    const slot = f && this.slots[f.page];
+    if (!f || !slot) return false;
+    const k = this.pxPerPoint;
+    const y = this.content.offsetTop + slot.el.offsetTop + f.y * k - this.scroller.scrollTop;
+    return y + f.h * k > 0 && y < this.scroller.clientHeight;
+  }
+
+  private handles: {
+    frame: SelRect;
+    sizes: boolean;
+    turn?: ObjectTurn;
+    guides?: { x: number[]; y: number[] };
+  } | null = null;
 
   /**
    * The selected drawing object: its frame, with the eight sizing handles unless its text is
    * edited (`sizes: false`), and the turning handle when it has a `turn`; `null` when there is
-   * none.
+   * none. `guides`: lines over the whole page at which a dragged object stopped (points).
    */
-  setObjectHandles(frame: SelRect | null, sizes = true, turn?: ObjectTurn): void {
+  setObjectHandles(
+    frame: SelRect | null,
+    sizes = true,
+    turn?: ObjectTurn,
+    guides?: { x: number[]; y: number[] },
+  ): void {
     if (!frame && !this.handles) return;
-    this.handles = frame && { frame, sizes, turn };
+    this.handles = frame && { frame, sizes, turn, guides };
     this.setSelection(this.caret, this.lastRects, false);
   }
 
@@ -647,6 +732,15 @@ export class DocumentView {
     const slot = h && this.slots[h.frame.page];
     if (!h || !slot) return;
     const { x, y, w, h: height } = h.frame;
+    for (const axis of ['x', 'y'] as const)
+      for (const at of h.guides?.[axis] ?? []) {
+        const line = document.createElement('div');
+        line.className = 'bo-guide';
+        line.dataset.testid = `align-guide-${axis}`;
+        line.style.cssText =
+          axis === 'x' ? `left:${at * k}px;top:0;bottom:0;` : `top:${at * k}px;left:0;right:0;`;
+        slot.overlay.appendChild(line);
+      }
     const d = document.createElement('div');
     d.className = 'bo-object-handles';
     d.dataset.testid = 'object-handles';
@@ -998,7 +1092,7 @@ export class DocumentView {
    * Lay pages `n` across (wrapping rows) and zoom so that `n` whole pages fit the
    * viewport (View › One Page with 1, Multiple Pages with 2).
    */
-  showPagesAcross(n: number): void {
+  showPagesAcross(n: number, down = 1): void {
     const page = this.info?.pages[0];
     if (!page) return;
     this.across = Math.max(1, Math.floor(n));
@@ -1012,7 +1106,8 @@ export class DocumentView {
     const w = page.width + (this.slots[0]?.markupWidth ?? 0);
     const byWidth =
       (this.scroller.clientWidth - (this.across + 1) * gap - 16) / (this.across * w * pxPerPt());
-    const byHeight = (this.scroller.clientHeight - 2 * gap) / (page.height * pxPerPt());
+    const byHeight =
+      (this.scroller.clientHeight - (down + 1) * gap) / (down * page.height * pxPerPt());
     this.setZoom(Math.min(byWidth, byHeight));
     this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
   }
@@ -1045,10 +1140,8 @@ export class DocumentView {
     });
   }
 
-  /** Fit page width (with its markup area) into the viewport. */
-  fitWidth(): void {
-    const page = this.info?.pages[0]?.width;
-    if (!page) return;
+  /** Back to one column of pages. */
+  private oneColumn(): void {
     if (this.across > 1 || this.sideways) {
       this.across = 1;
       this.sideways = false;
@@ -1058,6 +1151,27 @@ export class DocumentView {
       this.content.style.justifyContent = '';
       this.content.style.alignItems = 'center';
     }
+  }
+
+  /** Fit the text of the page, `left` points from its edge and `width` wide, into the viewport. */
+  fitText(left: number, width: number): void {
+    if (!this.info?.pages[0] || width <= 0) return;
+    this.oneColumn();
+    this.setZoom((this.scroller.clientWidth - 24) / (width * pxPerPt()));
+    const page = this.slots[Math.max(0, this.currentPage)]?.el;
+    if (page)
+      this.scroller.scrollLeft +=
+        page.getBoundingClientRect().left +
+        left * pxPerPt() * this.zoomValue -
+        this.scroller.getBoundingClientRect().left -
+        12;
+  }
+
+  /** Fit page width (with its markup area) into the viewport. */
+  fitWidth(): void {
+    const page = this.info?.pages[0]?.width;
+    if (!page) return;
+    this.oneColumn();
     const w = page + (this.slots[0]?.markupWidth ?? 0);
     this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * pxPerPt()));
   }
@@ -1217,26 +1331,35 @@ export class DocumentView {
 
   /** View › Gridlines: a light drawing grid over the pages (not printed, not saved). */
   private grid = false;
+  private gridSpec = DEFAULT_GRIDLINES;
 
   get gridlines(): boolean {
     return this.grid;
   }
 
-  setGridlines(on: boolean): void {
+  setGridlines(on: boolean, lines: Gridlines = DEFAULT_GRIDLINES): void {
     this.grid = on;
+    this.gridSpec = lines;
     for (const slot of this.slots) this.paintGrid(slot.overlay);
   }
 
   private paintGrid(overlay: HTMLElement): void {
+    // The lines stay inside the padding: what lies over the page is placed absolutely, so the
+    // padding moves none of it.
+    overlay.style.boxSizing = this.grid ? 'border-box' : '';
+    overlay.style.backgroundOrigin = this.grid ? 'content-box' : '';
+    overlay.style.backgroundClip = this.grid ? 'content-box' : '';
     if (!this.grid) {
       overlay.style.backgroundImage = '';
+      overlay.style.padding = '';
       return;
     }
-    // A 0.125-inch (9 pt) pitch, the default drawing grid of word processors.
-    const pitch = GRID_PITCH_PT * this.pxPerPoint;
+    const k = this.pxPerPoint;
+    const { dx, dy, inset } = this.gridSpec;
+    overlay.style.padding = inset.map((v) => `${v * k}px`).join(' ');
     const line = 'rgba(80,120,170,.22)';
     overlay.style.backgroundImage = `linear-gradient(to bottom, ${line} 1px, transparent 1px), linear-gradient(to right, ${line} 1px, transparent 1px)`;
-    overlay.style.backgroundSize = `${pitch}px ${pitch}px`;
+    overlay.style.backgroundSize = `${dx * k}px ${dy * k}px`;
   }
 
   private schedule = () => {

@@ -185,6 +185,9 @@ pub fn copy_sheet(wb: &mut Workbook, sheet: usize) -> Option<usize> {
     ws.root_attrs.retain(|a| plain(&a.0));
     ws.props.attrs.retain(|a| a.0 != "codeName");
     ws.page_setup.attrs.retain(|a| a.0 != "r:id");
+    for dv in &mut ws.data_validations {
+        dv.attrs.retain(|a| plain(&a.0));
+    }
     own_children(&mut ws);
     ws.charts.clear();
     ws.shape_groups.clear();
@@ -215,7 +218,15 @@ pub fn copy_sheet(wb: &mut Workbook, sheet: usize) -> Option<usize> {
         let base = t.name.trim_end_matches(|c: char| c.is_ascii_digit());
         let base = if base.is_empty() { &t.name } else { base };
         let new = (2..=u32::MAX)
-            .map(|n| format!("{base}{n}"))
+            .map(|n| {
+                // `Phu2` is a cell: such a name is refused (§18.5.1.2), so `Phu_2`.
+                let name = format!("{base}{n}");
+                if crate::table::valid_table_name(&name) {
+                    name
+                } else {
+                    format!("{base}_{n}")
+                }
+            })
             .find(|n| {
                 !crate::table::name_taken(wb, n, None)
                     && renamed.iter().all(|(_, r)| !same_name(r, n))
@@ -353,6 +364,10 @@ mod tests {
         );
         rename_references(&mut wb, "It's", "Its");
         assert_eq!(text(&wb, 1, 0), "Its!A1+A2");
+        // Also where the cells are gone.
+        put(&mut wb, 1, 1, "Its!#REF!*2");
+        rename_references(&mut wb, "Its", "New one");
+        assert_eq!(text(&wb, 1, 1), "'New one'!#REF!*2");
     }
 
     #[test]

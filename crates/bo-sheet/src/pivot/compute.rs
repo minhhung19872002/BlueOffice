@@ -414,6 +414,8 @@ pub(crate) struct Engine<'a> {
     cells: Cells,
     row_children: HashMap<Vec<u32>, Vec<u32>>,
     col_children: HashMap<Vec<u32>, Vec<u32>>,
+    /// Collapsed items (`item/@sd`) by cache field.
+    collapsed: HashMap<u32, HashSet<u32>>,
     /// Data model measures (a pivot table over the workbook data model).
     model: Option<&'a dyn MeasureSource>,
 }
@@ -548,6 +550,7 @@ impl<'a> Engine<'a> {
             cells: HashMap::new(),
             row_children: HashMap::new(),
             col_children: HashMap::new(),
+            collapsed: HashMap::new(),
             model,
         })
     }
@@ -676,6 +679,14 @@ impl<'a> Engine<'a> {
             Axis::Row => &self.spec.rows,
             Axis::Col => &self.spec.cols,
         }
+    }
+
+    /// The items of field `f` the records passing the filters have.
+    pub(crate) fn passing_items(&self, f: u32) -> HashSet<u32> {
+        (self.paths().iter())
+            .filter_map(|p| self.cache.records.get(p.rec?))
+            .map(|rec| self.item(rec, f))
+            .collect()
     }
 
     /// Records passing the report filters and hidden items, with their keys.
@@ -1405,6 +1416,39 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The collapsed items of the fields that have others below them.
+    fn collapsed_items(&self) -> HashMap<u32, HashSet<u32>> {
+        let outer = |axis: &[u32]| axis.split_last().map_or(Vec::new(), |(_, o)| o.to_vec());
+        let mut out = HashMap::new();
+        for f in outer(&self.spec.rows)
+            .into_iter()
+            .chain(outer(&self.spec.cols))
+        {
+            let keys: HashSet<PivotItemKey> = self
+                .spec
+                .field(f)
+                .collapsed
+                .iter()
+                .map(PivotItemKey::of)
+                .collect();
+            if keys.is_empty() {
+                continue;
+            }
+            let items = (0u32..)
+                .zip(self.items(f))
+                .filter(|(_, v)| keys.contains(&PivotItemKey::of(v)))
+                .map(|(i, _)| i)
+                .collect();
+            out.insert(f, items);
+        }
+        out
+    }
+
+    /// Item `x` of the outer field `f` shows only its own line (§18.10.1.45 `item/@sd`).
+    fn closed(&self, f: u32, x: u32) -> bool {
+        self.collapsed.get(&f).is_some_and(|s| s.contains(&x))
+    }
+
     /// Lines of the row axis in display order.
     fn row_lines(&self) -> Vec<Line> {
         let mut out = Vec::new();
@@ -1424,6 +1468,17 @@ impl<'a> Engine<'a> {
             if level + 1 == m {
                 out.push(Line {
                     kind: RowKind::Data,
+                    key: prefix.clone(),
+                    values: true,
+                });
+            } else if self.closed(f, x) {
+                // The item's own line with the values of all below it, whatever its subtotals.
+                out.push(Line {
+                    kind: if self.spec.layout == PivotLayout::Tabular {
+                        RowKind::Data
+                    } else {
+                        RowKind::Group
+                    },
                     key: prefix.clone(),
                     values: true,
                 });
@@ -1485,7 +1540,7 @@ impl<'a> Engine<'a> {
         let items = self.siblings(Axis::Col, prefix).to_vec();
         for x in items {
             prefix.push(x);
-            if level + 1 == n {
+            if level + 1 == n || self.closed(f, x) {
                 out.push((ColKind::Data, prefix.clone()));
             } else {
                 self.emit_cols(prefix, out);
@@ -1551,6 +1606,7 @@ impl<'a> Engine<'a> {
         self.aggregate(&paths, &kept);
         self.row_children = self.children(Axis::Row);
         self.col_children = self.children(Axis::Col);
+        self.collapsed = self.collapsed_items();
         let spec = self.spec;
         let labels = self.labels;
         let k = spec.values.len();
@@ -1630,7 +1686,9 @@ impl<'a> Engine<'a> {
                 rows.push((line, None, true));
                 continue;
             }
-            let lead = spec.layout != PivotLayout::Tabular && m > 0 && line.kind == RowKind::Data;
+            let lead = spec.layout != PivotLayout::Tabular
+                && m > 0
+                && matches!(line.kind, RowKind::Data | RowKind::Group);
             if lead {
                 // Compact and outline form: the item line, then the value names below it.
                 rows.push((
@@ -1642,6 +1700,11 @@ impl<'a> Engine<'a> {
                     true,
                 ));
             }
+            // The value lines of a collapsed item look like those of any item.
+            let line = Line {
+                kind: if lead { RowKind::Data } else { line.kind },
+                ..line
+            };
             for vi in 0..k {
                 rows.push((line.clone(), Some(vi), vi == 0 && !lead));
             }
@@ -1728,8 +1791,9 @@ impl<'a> Engine<'a> {
                         put(&mut out, 1 + l as u32, col, v);
                     }
                     ColKind::Data => {
-                        for (j, f) in spec.cols.iter().enumerate() {
-                            let first = prev.is_none_or(|p| p[..=j] != key[..=j]);
+                        // A collapsed item has no labels below its own.
+                        for (j, f) in spec.cols.iter().enumerate().take(key.len()) {
+                            let first = prev.is_none_or(|p| p.get(..=j) != key.get(..=j));
                             if first {
                                 put(&mut out, 1 + j as u32, col, self.label(*f, key[j]));
                                 out.label_fields.push((1 + j as u32, col, *f));
@@ -1812,11 +1876,7 @@ impl<'a> Engine<'a> {
             let total = line_vi.filter(|_| matches!(line.kind, RowKind::Subtotal | RowKind::Grand));
             if let Some(vi) = line_vi.filter(|_| total.is_none()) {
                 // The value field's name in its label column.
-                let (col, indent) = if compact {
-                    (0, if m == 0 { 0 } else { line.key.len() as u32 + 1 })
-                } else {
-                    (lc - 1, 0)
-                };
+                let (col, indent) = if compact { (0, m) } else { (lc - 1, 0) };
                 put(&mut out, row, col, CellValue::Text(names[vi].clone()));
                 if indent > 0 {
                     out.indents.push((row, col, indent));
@@ -1871,7 +1931,9 @@ impl<'a> Engine<'a> {
                                 let f = spec.rows[l];
                                 let first = line.kind == RowKind::Data
                                     && own_from == 0
-                                    && prev_data.as_ref().is_none_or(|p| p[..=l] != line.key[..=l]);
+                                    && prev_data
+                                        .as_ref()
+                                        .is_none_or(|p| p.get(..=l) != line.key.get(..=l));
                                 if first || spec.field(f).repeat_labels {
                                     label(&mut out, l, self.label(f, line.key[l]), Some(f));
                                 }
@@ -1932,6 +1994,8 @@ impl<'a> Engine<'a> {
                 };
                 // A total line names its value field in `i` only.
                 if let Some(vi) = vi.filter(|_| l.kind == RowKind::Data) {
+                    // The levels a collapsed item leaves out keep their places.
+                    items.resize(m as usize, super::drill::NO_ITEM);
                     items.push(vi as u32);
                 }
                 PivotAxisItem {
@@ -1959,6 +2023,7 @@ impl<'a> Engine<'a> {
                     key.clone()
                 };
                 if side && *kind == ColKind::Data {
+                    items.resize(n as usize, super::drill::NO_ITEM);
                     items.push(*vi as u32);
                 }
                 PivotAxisItem {

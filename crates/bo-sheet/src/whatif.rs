@@ -7,7 +7,7 @@
 //! it is not; stop when the result is within `tolerance` of the goal or after `max_iterations`.
 
 use bo_formula::Value;
-use bo_model::sheet::{CellRange, CellRef, Formula, FormulaKind, Workbook};
+use bo_model::sheet::{CellRange, CellRef, Formula, FormulaKind, Workbook, Worksheet};
 use serde::Serialize;
 
 use crate::formula::{load, to_cell_value, write_back};
@@ -209,22 +209,54 @@ impl DataTable {
         Formula {
             text: String::new(),
             kind: FormulaKind::DataTable {
-                range: self.range.to_string(),
+                range: self.range.to_string().into(),
             },
             calc_always: false,
-            attrs,
+            attrs: attrs.into(),
             dynamic: false,
         }
     }
 }
 
-/// Every data table of the workbook: (sheet, table).
-fn tables(wb: &Workbook) -> Vec<(usize, DataTable)> {
+/// The range and the input cells of the data tables of `ws` (§18.3.1.40 `f`: `ref`, `r1`, `r2`)
+/// follow cells moved by `m`; a deleted input cell is marked (`del1`, `del2`).
+pub(crate) fn move_data_tables(ws: &mut Worksheet, m: crate::band::Shift) {
+    for f in ws.cells.values_mut().filter_map(|c| c.formula.as_mut()) {
+        let FormulaKind::DataTable { range } = &mut f.kind else {
+            continue;
+        };
+        if let Some(r) = CellRange::parse(range).and_then(|r| m.range(r)) {
+            *range = r.to_string().into();
+        }
+        for (input, gone) in [("r1", "del1"), ("r2", "del2")] {
+            let Some(at) = attr(f, input).and_then(|r| CellRef::parse(&r.replace('$', ""))) else {
+                continue;
+            };
+            if let Some(new) = m.cell(at) {
+                for (_, v) in f.attrs.iter_mut().filter(|(k, _)| k == input) {
+                    *v = new.to_string();
+                }
+            } else {
+                f.attrs.retain(|(k, _)| k != gone);
+                f.attrs.push((gone.into(), "1".into()));
+            }
+        }
+    }
+}
+
+/// An input cell of the data table `f` was deleted (§18.3.1.40 `del1`, `del2`).
+fn input_deleted(f: &Formula) -> bool {
+    on(attr(f, "del1")) || on(attr(f, "del2"))
+}
+
+/// Every data table of the workbook: (sheet, table, an input cell was deleted).
+fn tables(wb: &Workbook) -> Vec<(usize, DataTable, bool)> {
     let mut out = Vec::new();
     for (si, ws) in wb.sheets.iter().enumerate() {
         for cell in ws.cells.values() {
-            if let Some(t) = cell.formula.as_ref().and_then(DataTable::of) {
-                out.push((si, t));
+            let Some(f) = &cell.formula else { continue };
+            if let Some(t) = DataTable::of(f) {
+                out.push((si, t, input_deleted(f)));
             }
         }
     }
@@ -255,7 +287,7 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
     }
     let mut results: Vec<(usize, u32, u32, Value)> = Vec::new();
     let mut left_to_do = MAX_RESULTS;
-    for (si, t) in &list {
+    for (si, t, deleted) in &list {
         let si = *si;
         let (r0, c0) = (t.range.first.row, t.range.first.col);
         if r0 == 0 || c0 == 0 {
@@ -267,6 +299,13 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
             continue;
         };
         left_to_do = rest;
+        if *deleted {
+            let cells =
+                (r0..=t.range.last.row).flat_map(|r| (c0..=t.range.last.col).map(move |c| (r, c)));
+            results
+                .extend(cells.map(|(r, c)| (si, r, c, Value::Error(bo_formula::ErrorKind::Ref))));
+            continue;
+        }
         let inputs: Vec<CellRef> = std::iter::once(t.r1).chain(t.r2).collect();
         let saved: Vec<Value> = inputs.iter().map(|c| fw.value(si, c.row, c.col)).collect();
         for row in r0..=t.range.last.row {
@@ -326,7 +365,7 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bo_model::sheet::{Cell, CellValue, Worksheet};
+    use bo_model::sheet::{Cell, CellValue};
 
     fn book(cells: &[(&str, &str)]) -> Workbook {
         let mut ws = Worksheet::new("S");
@@ -341,6 +380,45 @@ mod tests {
         let mut wb = Workbook::default();
         wb.sheets.push(ws);
         wb
+    }
+
+    // ECMA-376 Part 1, §18.3.1.40 f: ref, r1 and r2 are cells of the sheet.
+    #[test]
+    fn data_tables_follow_inserted_and_deleted_cells() {
+        let mut wb = book(&[("A1", "1"), ("B2", "=A1*10"), ("A3", "2"), ("A4", "3")]);
+        let t = DataTable {
+            range: CellRange::parse("B3:B4").unwrap(),
+            two_d: false,
+            row_input: false,
+            r1: CellRef::parse("A1").unwrap(),
+            r2: None,
+        };
+        let cell = Cell {
+            formula: Some(t.formula()),
+            ..Cell::new(CellValue::Number(20.0))
+        };
+        wb.sheets[0].set_cell(2, 1, cell);
+        let adj = crate::formula::BoFormula::new();
+        crate::ops::insert_rows(&mut wb, 0, 0, 2, &adj).unwrap();
+        crate::ops::insert_cols(&mut wb, 0, 0, 1, &adj).unwrap();
+        let found = tables(&wb);
+        assert_eq!(found[0].1.range.to_string(), "C5:C6");
+        assert_eq!(found[0].1.r1.to_string(), "B3");
+        // The input cell goes: there is nothing to calculate with.
+        crate::ops::delete_rows(&mut wb, 0, 2, 1, &adj).unwrap();
+        crate::calc::FormulaEngine::recalculate(&mut crate::formula::BoFormula::new(), &mut wb);
+        let cell = &wb.sheets[0].cells[&(3, 2)];
+        assert_eq!(
+            cell.value,
+            CellValue::Error(bo_model::sheet::CellError::Ref)
+        );
+        assert!(on(attr(cell.formula.as_ref().unwrap(), "del1")));
+        // No row goes into the table or between it and its values (row 3 of the sheet).
+        for (at, free) in [(2, true), (3, false), (4, false), (5, true)] {
+            let inside = crate::shift::RefShift::new(crate::calc::Dimension::Rows, at, 1, true);
+            let blocked = crate::band::Shift::from(inside).blocked(&wb.sheets[0]);
+            assert_eq!(blocked.is_none(), free, "{at}");
+        }
     }
 
     #[test]

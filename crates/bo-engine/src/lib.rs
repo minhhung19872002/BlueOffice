@@ -23,7 +23,9 @@ pub mod blocks;
 mod bundled;
 pub mod chart_design;
 pub mod chart_elements;
+pub mod chart_fx;
 pub mod cite;
+mod clip_document;
 mod clip_picture;
 pub mod collab;
 pub mod collapse15;
@@ -62,9 +64,15 @@ mod guid;
 mod hf_marks;
 pub mod include_file;
 pub mod inspect;
+mod later_save;
+mod legacy_comments;
+mod legacy_odp;
+mod legacy_ppt;
 mod legacy_slides;
+mod manual_hyphen;
 pub mod markup;
 pub mod math_edit;
+mod math_options;
 pub mod media;
 pub mod merge;
 mod merge16;
@@ -73,6 +81,7 @@ pub mod merge_rules_view;
 pub mod merge_sources;
 pub mod nav;
 mod notes;
+mod odf_chart;
 pub mod ole;
 mod ole_icon;
 pub mod open_setup;
@@ -95,16 +104,20 @@ pub mod security;
 mod security_cmd;
 pub mod sheet;
 pub mod sigline;
+pub use odf_chart::read_odt;
+mod signed_file;
 pub mod slide_compare;
 pub mod slide_edit;
 pub mod slide_export;
 mod smart_cut;
 pub mod smartart;
+mod source_docs;
 pub mod speech;
 pub mod spell;
 mod spell_typing;
 pub mod story;
 mod story_markup;
+mod story_objects;
 pub mod table_frame;
 pub mod templates;
 mod text_drag;
@@ -120,12 +133,13 @@ pub mod views;
 pub mod web_formats;
 pub mod word_count;
 
-pub use bo_sheet::numfmt::{set_interface_language, set_region, Region};
+pub use bo_sheet::numfmt::{set_interface_language, set_region, set_region_paper, Region};
 /// Installed OS fonts (native hosts, see [`Engine::set_system_fonts`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub use bo_text::SystemFontIndex;
 pub use collab::{CollabChange, CollabOut, TextOp};
 pub use edit::{Command, EditResult};
+pub use later_save::PendingSave;
 pub use sheet::SheetEngine;
 pub use slide_edit::{SlideCommand, SlideEditResult};
 
@@ -206,6 +220,9 @@ pub struct DocInfo {
     pub pages: Vec<PageSize>,
     /// Words in the main story.
     pub word_count: usize,
+    /// Words in text boxes, footnotes and endnotes, which `word_count` leaves out.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub words_beside: usize,
     /// The file contains a VBA project or XLM macros ([MS-OVBA]); kept, never run.
     pub macros: bool,
     /// The document is saved with a password ([MS-OFFCRYPTO] Agile Encryption).
@@ -221,6 +238,14 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// What the opened `.doc` or `.ppt` has and the document has not (keys of `legacy.lost`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<&'static str>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the shape serde calls
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl DocInfo {
@@ -247,13 +272,19 @@ pub struct GlyphOutline {
 /// Word count of the main story kept per top-level block (DocInfo after each edit).
 #[derive(Default)]
 struct WordCount {
-    blocks: Vec<Vec<usize>>,
+    /// Words of the block and of the text boxes anchored in it.
+    blocks: Vec<Vec<(usize, usize)>>,
     total: usize,
+    boxes: usize,
 }
 
 impl WordCount {
-    fn block(b: &Block) -> usize {
-        bo_model::write::blocks_word_count(std::slice::from_ref(b))
+    fn block(b: &Block) -> (usize, usize) {
+        let one = std::slice::from_ref(b);
+        (
+            bo_model::write::blocks_word_count(one),
+            word_count::box_words(one),
+        )
     }
 
     /// Recount the changed blocks; everything when `changes` says so.
@@ -279,7 +310,14 @@ impl WordCount {
                 v.splice(c.start.min(e)..e, new);
             }
         }
-        self.total = self.blocks.iter().flatten().sum();
+        let all = || self.blocks.iter().flatten();
+        (self.total, self.boxes) = (all().map(|w| w.0).sum(), all().map(|w| w.1).sum());
+    }
+
+    /// Words beside the main story: text boxes, footnotes and endnotes.
+    fn beside(&self, doc: &Document) -> usize {
+        let notes = doc.footnotes.values().chain(doc.endnotes.values());
+        self.boxes + notes.map(|b| word_count::all_words(b)).sum::<usize>()
     }
 
     /// Words of `doc` (as `Document::plain_text` counts them).
@@ -395,6 +433,8 @@ pub struct Engine {
     /// VBA project of the opened legacy binary file (`.doc`, `.ppt`) rebuilt as a
     /// `vbaProject.bin`: added to saves of a macro-enabled variant.
     legacy_vba: Option<bo_binary::vba::LegacyProject>,
+    /// What the opened `.doc` has and the document has not.
+    lost: Vec<&'static str>,
     /// Live collaboration binding of the open document (BlueDoc).
     collab: Option<collab::DocCollab>,
     /// Live collaboration binding of the open presentation (BlueSlide).
@@ -407,6 +447,10 @@ pub struct Engine {
     deck_seq: u64,
     /// Open header/footer editor (BlueDoc).
     hf: Option<Box<story::HfEdit>>,
+    /// The document while a command runs on the objects of the open header.
+    story_host: Option<Box<story_objects::StoryHost>>,
+    /// The documents of Show Source Documents, laid out.
+    source_docs: Vec<source_docs::SourceDocument>,
     /// Open footnote/endnote editor (BlueDoc).
     note: Option<Box<notes::NoteEdit>>,
     /// Open text box editor (BlueDoc).
@@ -421,6 +465,8 @@ pub struct Engine {
     pub(crate) props: props::PropsState,
     /// Final mark, write protection, restricted editing, labels (CORE-SEC-001).
     pub(crate) sec: security::FileSecurity,
+    /// The open file when it is signed.
+    signed: Option<signed_file::SignedFile>,
     /// Names of the current user for editable regions (kept across documents).
     pub(crate) identity: Vec<String>,
     /// Print / web / draft layout of the view (BlueDoc).
@@ -440,6 +486,8 @@ pub struct Engine {
     math: Option<math_edit::MathCaret>,
     /// Linear equations are LaTeX, not UnicodeMath.
     math_latex: bool,
+    /// Typed equations stay linear until they are converted (Equation Options).
+    math_by_hand: bool,
     /// An equation just refused for in-place editing and selected (start, document version):
     /// typing right after does not replace it (ADR-0015 addendum).
     math_refused: Option<(bo_edit::Pos, u64)>,
@@ -545,6 +593,7 @@ impl Engine {
         let bytes = flat.as_deref().unwrap_or(bytes);
         let macros = bo_binary::has_macros(bytes);
         let is_zip = bytes.starts_with(b"PK\x03\x04");
+        let mut deck_lost = Vec::new();
         // Decks: `.pptx`, and `.ppt` / `.odp` converted to PresentationML.
         let deck = if is_zip && bo_pptx::is_pptx(bytes) {
             Some((
@@ -562,7 +611,9 @@ impl Engine {
             && matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Ppt))
         {
             let d = bo_binary::read_ppt(bytes).map_err(|e| EngineError::Format(e.to_string()))?;
-            Some((Some(legacy_slides::ppt_deck(&d)), with_ext(name, "pptx")))
+            let spec = legacy_ppt::ppt_deck(&d);
+            deck_lost = legacy_ppt::lost(&d, &spec);
+            Some((Some(spec), with_ext(name, "pptx")))
         } else {
             None
         };
@@ -576,9 +627,12 @@ impl Engine {
                 Some(spec) => {
                     let pptx = bo_pptx::build::build_pptx(&spec)
                         .map_err(|e| EngineError::Format(e.to_string()))?;
-                    self.open_pptx(&pptx, &deck_name)?;
+                    let mut pres = bo_pptx::read_pptx(&pptx)?;
+                    slide_edit::fit::store_missing(&mut pres, &mut self.fonts);
+                    self.load_presentation(pres, &deck_name)?;
                 }
             }
+            self.lost = deck_lost;
             self.macros = macros;
             self.vba = vba_view::of_open_file(macros, bytes);
             if is_zip {
@@ -586,6 +640,7 @@ impl Engine {
             } else {
                 self.keep_legacy_vba(macros, bytes, variant::Variant::Pptm);
             }
+            self.keep_signed(bytes);
             // An encrypted deck is saved with the same password unless changed.
             self.save_password = if encrypted {
                 password.map(str::to_owned)
@@ -594,16 +649,18 @@ impl Engine {
             };
             return self.info();
         }
+        let mut lost = Vec::new();
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
-            bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
+            odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
-            let mut d = bo_docx::read_docx(bytes)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            bo_docx::read_docx(bytes)?
         } else if bytes.starts_with(CFB_SIGNATURE) {
             match bo_binary::detect(bytes) {
                 Some(bo_binary::LegacyKind::Doc) => {
-                    bo_binary::read_doc(bytes).map_err(|e| EngineError::Format(e.to_string()))?
+                    let (d, parts) = bo_binary::read_doc_lost(bytes)
+                        .map_err(|e| EngineError::Format(e.to_string()))?;
+                    lost = parts.into_iter().map(bo_binary::DocLost::key).collect();
+                    d
                 }
                 _ => return Err(EngineError::Unsupported(name.to_owned())),
             }
@@ -612,9 +669,7 @@ impl Engine {
             pdf_import::read_pdf(bytes)?
         } else if let Some(kind) = web_formats::detect(bytes, name) {
             // HTML and MHTML (CORE-FMT-003): scripts are dropped, nothing is fetched.
-            let mut d = web_formats::read_web_document(bytes, kind)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            web_formats::read_web_document(bytes, kind)?
         } else if lower.ends_with(".txt")
             || lower.ends_with(".md")
             || std::str::from_utf8(bytes).is_ok()
@@ -631,7 +686,8 @@ impl Engine {
             Some((_, "xml")) if from_flat => with_ext(name, "docx"),
             _ => name.to_owned(),
         };
-        self.load(doc, &name)?;
+        self.load_file(doc, &name)?;
+        self.lost = lost;
         // Pictures of signed signature lines (CORE-SIGLINE-001).
         self.register_signature_images();
         // Fields read the document properties (§17.16.5: AUTHOR, TITLE, SAVEDATE, …).
@@ -657,6 +713,7 @@ impl Engine {
         } else if bytes.starts_with(CFB_SIGNATURE) {
             self.keep_legacy_vba(macros, bytes, variant::Variant::Docm);
         }
+        self.keep_signed(bytes);
         // An encrypted document is saved with the same password unless changed.
         self.save_password = if encrypted {
             password.map(str::to_owned)
@@ -664,6 +721,21 @@ impl Engine {
             None
         };
         self.info()
+    }
+
+    /// Keeps the package just opened when it is signed.
+    fn keep_signed(&mut self, bytes: &[u8]) {
+        self.signed = signed_file::SignedFile::new(bytes);
+        if self.signed.is_some() {
+            let out = if self.pres.is_some() {
+                self.pptx_package()
+            } else {
+                self.docx_package()
+            };
+            if let Some(s) = &mut self.signed {
+                s.unchanged(&out);
+            }
+        }
     }
 
     /// The next save encrypts the file with a password ([MS-OFFCRYPTO] agile encryption).
@@ -674,6 +746,13 @@ impl Engine {
     /// Password for the next `.docx` saves (`None` or empty: no encryption).
     pub fn set_save_password(&mut self, password: Option<&str>) {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
+    }
+
+    /// Load a document read from a file: its pictures of kinds that are not drawn as they are
+    /// (metafiles, TIFF, …) are converted first.
+    pub fn load_file(&mut self, mut doc: Document, name: &str) -> Result<DocInfo> {
+        media::convert_media(&mut doc, &mut self.fonts);
+        self.load(doc, name)
     }
 
     /// Load an in-memory document model.
@@ -703,6 +782,7 @@ impl Engine {
         self.saving = None;
         let mut session = bo_edit::Session::new(doc);
         session.take_changes();
+        session.set_clip_key(&clip_key());
         if let Some(a) = &self.author {
             session.set_author(a);
         }
@@ -720,6 +800,7 @@ impl Engine {
         self.save_password = None;
         self.file_variant = Some(variant::Variant::Docx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.display = None;
         self.goal_x = None;
@@ -832,6 +913,9 @@ impl Engine {
     /// Lay out again after an edit (incrementally: only the changed blocks and the
     /// pages they affect, prompt §5.4); returns the pages whose content changed.
     fn relayout(&mut self) -> Result<Vec<usize>> {
+        if let Some(r) = self.relayout_story() {
+            return r;
+        }
         let opts = self.options();
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
         let mut changes = s.take_changes();
@@ -948,10 +1032,11 @@ impl Engine {
     /// Load an in-memory presentation and render every slide.
     pub fn load_presentation(
         &mut self,
-        pres: bo_model::slide::Presentation,
+        mut pres: bo_model::slide::Presentation,
         name: &str,
     ) -> Result<DocInfo> {
         self.release_document_caches();
+        slide_edit::fit::grow_rows(&mut pres, &mut self.fonts);
         let mut images = BTreeMap::new();
         let mut pages = Vec::with_capacity(pres.slides.len());
         for i in 0..pres.slides.len() {
@@ -986,6 +1071,7 @@ impl Engine {
         self.vba = None;
         self.file_variant = Some(variant::Variant::Pptx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.deck_seq += 1;
         self.collab = None;
@@ -1113,6 +1199,14 @@ impl Engine {
         &self,
         links: &std::collections::BTreeMap<String, String>,
     ) -> Result<Vec<u8>> {
+        let pres = self.slides_to_save(links)?;
+        self.packing().finish(bo_pptx::write_pptx(&pres)?)
+    }
+
+    pub(crate) fn slides_to_save(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<std::borrow::Cow<'_, bo_model::slide::Presentation>> {
         let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
         // While the master view is open the deck's slides are set aside.
         let mut assembled = slide_edit::master::assemble(pres, &self.slides)
@@ -1134,11 +1228,7 @@ impl Engine {
                 }
             }
         }
-        let bytes = bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?;
-        let bytes = self.apply_variant(bytes)?;
-        let bytes = self.props.apply(bytes)?;
-        let bytes = inspect::package::scrub(&bytes, &self.scrub)?;
-        self.sec.apply(bytes)
+        Ok(assembled.map_or(std::borrow::Cow::Borrowed(pres), std::borrow::Cow::Owned))
     }
 
     /// Image sources for backends: the document's media parts, then slide images.
@@ -1189,6 +1279,7 @@ impl Engine {
             page_count: pages.len(),
             pages,
             word_count: words,
+            words_beside: self.document().map_or(0, |d| self.words.beside(d)),
             macros: self.macros,
             protected: self.save_password.is_some(),
             legacy_converted: self.legacy_converted,
@@ -1200,7 +1291,13 @@ impl Engine {
                 .legacy_vba
                 .as_ref()
                 .is_some_and(|p| p.signature_dropped),
+            lost: self.lost.clone(),
         })
+    }
+
+    /// What the opened `.doc` has and the document has not: names under `legacy.lost`.
+    pub fn lost(&self) -> &[&'static str] {
+        &self.lost
     }
 
     /// The open document model.
@@ -1488,24 +1585,19 @@ impl Engine {
 
     /// The `.docx` package of the open document, not encrypted.
     pub(crate) fn docx_package(&self) -> Result<Vec<u8>> {
-        let doc = self.document().ok_or(EngineError::NoDocument)?;
+        let doc = self.document_to_save()?;
+        self.packing().document(&doc)
+    }
+
+    pub(crate) fn document_to_save(&self) -> Result<std::borrow::Cow<'_, Document>> {
         // §17.15.1.89 trackRevisions follows the session's track-changes mode.
-        let tracked = self
-            .session
-            .as_ref()
-            .map(bo_edit::Session::doc_with_track_setting);
-        let doc = tracked.as_deref().unwrap_or(doc);
-        // Round 28: copies drawn with baked picture effects, as the reference saves them.
-        let baked = crate::fxbake28::with_copies(doc);
-        let doc = baked.as_ref().unwrap_or(doc);
-        let bytes = bo_docx::write_docx(doc)?;
-        let bytes = self.apply_variant(bytes)?;
-        let bytes = self.props.apply(bytes)?;
-        // Inspector removals of package parts (comment parts only once the comments are gone).
-        let mut scrub = self.scrub.clone();
-        scrub.comments &= doc.comments.is_empty();
-        let bytes = inspect::package::scrub(&bytes, &scrub)?;
-        self.sec.apply(bytes)
+        match &self.session {
+            Some(s) => Ok(s.doc_with_track_setting()),
+            None => self
+                .document()
+                .map(std::borrow::Cow::Borrowed)
+                .ok_or(EngineError::NoDocument),
+        }
     }
 }
 
@@ -1550,26 +1642,18 @@ impl Engine {
             }
         }
     }
+}
 
-    /// Writer output re-typed as the chosen variant (CORE-FMT-001).
-    fn apply_variant(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
-        // A project from a legacy file: the writer's package has none; add it to a
-        // macro-enabled target, then re-type the package as the target.
-        if let Some(p) = &self.legacy_vba {
-            if let Some(v) = self.save_variant.or(self.file_variant) {
-                let bytes = if v.macros() {
-                    variant::attach_vba(&bytes, &p.bin)?
-                } else {
-                    bytes
-                };
-                return Ok(variant::convert(&bytes, v)?.bytes);
-            }
-        }
-        match self.save_variant {
-            Some(v) if Some(v) != self.file_variant => Ok(variant::convert(&bytes, v)?.bytes),
-            _ => Ok(bytes),
-        }
+/// A random key for the copies made in a document that is opened (`Session::set_clip_key`).
+fn clip_key() -> String {
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut b = [0u8; 16];
+    if bo_crypto::os_random(&mut b).is_err() {
+        // Different at least among the documents of this process.
+        let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("n{n}");
     }
+    format!("{:032x}", u128::from_be_bytes(b))
 }
 
 /// `name` with its extension replaced by `ext`.
@@ -1645,7 +1729,7 @@ pub fn plain_text_document(text: &str) -> Document {
 pub(crate) fn word_document(bytes: &[u8], name: &str) -> Result<Document> {
     let is_zip = bytes.starts_with(b"PK");
     if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
-        return bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()));
+        return odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()));
     }
     if is_zip {
         return Ok(bo_docx::read_docx(bytes)?);
@@ -1916,6 +2000,7 @@ mod size_tests {
             ("file_variant", size_of_val(&e.file_variant)),
             ("save_variant", size_of_val(&e.save_variant)),
             ("legacy_vba", size_of_val(&e.legacy_vba)),
+            ("lost", size_of_val(&e.lost)),
             ("collab", size_of_val(&e.collab)),
             ("slide_collab", size_of_val(&e.slide_collab)),
             ("slide_clip", size_of_val(&e.slide_clip)),

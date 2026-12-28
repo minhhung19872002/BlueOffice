@@ -33,7 +33,7 @@ impl crate::Engine {
             ClipKind::Shapes { .. } => None,
         };
         let mut other = crate::Engine::new();
-        let blank = super::album::new_deck("").ok()?;
+        let blank = super::album::clip_deck().ok()?;
         other.open(&blank, "clipboard.pptx").ok()?;
         other.set_foreign_slide_clip(clip);
         let r = other
@@ -156,6 +156,34 @@ mod tests {
             .unwrap();
         assert_eq!(shapes(&a), before + 1);
         assert!(!a.copy_from_deck(b"not a deck", &Copied::Slides(vec![0])));
+    }
+
+    /// Speaker notes (§19.3.1.26) go with a slide into a deck that has no notes master yet.
+    #[test]
+    fn notes_cross_engines() {
+        let mut a = crate::Engine::with_bundled_fonts();
+        a.open(&deck("slide-text-bullets.pptx"), "a.pptx").unwrap();
+        let old = a.presentation().cloned();
+        assert!(a.copy_from_deck(&deck("slide-edit-slides.pptx"), &Copied::Slides(vec![0])));
+        let mut b = crate::Engine::with_bundled_fonts();
+        b.open(&deck("slide-edit-slides.pptx"), "b.pptx").unwrap();
+        let notes = b
+            .slide_command(SlideCommand::GoTo { slide: 0 })
+            .unwrap()
+            .notes;
+        assert_ne!(notes, "");
+        let r = a
+            .slide_command(SlideCommand::Paste { keep_source: true })
+            .unwrap();
+        assert_eq!((r.error, r.notes), (None, notes.clone()));
+        let saved = a.save_pptx().unwrap();
+        b.open(&saved, "c.pptx").unwrap();
+        let r = b
+            .slide_command(SlideCommand::GoTo { slide: r.slide })
+            .unwrap();
+        assert_eq!(r.notes, notes);
+        a.slide_command(SlideCommand::Undo).unwrap();
+        assert_eq!(a.presentation().cloned(), old);
     }
 
     #[test]

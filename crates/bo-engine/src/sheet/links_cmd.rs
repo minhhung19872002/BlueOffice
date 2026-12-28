@@ -20,7 +20,7 @@ use super::SheetEngine;
 use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_formula::{format, parse, Expr, SheetRef};
-use bo_model::sheet::{Cell, CellValue, FormulaKind, Workbook};
+use bo_model::sheet::{Cell, CellValue, ExternalLink, FormulaKind, Workbook};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -169,11 +169,19 @@ fn formulas(wb: &Workbook) -> Vec<(String, u32, u32)> {
     out
 }
 
-/// The areas `(r1, c1, r2, c2)` the formulas read from each sheet of link `n`, keyed by
+/// The areas `(r1, c1, r2, c2)` the formulas and charts read from each sheet of link `n`, keyed by
 /// the lower-case sheet name.
 fn used_areas(wb: &Workbook, n: usize) -> BTreeMap<String, Vec<(u32, u32, u32, u32)>> {
     let mut out: BTreeMap<String, Vec<(u32, u32, u32, u32)>> = BTreeMap::new();
-    for (text, h, w) in formulas(wb) {
+    // What charts read counts too.
+    let series = (wb.sheets.iter().flat_map(|s| &s.charts))
+        .flat_map(|c| &c.plots)
+        .flat_map(|p| &p.series);
+    let charts = series
+        .flat_map(|s| [&s.name_ref, &s.cat_ref, &s.val_ref])
+        .flatten()
+        .map(|r| (r.clone(), 0, 0));
+    for (text, h, w) in formulas(wb).into_iter().chain(charts) {
         let Ok(expr) = parse(&text) else { continue };
         expr.walk(&mut |e| {
             let Expr::Ref(r) = e else { return };
@@ -194,6 +202,39 @@ fn used_areas(wb: &Workbook, n: usize) -> BTreeMap<String, Vec<(u32, u32, u32, u
         });
     }
     out
+}
+
+/// After a paste: the links that are not as in `before` keep the values the formulas read.
+pub(super) fn keep_used(wb: &mut Workbook, before: &[ExternalLink]) {
+    /// Ranges every value is compared with; with more of them the values all stay.
+    const MAX_AREAS: usize = 500;
+    for i in 0..wb.external_links.len() {
+        if before.get(i) == Some(&wb.external_links[i]) {
+            continue;
+        }
+        let used = used_areas(wb, i + 1);
+        let link = &mut wb.external_links[i];
+        for (name, cells) in link.sheets.iter().zip(&mut link.cells) {
+            let areas = used.get(&name.to_lowercase());
+            let mut single = HashSet::new();
+            let mut ranges = HashSet::new();
+            for a in areas.into_iter().flatten() {
+                if (a.0, a.1) == (a.2, a.3) {
+                    single.insert((a.0, a.1));
+                } else {
+                    ranges.insert(*a);
+                }
+            }
+            if ranges.len() > MAX_AREAS {
+                continue;
+            }
+            cells.retain(|(r, c, _)| {
+                single.contains(&(*r, *c))
+                    || (ranges.iter()).any(|a| (a.0..=a.2).contains(r) && (a.1..=a.3).contains(c))
+            });
+        }
+        bo_xlsx::extlink::store(wb, i);
+    }
 }
 
 /// Formula text of a constant (ECMA-376 Part 1, §18.17.2 constants and array constants).

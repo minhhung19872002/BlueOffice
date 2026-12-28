@@ -7,7 +7,8 @@
 
 use crate::{EngineError, GlyphOutline, Result};
 use bo_model::sheet::{
-    Cell, CellRange, CellRef, CellValue, DrawingKind, DrawingRef, Formula, Workbook, Worksheet,
+    Cell, CellRange, CellRef, CellValue, DrawingKind, DrawingRef, Formula, FormulaKind, Workbook,
+    Worksheet,
 };
 use bo_render::PageList;
 use bo_sheet::calc::FormulaAdjuster;
@@ -29,6 +30,12 @@ mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
+mod clip_arrays;
+mod clip_data;
+mod clip_move;
+mod clip_objects;
+mod clip_parts;
+mod clip_places;
 mod cmd;
 pub(crate) mod collab;
 mod comments;
@@ -38,27 +45,37 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
+mod equation_cmd;
+#[cfg(test)]
+mod fit_tests;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
 mod home_cmd;
+mod ink_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
 mod links_cmd;
 mod look_cmd;
+mod math_cmd;
 pub mod model_cmd;
+mod names_apply;
 mod names_cmd;
 mod notes_cmd;
+mod odf_lost;
+mod ods_chart_picture;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
+mod outline_cmd;
 mod paste_arith;
 mod paste_aspect;
 mod paste_opts;
 mod pivot_cmd;
+mod pivot_fit;
 mod places;
 mod png;
 mod preview_cmd;
@@ -68,6 +85,9 @@ mod print_job;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
+mod quick_pivot;
+#[cfg(test)]
+mod rich_edit_tests;
 #[cfg(test)]
 mod rtl_tests;
 mod saved_results;
@@ -75,6 +95,7 @@ mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
 mod shape_format;
+mod shape_link_cmd;
 mod shape_put;
 mod shape_text_cmd;
 mod shape_xml;
@@ -88,6 +109,7 @@ mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
 mod stats_cmd;
+mod status_cmd;
 mod structure_undo;
 mod table_cmd;
 mod theme_file;
@@ -95,6 +117,7 @@ mod validation_cmd;
 mod view_cmd;
 mod wb_slot;
 
+pub use bo_formula::set_stop_check;
 pub use cmd::{Clip, PasteMode, SheetCommand};
 
 /// Hard limits of the grid (ECMA-376 Part 1, §18.3.1.73 `row/@r` ≤ 1 048 576; 16 384 columns).
@@ -119,10 +142,11 @@ pub(crate) fn drawing_cells(ws: &Worksheet, r: DrawingRef) -> Option<(CellRef, C
 
 /// SmartArt fallbacks ([MS-ODRAWXML] `dsp:drawing`) of every sheet, drawn as
 /// vector commands for the size of their anchor when the workbook is opened. The shape with key
-/// `typing` is drawn without its text.
+/// `typing` is drawn without its text, hand drawing only with `ink`.
 fn diagram_overlays(
     wb: &Workbook,
     typing: Option<&str>,
+    ink: bool,
     fonts: &mut FontManager,
 ) -> BTreeMap<String, DrawingOverlay> {
     const EMU_PER_PT: f64 = 12_700.0;
@@ -143,7 +167,7 @@ fn diagram_overlays(
         let g = SheetGeometry::new(ws, &wb.styles, fonts);
         // Groups of shapes (a diagram converted to shapes, or read from the file).
         for sg in &ws.shape_groups {
-            if sg.hidden {
+            if sg.hidden || (!ink && bo_xlsx::ink::part_of(&sg.grp_sp).is_some()) {
                 continue;
             }
             // A line may be flat: the drawing of it still needs a box.
@@ -159,6 +183,7 @@ fn diagram_overlays(
                     bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut BTreeMap::new())
                 })
             {
+                let commands = ink_cmd::blended(wb, &sg.grp_sp, commands);
                 out.insert(sg.key.clone(), DrawingOverlay { w, h, commands });
             }
         }
@@ -331,6 +356,9 @@ pub struct WorkbookInfo {
     /// Number of links to other workbooks (§18.14 externalLink).
     #[serde(skip_serializing_if = "is_zero")]
     pub links: usize,
+    /// Number of defined names people see (§18.2.5 definedName).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub names: usize,
     /// Number of cells with a comment thread, in every sheet.
     #[serde(skip_serializing_if = "is_zero")]
     pub threads: usize,
@@ -547,17 +575,8 @@ pub const MERGED_SIZE: &str = "merged cells of different sizes";
 pub fn legacy_array_at(ws: &Worksheet, row: u32, col: u32) -> Option<((u32, u32), CellRange)> {
     let here = CellRef { row, col };
     ws.cells.iter().find_map(|(&k, c)| {
-        let f = c.formula.as_ref()?;
-        if f.dynamic {
-            return None;
-        }
-        match &f.kind {
-            bo_model::sheet::FormulaKind::Array { range } => {
-                let r = CellRange::parse(range)?;
-                r.contains(here).then_some((k, r))
-            }
-            _ => None,
-        }
+        let r = bo_sheet::formula::legacy_array_range(c.formula.as_ref()?)?;
+        r.contains(here).then_some((k, r))
     })
 }
 
@@ -572,25 +591,19 @@ pub(crate) fn check_array_parts(
     let arrays: Vec<CellRange> = arrays
         .iter()
         .map(|(_, r)| *r)
-        .filter(|r| r.rows() * r.cols() > 1)
+        .filter(|r| r.first != r.last)
         .collect();
     if arrays.is_empty() {
         return Ok(());
     }
     let edited: std::collections::HashSet<(u32, u32)> = cells.into_iter().collect();
     for a in arrays {
-        let mut touched = false;
-        let mut whole = true;
-        for r in a.first.row..=a.last.row {
-            for c in a.first.col..=a.last.col {
-                if edited.contains(&(r, c)) {
-                    touched = true;
-                } else {
-                    whole = false;
-                }
-            }
-        }
-        if touched && !whole {
+        // Counted from the edited cells: an array may fill whole columns.
+        let inside = edited
+            .iter()
+            .filter(|&&(row, col)| a.contains(CellRef { row, col }))
+            .count() as u64;
+        if inside > 0 && inside < u64::from(a.rows()) * u64::from(a.cols()) {
             return Err(EngineError::Sheet(ARRAY_PART.into()));
         }
     }
@@ -674,10 +687,15 @@ pub struct SheetEngine {
     pub(crate) name: String,
     /// Screen scale of the geometry ([`SheetEngine::set_display_scale`]).
     display_ppp: Option<f64>,
+    /// Device pixels a point at 100 % zoom of the screen of the web editor
+    /// ([`SheetEngine::set_screen_scale`]).
+    screen_ppp: Option<f64>,
     /// Screen scale without the view's zoom, for printing ([`SheetEngine::set_print_scale`]),
     /// and the geometry laid out at it.
     print_ppp: Option<f64>,
     print_geometry: Vec<Option<SheetGeometry>>,
+    /// `geometry` is that of pages at the moment ([`SheetEngine::printing`]).
+    paper: bool,
     /// Calculate every formula when a file is opened ([`SheetEngine::set_recalc_on_open`]).
     recalc_on_open: bool,
     wb: Option<wb_slot::WbSlot>,
@@ -687,7 +705,9 @@ pub struct SheetEngine {
     ui_language: bool,
     /// Paper of sheets whose page setup names none (§18.3.1.63 `paperSize` absent): the
     /// system's default paper ([`SheetEngine::set_default_paper`]); A4 when unset.
-    pub(crate) default_paper: Option<u32>,
+    default_paper: Option<u32>,
+    /// Without it the paper of the region is taken, once the engine follows the region.
+    region_paper: bool,
     undo: Vec<UndoEntry>,
     redo: Vec<UndoEntry>,
     /// Persistent formula engine: edits recalculate only their dependents.
@@ -720,12 +740,16 @@ pub struct SheetEngine {
     drawings_key: u64,
     /// Key of the shape whose text is being typed over it: drawn without its text.
     typing: Option<String>,
+    /// Review › Hide Ink: ink is not drawn. Not saved.
+    ink_hidden: bool,
     /// Package parts the document inspector drops on the next save.
     scrub: crate::inspect::package::Scrub,
     /// Core / extended document properties as read and edited (CORE-UI-002).
     pub(crate) props: crate::props::PropsState,
     /// Final mark, labels and read-only state (CORE-SEC-001).
     pub(crate) sec: crate::security::FileSecurity,
+    /// The open file when it is signed.
+    signed: Option<crate::signed_file::SignedFile>,
     /// Protected ranges unlocked with their password: (sheet name, range name).
     pub(crate) open_ranges: Vec<(String, String)>,
     /// Names of the current user (password-to-modify user name).
@@ -814,6 +838,11 @@ fn csv_options(locale: &Locale) -> bo_xlsx::CsvOptions {
 /// the bytes do not.
 pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> Result<Workbook> {
     read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
+}
+
+/// The `.xls` workbook in `bytes`, such as that of a chart in a `.ppt`.
+pub(crate) fn legacy_workbook(bytes: &[u8]) -> Option<Workbook> {
+    bo_binary::read_xls(bytes).ok().map(legacy::from_legacy)
 }
 
 /// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
@@ -996,8 +1025,30 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .and_then(bo_odf::from_openformula)
                 .map(|text| Formula {
                     text,
+                    // An array formula names the cells it fills.
+                    kind: c
+                        .matrix
+                        .map_or(FormulaKind::Normal, |m| FormulaKind::Array {
+                            range: CellRange::new(
+                                CellRef::new(c.row, c.col),
+                                CellRef::new(
+                                    c.row.saturating_add(m.rows.saturating_sub(1)),
+                                    c.col.saturating_add(m.cols.saturating_sub(1)),
+                                ),
+                            )
+                            .to_string()
+                            .into(),
+                        }),
+                    dynamic: c.matrix.is_some_and(|m| m.spills),
                     ..Formula::default()
                 });
+            // ODF has no error type: a formula with an error is a string that shows it.
+            if let (Some(_), O::String(t)) = (&cell.formula, &c.value) {
+                let e = bo_model::sheet::CellError::parse(t);
+                if !matches!(e, bo_model::sheet::CellError::Other(_)) {
+                    cell.value = CellValue::Error(e);
+                }
+            }
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
@@ -1140,6 +1191,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
     if wb.sheets.is_empty() {
         wb.sheets.push(Worksheet::new("Sheet1"));
     }
+    bo_xlsx::implicit::mark(&mut wb);
     wb
 }
 
@@ -2403,7 +2455,7 @@ fn frame_to_ods(
 }
 
 /// ODF `chart:class` of a plot (`None`: a kind ODF 1.3 has no class for).
-fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
+pub(crate) fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
     use bo_model::sheet::ChartKind as K;
     Some(match p.kind {
         K::Bar => "bar",
@@ -2421,10 +2473,22 @@ fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
     })
 }
 
+/// §21.2.2.94 legendPos → chart:legend-position.
+pub(crate) fn ods_legend(pos: &str) -> String {
+    match pos {
+        "l" => "start",
+        "t" => "top",
+        "b" => "bottom",
+        "tr" => "top-end",
+        _ => "end",
+    }
+    .to_owned()
+}
+
 /// Sheet charts (§21.2 DrawingML charts) → ODF chart objects (ODF 1.3 Part 3, §11) over the
 /// same cell ranges: type, stacking, 3-D, titles, legend position, series names, categories,
 /// X / bubble values, secondary axis and solid series colours. Charts ODF has no type for
-/// (chartex waterfall, treemap, …) are not written.
+/// (chartex waterfall, treemap, …) are pictures (`SheetEngine::to_ods`).
 fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
     let ws = &wb.sheets[si];
     if ws.charts.is_empty() {
@@ -2497,17 +2561,7 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             percentage: grouping == Some("percentStacked"),
             three_d: first.three_d,
             title: c.title.clone(),
-            // §21.2.2.94 legendPos → chart:legend-position.
-            legend: c.legend.as_deref().map(|l| {
-                match l {
-                    "l" => "start",
-                    "t" => "top",
-                    "b" => "bottom",
-                    "tr" => "top-end",
-                    _ => "end",
-                }
-                .to_owned()
-            }),
+            legend: c.legend.as_deref().map(ods_legend),
             x_title: c.x_title.clone(),
             y_title: c.y_title.clone(),
             categories: if xy {
@@ -3600,6 +3654,7 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
 /// widths, fixed row heights, hidden rows and columns and merged areas.
 pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc {
     use bo_odf::CellValue as O;
+    let ranges = bo_xlsx::implicit::ranges(wb);
     let mut doc = bo_odf::SpreadsheetDoc::default();
     let mut names: std::collections::HashMap<u32, Option<String>> =
         std::collections::HashMap::new();
@@ -3780,16 +3835,26 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                 CellValue::RichText(runs) => spans_to_ods(wb, &mut doc, runs),
                 _ => Vec::new(),
             };
+            let formula = (c.formula.as_ref())
+                .filter(|f| !f.text.is_empty())
+                .map(|f| bo_xlsx::implicit::saved(f, (row, col), &ranges));
             sheet.cells.push(bo_odf::Cell {
                 spans,
                 row,
                 col,
                 value,
-                formula: c
-                    .formula
-                    .as_ref()
-                    .filter(|f| !f.text.is_empty())
-                    .map(|f| bo_odf::to_openformula(&f.text)),
+                formula: formula.as_ref().map(|f| bo_odf::to_openformula(&f.text)),
+                matrix: formula.as_ref().and_then(|f| {
+                    let FormulaKind::Array { range } = &f.kind else {
+                        return None;
+                    };
+                    let r = CellRange::parse(range)?;
+                    Some(bo_odf::Matrix {
+                        rows: r.last.row - r.first.row + 1,
+                        cols: r.last.col - r.first.col + 1,
+                        spills: f.dynamic,
+                    })
+                }),
                 style,
                 link: links.get(&(row, col)).map(|l| l.0.clone()),
                 link_title: links.get(&(row, col)).and_then(|l| l.1.clone()),
@@ -4130,6 +4195,17 @@ fn date_style(
     styles.add_xf(xf)
 }
 
+/// How texts put into cells came about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    /// Typed in place of what was there.
+    Typed,
+    /// The text that was there, changed: its parts keep their fonts.
+    Edited,
+    /// From elsewhere: none is marked as typed after an apostrophe (`quotePrefix`).
+    Pasted,
+}
+
 /// Cell `old` holding `text` as it is.
 fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
     Cell {
@@ -4202,18 +4278,25 @@ impl SheetEngine {
     /// An engine with no workbook and no fonts.
     #[must_use]
     pub fn new() -> Self {
+        // Cells, comments, headers and footers are never kerned (measured black-box on screen and
+        // in print, three fonts); shapes only where they ask for it (§21.1.2.3.9 rPr/@kern).
+        let mut fonts = FontManager::new();
+        fonts.set_kerning(false);
         Self {
-            fonts: FontManager::new(),
+            fonts,
             name: String::new(),
             display_ppp: None,
+            screen_ppp: None,
             print_ppp: None,
             print_geometry: Vec::new(),
+            paper: false,
             recalc_on_open: false,
             wb: None,
             geometry: Vec::new(),
             locale: Locale::of_interface(),
             ui_language: false,
             default_paper: None,
+            region_paper: false,
             undo: Vec::new(),
             redo: Vec::new(),
             live: LiveCalc::new(),
@@ -4231,9 +4314,11 @@ impl SheetEngine {
             drawings: Arc::default(),
             drawings_key: 0,
             typing: None,
+            ink_hidden: false,
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
+            signed: None,
             open_ranges: Vec::new(),
             identity: Vec::new(),
             table_auto: table_cmd::TableAuto::default(),
@@ -4276,12 +4361,13 @@ impl SheetEngine {
         self.fonts.set_system_fonts(index);
     }
 
-    /// Sets the clock used by `NOW()`/`TODAY()` (Unix milliseconds, UTC).
-    /// Browser hosts call it with `Date.now()` since WASM has no clock.
+    /// Sets the clock used by `NOW()`/`TODAY()`, date filters and printed dates: milliseconds
+    /// from 1970-01-01 00:00 on the user's clock to their local time (Unix time plus the
+    /// offset of the time zone), as both functions give the local time.
     #[allow(clippy::cast_precision_loss)]
-    pub fn set_now_ms(&mut self, unix_ms: u64) {
+    pub fn set_now_ms(&mut self, local_ms: u64) {
         // 1970-01-01 is serial 25569 in the 1900 date system.
-        let mut serial = unix_ms as f64 / 86_400_000.0 + 25_569.0;
+        let mut serial = local_ms as f64 / 86_400_000.0 + 25_569.0;
         if self.wb.as_deref().is_some_and(|w| w.date1904) {
             serial -= 1_462.0;
         }
@@ -4304,6 +4390,17 @@ impl SheetEngine {
     /// which follows the region (the desktop host passes the region's paper).
     pub fn set_default_paper(&mut self, size: Option<u32>) {
         self.default_paper = size;
+    }
+
+    /// The paper of sheets without a size of their own: the host's, else the default printer's
+    /// or the region's ([`crate::set_region_paper`]) for an engine that follows the region.
+    /// `None` is A4.
+    pub(crate) fn paper_unless_set(&self) -> Option<u32> {
+        self.default_paper.or_else(|| {
+            self.region_paper
+                .then(bo_sheet::numfmt::region_paper)
+                .flatten()
+        })
     }
 
     /// Number locale (separators, month names) values are shown with.
@@ -4332,6 +4429,7 @@ impl SheetEngine {
             return false;
         };
         self.locale = region.with_names_of(&self.locale);
+        self.region_paper = true;
         true
     }
 
@@ -4398,6 +4496,14 @@ impl SheetEngine {
         }
         self.open_security(bytes);
         self.props = crate::props::PropsState::read(bytes);
+        self.save_password = None;
+        self.signed = crate::signed_file::SignedFile::new(bytes);
+        if self.signed.is_some() {
+            let out = self.save("xlsx", 0);
+            if let Some(s) = &mut self.signed {
+                s.unchanged(&out);
+            }
+        }
         self.save_password = if encrypted {
             password.map(str::to_owned)
         } else {
@@ -4427,7 +4533,9 @@ impl SheetEngine {
     }
 
     fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
-        let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
+        let (mut wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
+        bo_sheet::table::repair_headers(&mut wb, &self.locale);
+        wb.sheets.iter_mut().for_each(bo_sheet::formula::unshare);
         self.load_opened(wb, name);
         self.lost = lost;
         self.convert_legacy_text()?;
@@ -4556,8 +4664,9 @@ impl SheetEngine {
                 }
             }
         }
-        self.drawings = Arc::new(diagram_overlays(&wb, None, &mut self.fonts));
+        self.drawings = Arc::new(diagram_overlays(&wb, None, true, &mut self.fonts));
         self.typing = None;
+        self.ink_hidden = false;
         self.drawings_key = diagrams_key(&wb);
         self.clip = None;
         self.collab = None;
@@ -4650,6 +4759,7 @@ impl SheetEngine {
                 .or(self.file_variant)
                 .map(|v| v.ext().to_owned()),
             links: wb.external_links.len(),
+            names: names_cmd::shown(wb).count(),
             threads: (wb.sheets.iter().flat_map(|ws| &ws.threaded_comments))
                 .filter(|c| c.parent_id.is_none())
                 .count(),
@@ -4678,9 +4788,21 @@ impl SheetEngine {
                 Some(ppp) => {
                     let locale = self.locale;
                     let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
-                    SheetGeometry::for_display(ws, &wb.styles, &mut self.fonts, ppp, &text_of)
+                    SheetGeometry::for_display(
+                        ws,
+                        &wb.styles,
+                        &mut self.fonts,
+                        ppp,
+                        self.paper,
+                        &text_of,
+                    )
                 }
-                None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
+                None => match self.screen_ppp {
+                    Some(ppp) => {
+                        SheetGeometry::for_screen_rows(ws, &wb.styles, &mut self.fonts, ppp)
+                    }
+                    None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
+                },
             });
         }
         slot.as_ref().ok_or(EngineError::NoDocument)
@@ -4700,14 +4822,17 @@ impl SheetEngine {
     /// Runs `f` with the geometry laid out at the print scale (pagination, page views,
     /// printing); the display geometry is kept for after.
     pub(crate) fn printing<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        if self.print_ppp.is_none() || self.print_ppp == self.display_ppp {
+        if self.paper || self.display_ppp.is_none() {
             return f(self);
         }
+        let ppp = self.print_ppp.or(self.display_ppp);
         let n = self.wb.as_deref().map_or(0, |w| w.sheets.len());
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         self.geometry.resize_with(n, || None);
-        let display = std::mem::replace(&mut self.display_ppp, self.print_ppp);
+        let display = std::mem::replace(&mut self.display_ppp, ppp);
+        self.paper = true;
         let r = f(self);
+        self.paper = false;
         self.display_ppp = display;
         std::mem::swap(&mut self.geometry, &mut self.print_geometry);
         // A change inside `f` cleared the print cache only: the display cache is stale
@@ -4729,6 +4854,19 @@ impl SheetEngine {
         }
     }
 
+    /// Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom
+    /// ([`SheetGeometry::for_screen_rows`]), for the web editor: the zoom moves no row, and
+    /// pages keep the heights of the file. Returns whether that is news.
+    pub fn set_screen_scale(&mut self, ppp: Option<f64>) -> bool {
+        let ppp = ppp.filter(|p| p.is_finite() && *p > 0.0);
+        let news = self.screen_ppp != ppp;
+        if news {
+            self.screen_ppp = ppp;
+            self.invalidate(None);
+        }
+        news
+    }
+
     fn invalidate(&mut self, sheet: Option<usize>) {
         self.preview = None;
         // The print layout follows every change of the display one.
@@ -4747,14 +4885,18 @@ impl SheetEngine {
     /// an edit was undone).
     pub(crate) fn refresh_drawings(&mut self) {
         let Some(wb) = self.wb.as_deref() else { return };
-        let key = match &self.typing {
+        let mut key = match &self.typing {
             Some(t) => typing_key(diagrams_key(wb), t),
             None => diagrams_key(wb),
         };
+        if self.ink_hidden {
+            key = typing_key(key, "/ink");
+        }
         if key != self.drawings_key {
             self.drawings = Arc::new(diagram_overlays(
                 wb,
                 self.typing.as_deref(),
+                !self.ink_hidden,
                 &mut self.fonts,
             ));
             self.drawings_key = key;
@@ -5168,7 +5310,7 @@ impl SheetEngine {
         let text = links_cmd::input_links(self.wb()?, &text);
         bo_formula::parse(&text).map_err(|e| EngineError::BadCommand(e.to_string()))?;
         let ws = self.sheet(sheet)?;
-        let range = if range.rows() * range.cols() == 1 {
+        let range = if range.first == range.last {
             legacy_array_at(ws, range.first.row, range.first.col).map_or(range, |(_, r)| r)
         } else {
             range
@@ -5222,7 +5364,7 @@ impl SheetEngine {
                         formula: Some(Formula {
                             text: text.clone(),
                             kind: bo_model::sheet::FormulaKind::Array {
-                                range: range.to_string(),
+                                range: range.to_string().into(),
                             },
                             ..Formula::default()
                         }),
@@ -5257,18 +5399,29 @@ impl SheetEngine {
         cells: &[(u32, u32, String)],
         validate: bool,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
-        self.put_inputs(sheet, cells, validate, false)
+        self.put_inputs(sheet, cells, validate, Entry::Typed)
     }
 
-    /// [`SheetEngine::set_inputs_checked`]; `pasted`: the texts come from elsewhere, and none is
-    /// marked as typed after an apostrophe (`quotePrefix`).
+    /// Enters the text of a cell that was opened and changed (F2), not typed anew: parts of it
+    /// with fonts of their own keep them.
+    ///
+    /// # Errors
+    /// As for [`SheetEngine::set_input`].
+    pub fn edit_input(&mut self, sheet: usize, row: u32, col: u32, input: &str) -> Result<()> {
+        let cells = cmd::shown_inputs(self.sheet(sheet)?, vec![(row, col, input.to_owned())])?;
+        self.put_inputs(sheet, &cells, false, Entry::Edited)
+            .map(|_| ())
+    }
+
+    /// [`SheetEngine::set_inputs_checked`] for texts that came as `entry` tells.
     fn put_inputs(
         &mut self,
         sheet: usize,
         cells: &[(u32, u32, String)],
         validate: bool,
-        pasted: bool,
+        entry: Entry,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
+        let pasted = entry == Entry::Pasted;
         self.writable()?;
         // Linked workbooks typed by file name (`'[Prices.xlsx]P'!A1`) become link numbers.
         let mapped: Vec<(u32, u32, String)>;
@@ -5352,6 +5505,13 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
+                    if let (Entry::Edited, CellValue::Text(text), Some(CellValue::RichText(runs))) =
+                        (entry, &c.value, prev.as_ref().map(|p| &p.value))
+                    {
+                        if let Some(runs) = bo_sheet::rich::edited(runs, text) {
+                            c.value = CellValue::RichText(runs);
+                        }
+                    }
                     if input.starts_with('\'') && !pasted {
                         c.style = quoted_style(styles, c.style);
                     }
@@ -5401,6 +5561,7 @@ impl SheetEngine {
             return;
         };
         let metrics = geometry.metrics;
+        let ppp = geometry.screen.unwrap_or(bo_sheet::fit::PLAIN);
         let shown: Vec<f64> = candidates
             .iter()
             .map(|&(_, c)| geometry.col_width(c))
@@ -5418,8 +5579,9 @@ impl SheetEngine {
                 &mut self.fonts,
                 &self.locale,
                 metrics,
+                ppp,
             );
-            if let Some(need) = need.filter(|n| *n - bo_sheet::typed_width::SLACK > width + 0.01) {
+            if let Some((need, _)) = need.filter(|(_, shows)| *shows > width + 0.01) {
                 let e = wider.entry(c).or_insert(need);
                 *e = e.max(need);
             }
@@ -5495,6 +5657,18 @@ impl SheetEngine {
         };
         let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
         structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        // A table keeps one data row.
+        if let Some((kept, rest)) =
+            bo_sheet::band::Shift::from(shift).keep_data_row(&wb.sheets[sheet])
+        {
+            let depth = self.undo.len();
+            self.empty_cells(sheet, kept)?;
+            if rest.is_some() {
+                self.structural(sheet, true, at + 1, count - 1, true)?;
+            }
+            self.merge_history_since(depth);
+            return Ok(());
+        }
         let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
@@ -5777,33 +5951,56 @@ impl SheetEngine {
     ///
     /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        self.with_shared_views(|e| e.save_shown(format, sheet))
+    }
+
+    /// `f` with the view everybody shares in place of the user's own.
+    pub(crate) fn with_shared_views<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
         if !own {
-            return self.save_shown(format, sheet);
+            return f(self);
         }
         let swap = |e: &mut Self| e.wb.as_deref_mut().map(bo_sheet::own_view::swap_all);
         swap(self);
-        let saved = self.save_shown(format, sheet);
+        let done = f(self);
         swap(self);
-        saved
+        done
     }
 
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        if matches!(format, "xlsx" | "xml") {
+            self.refresh_for_file();
+            let (bytes, packing) = self.shared()?.package()?;
+            if format == "xml" {
+                return bo_opc::flat::zip_to_flat(&bytes)
+                    .map_err(|e| EngineError::Format(e.to_string()));
+            }
+            return packing.lock(bytes);
+        }
+        // ODF 1.3 spreadsheet: values, OpenFormula formulas, cell styles.
+        if format == "ods" {
+            return bo_odf::write_ods(&self.to_ods()?)
+                .map_err(|e| EngineError::Sheet(e.to_string()));
+        }
+        self.save_other(format, sheet)
+    }
+
+    /// What a `.xlsx` file keeps of calculated things, brought up to date.
+    pub(crate) fn refresh_for_file(&mut self) {
         let locale = self.locale;
         // Without anything to bring up to date the workbook is only read, so that saving a
         // file just opened does not wait for its formula engine.
-        let stale = matches!(format, "xlsx" | "xml")
-            && self.wb.as_deref().is_some_and(|wb| {
-                self.live.needs_calculation()
-                    || theme_file::has_own_drawings(wb)
-                    || query_cmd::has_ecma_parts(wb)
-                    || wb.sheets.iter().any(|s| {
-                        !s.form_controls.is_empty()
+        let stale = self.wb.as_deref().is_some_and(|wb| {
+            self.live.needs_calculation()
+                || theme_file::has_own_drawings(wb)
+                || query_cmd::has_ecma_parts(wb)
+                || wb.sheets.iter().any(|s| {
+                    !s.form_controls.is_empty()
                             || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
                             // Linked pictures that are new or changed (`store_linked_pictures`).
                             || s.shape_groups.iter().any(|g| !g.in_file)
-                    })
-            });
+                })
+        });
         if stale {
             // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
             // stored pictures and chart values below are those of the saved cells.
@@ -5833,44 +6030,27 @@ impl SheetEngine {
                 query_cmd::sync_ecma_parts(wb);
             }
         }
+    }
+
+    pub(crate) fn shared(&self) -> Result<crate::PendingSave> {
+        let wb = self.wb.as_ref().ok_or(EngineError::NoDocument)?;
+        let app = saved_results::app_to_save(wb, &self.live);
+        let packing = crate::later_save::Packing {
+            file_variant: self.file_variant,
+            save_variant: self.save_variant,
+            legacy_vba: self.legacy_vba.clone(),
+            props: self.props.clone(),
+            scrub: self.scrub.clone(),
+            sec: self.sec.clone(),
+            signed: self.signed.clone(),
+            password: self.save_password.clone(),
+        };
+        Ok(crate::PendingSave::workbook(wb.share(), app, packing))
+    }
+
+    fn save_other(&self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let wb = self.wb()?;
         match format {
-            "xlsx" | "xml" => {
-                let app = saved_results::app_to_save(wb, &self.live);
-                let bytes = bo_xlsx::write_xlsx_with_app(wb, app)
-                    .map_err(|e| EngineError::Sheet(e.to_string()))?;
-                let target = self.save_variant.or(self.file_variant);
-                let bytes = match (&self.legacy_vba, target) {
-                    // A project from a legacy file: added to a macro-enabled target.
-                    (Some(p), Some(v)) => {
-                        let bytes = if v.macros() {
-                            crate::variant::attach_vba(&bytes, &p.bin)?
-                        } else {
-                            bytes
-                        };
-                        crate::variant::convert(&bytes, v)?.bytes
-                    }
-                    _ => match self.save_variant {
-                        Some(v) if Some(v) != self.file_variant => {
-                            crate::variant::convert(&bytes, v)?.bytes
-                        }
-                        _ => bytes,
-                    },
-                };
-                let bytes = self.props.apply(bytes)?;
-                let bytes = crate::inspect::package::scrub(&bytes, &self.scrub)?;
-                let bytes = self.sec.apply(bytes)?;
-                if format == "xml" {
-                    return bo_opc::flat::zip_to_flat(&bytes)
-                        .map_err(|e| EngineError::Format(e.to_string()));
-                }
-                match &self.save_password {
-                    // [MS-OFFCRYPTO] §2.3.4.10 Agile Encryption (AES-256 / SHA-512).
-                    Some(pw) => bo_crypto::encrypt(&bytes, pw)
-                        .map_err(|e| EngineError::Crypto(e.to_string())),
-                    None => Ok(bytes),
-                }
-            }
             "csv" => {
                 let opts = csv_options(&self.locale);
                 let ws = self.sheet(sheet)?;
@@ -5909,9 +6089,6 @@ impl SheetEngine {
             "dif" => bo_tabular::write_dif(self.sheet(sheet)?)
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             "prn" => bo_tabular::write_prn(wb, self.sheet(sheet)?, &self.locale)
-                .map_err(|e| EngineError::Sheet(e.to_string())),
-            // ODF 1.3 spreadsheet: values, OpenFormula formulas, cell styles.
-            "ods" => bo_odf::write_ods(&workbook_to_ods(wb, &self.locale))
                 .map_err(|e| EngineError::Sheet(e.to_string())),
             other => Err(EngineError::Unsupported(other.to_owned())),
         }
@@ -6754,6 +6931,25 @@ mod tests {
         }
     }
 
+    /// A formula whose result is an error stays one (Excel took the string for text).
+    #[test]
+    fn ods_keeps_errors_of_formulas() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        e.set_input(0, 0, 0, "=1/0").unwrap();
+        e.set_input(0, 1, 0, "=NA()").unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        for engine in [&e, &back] {
+            let cells = &engine.workbook().unwrap().sheets[0].cells;
+            let kinds: Vec<bool> = (cells.values())
+                .map(|c| matches!(c.value, CellValue::Error(_)))
+                .collect();
+            assert_eq!(kinds, [true, true]);
+        }
+    }
+
     #[test]
     fn ods_keeps_zoom_gridlines_headings_tab_colour_active_sheet_and_direction() {
         let view = |e: &SheetEngine| -> Vec<String> {
@@ -7098,6 +7294,7 @@ mod tests {
             col: 0,
             value: bo_odf::CellValue::String("Tên".into()),
             formula: None,
+            matrix: None,
             style: None,
             link: None,
             spans: Vec::new(),
@@ -7504,6 +7701,7 @@ mod tests {
                         col: 0,
                         value: bo_odf::CellValue::String("Hà Nội".into()),
                         formula: None,
+                        matrix: None,
                         style: None,
                         link: None,
                         spans: Vec::new(),
@@ -7514,6 +7712,7 @@ mod tests {
                         col: 1,
                         value: bo_odf::CellValue::Float(2.5),
                         formula: None,
+                        matrix: None,
                         style: None,
                         link: None,
                         spans: Vec::new(),

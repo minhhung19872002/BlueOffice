@@ -90,6 +90,15 @@ fn title_of(name: &str) -> &str {
     base.rsplit_once('.').map_or(base, |(b, _)| b)
 }
 
+/// The flattened deck as an `.odp` one, with the comments of its slides.
+fn odp(pres: &bo_model::slide::Presentation, flat: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
+    let mut deck = crate::legacy_slides::odp_from_flat(flat);
+    for (i, s) in deck.slides.iter_mut().enumerate() {
+        s.comments = crate::legacy_comments::flat(pres, i);
+    }
+    deck
+}
+
 impl Engine {
     /// The open deck as an `.odp` (ODF 1.3) with everything [`Engine::export_as`] writes and
     /// its charts as pictures drawn as the slides show them (PNG at twice the size in points).
@@ -104,8 +113,8 @@ impl Engine {
                     .map(|png| (png, "png".to_owned()));
             }
         }
-        bo_odf::write_odp_deck(&crate::legacy_slides::odp_from_flat(&deck))
-            .map_err(|e| EngineError::Format(e.to_string()))
+        let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
+        bo_odf::write_odp_deck(&odp(pres, &deck)).map_err(|e| EngineError::Format(e.to_string()))
     }
 
     /// The open file in another format (CORE-FMT-003):
@@ -129,7 +138,7 @@ impl Engine {
     pub fn export_as_at(&self, format: &str, now: Option<i64>) -> Result<Vec<u8>> {
         match format.to_ascii_lowercase().as_str() {
             "epub" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let doc = &*self.document_with_pictures()?;
                 let props = self.props.get();
                 let title = if props.title.trim().is_empty() {
                     title_of(&self.name)
@@ -165,13 +174,13 @@ impl Engine {
                 .map_err(|e| EngineError::Format(e.to_string()))
             }
             "html" | "htm" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let doc = &*self.document_with_pictures()?;
                 let filled = doc.with_table_style_fills();
                 let doc = filled.as_ref().unwrap_or(doc);
                 Ok(bo_html::write_html(doc, title_of(&self.name)).into_bytes())
             }
             "mht" | "mhtml" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let doc = &*self.document_with_pictures()?;
                 let filled = doc.with_table_style_fills();
                 let doc = filled.as_ref().unwrap_or(doc);
                 Ok(bo_html::write_mht(doc, title_of(&self.name)))
@@ -187,18 +196,16 @@ impl Engine {
             // ODF 1.3 text document (the organization's default format, BlueAdmin):
             // paragraphs with their character and paragraph formatting (`bo-odf`).
             "odt" => {
-                let doc = &*self.document_with_ink_pictures()?;
+                let (doc, charts) = self.document_with_charts()?;
                 let filled = doc.with_table_style_fills();
-                let doc = filled.as_ref().unwrap_or(doc);
-                bo_odf::write_odt(doc).map_err(|e| EngineError::Format(e.to_string()))
+                let doc = filled.as_ref().unwrap_or(&doc);
+                bo_odf::write_odt_with(doc, &charts).map_err(|e| EngineError::Format(e.to_string()))
             }
             // ODF 1.3 presentation (the organization's default format, BlueAdmin).
             "odp" => {
                 let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
-                bo_odf::write_odp_deck(&crate::legacy_slides::odp_from_flat(&bo_pptx::flatten(
-                    pres,
-                )))
-                .map_err(|e| EngineError::Format(e.to_string()))
+                bo_odf::write_odp_deck(&odp(pres, &bo_pptx::flatten(pres)))
+                    .map_err(|e| EngineError::Format(e.to_string()))
             }
             other => Err(EngineError::Unsupported(other.to_owned())),
         }

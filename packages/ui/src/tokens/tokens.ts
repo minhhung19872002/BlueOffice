@@ -193,6 +193,8 @@ export const STATUS: Record<ThemeName, Record<StatusName, Status>> = {
 /** Semantic surface/text roles used across the UI (`--bo-<role>`). */
 export interface Semantic {
   bg: string;
+  /** Page of the File tab. */
+  'backstage-bg': string;
   surface: string;
   'surface-2': string;
   border: string;
@@ -213,6 +215,7 @@ function semantic(theme: ThemeName): Semantic {
   if (theme === 'hc') {
     return {
       bg: '#000000',
+      'backstage-bg': '#000000',
       surface: '#000000',
       'surface-2': '#0a0a0a',
       border: '#ffffff',
@@ -230,6 +233,7 @@ function semantic(theme: ThemeName): Semantic {
   const light = theme === 'light';
   return {
     bg: g[2],
+    'backstage-bg': light ? '#f3f3f3' : g[2],
     surface: light ? '#ffffff' : '#1a1f27',
     'surface-2': light ? g[1] : g[3],
     border: g[5],

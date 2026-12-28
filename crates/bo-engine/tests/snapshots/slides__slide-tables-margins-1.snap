@@ -4,76 +4,76 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Bảng "
-  text 28.0pt 71.3,30.3 #000000ff "lề "
-  text 28.0pt 98.7,30.3 #000000ff "ô"
+  text 28.0pt 7.2,29.8 #000000ff "Bảng "
+  text 28.0pt 71.4,29.8 #000000ff "lề "
+  text 28.0pt 98.8,29.8 #000000ff "ô"
 pop transform
 transform [1.000 0.000 0.000 1.000 36.0 108.0]
   path n=5 [0.0 0.0 204.0 29.2] fill=#000000ff
   path n=5 [204.0 0.0 408.0 29.2] fill=#000000ff
   path n=5 [408.0 0.0 612.0 29.2] fill=#000000ff
   path n=5 [612.0 0.0 816.0 29.2] fill=#000000ff
-  path n=5 [0.0 29.2 204.0 58.4] fill=#cbcbcbff
-  path n=5 [204.0 29.2 408.0 58.4] fill=#cbcbcbff
-  path n=5 [408.0 29.2 612.0 58.4] fill=#cbcbcbff
-  path n=5 [612.0 29.2 816.0 58.4] fill=#cbcbcbff
-  path n=5 [0.0 58.4 204.0 87.6] fill=#e7e7e7ff
-  path n=5 [204.0 58.4 408.0 87.6] fill=#e7e7e7ff
-  path n=5 [408.0 58.4 612.0 87.6] fill=#e7e7e7ff
-  path n=5 [612.0 58.4 816.0 87.6] fill=#e7e7e7ff
-  path n=2 [0.0 0.0 0.0 87.6] stroke=#7f7f7fff w1.00
-  path n=2 [204.0 0.0 204.0 87.6] stroke=#7f7f7fff w1.00
-  path n=2 [408.0 0.0 408.0 87.6] stroke=#7f7f7fff w1.00
-  path n=2 [612.0 0.0 612.0 87.6] stroke=#7f7f7fff w1.00
-  path n=2 [816.0 0.0 816.0 87.6] stroke=#7f7f7fff w1.00
+  path n=5 [0.0 29.2 204.0 65.2] fill=#cbcbcbff
+  path n=5 [204.0 29.2 408.0 65.2] fill=#cbcbcbff
+  path n=5 [408.0 29.2 612.0 65.2] fill=#cbcbcbff
+  path n=5 [612.0 29.2 816.0 65.2] fill=#cbcbcbff
+  path n=5 [0.0 65.2 204.0 94.4] fill=#e7e7e7ff
+  path n=5 [204.0 65.2 408.0 94.4] fill=#e7e7e7ff
+  path n=5 [408.0 65.2 612.0 94.4] fill=#e7e7e7ff
+  path n=5 [612.0 65.2 816.0 94.4] fill=#e7e7e7ff
+  path n=2 [0.0 0.0 0.0 94.4] stroke=#7f7f7fff w1.00
+  path n=2 [204.0 0.0 204.0 94.4] stroke=#7f7f7fff w1.00
+  path n=2 [408.0 0.0 408.0 94.4] stroke=#7f7f7fff w1.00
+  path n=2 [612.0 0.0 612.0 94.4] stroke=#7f7f7fff w1.00
+  path n=2 [816.0 0.0 816.0 94.4] stroke=#7f7f7fff w1.00
   path n=2 [0.0 0.0 816.0 0.0] stroke=#7f7f7fff w1.00
   path n=2 [0.0 29.2 816.0 29.2] stroke=#7f7f7fff w1.00
-  path n=2 [0.0 58.4 816.0 58.4] stroke=#7f7f7fff w1.00
-  path n=2 [0.0 87.6 816.0 87.6] stroke=#7f7f7fff w1.00
+  path n=2 [0.0 65.2 816.0 65.2] stroke=#7f7f7fff w1.00
+  path n=2 [0.0 94.4 816.0 94.4] stroke=#7f7f7fff w1.00
   transform [1.000 0.000 0.000 1.000 0.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "STT"
+    text 18.0pt 7.2,20.4 #ffffffff "STT"
   pop transform
   transform [1.000 0.000 0.000 1.000 204.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Họ "
-    text 18.0pt 32.3,20.7 #ffffffff "và "
-    text 18.0pt 53.5,20.7 #ffffffff "tên"
+    text 18.0pt 7.2,20.4 #ffffffff "Họ "
+    text 18.0pt 32.3,20.4 #ffffffff "và "
+    text 18.0pt 53.6,20.4 #ffffffff "tên"
   pop transform
   transform [1.000 0.000 0.000 1.000 408.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Đơn "
-    text 18.0pt 43.8,20.7 #ffffffff "vị"
+    text 18.0pt 7.2,20.4 #ffffffff "Đơn "
+    text 18.0pt 43.8,20.4 #ffffffff "vị"
   pop transform
   transform [1.000 0.000 0.000 1.000 612.0 0.0]
-    text 18.0pt 7.2,20.7 #ffffffff "Ghi "
-    text 18.0pt 36.8,20.7 #ffffffff "chú"
+    text 18.0pt 7.2,20.4 #ffffffff "Ghi "
+    text 18.0pt 36.8,20.4 #ffffffff "chú"
   pop transform
   transform [1.000 0.000 0.000 1.000 0.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "1"
+    text 18.0pt 7.2,20.4 #000000ff "1"
   pop transform
   transform [1.000 0.000 0.000 1.000 204.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "Nguyễn "
-    text 18.0pt 67.2,20.7 #000000ff "Văn "
-    text 18.0pt 98.5,20.7 #000000ff "An"
+    text 18.0pt 7.2,20.4 #000000ff "Nguyễn "
+    text 18.0pt 67.4,20.4 #000000ff "Văn "
+    text 18.0pt 98.9,20.4 #000000ff "An"
   pop transform
   transform [1.000 0.000 0.000 1.000 408.0 29.2]
-    text 18.0pt 7.2,20.7 #000000ff "Phòng "
-    text 18.0pt 57.4,20.7 #000000ff "Kế "
-    text 18.0pt 79.5,20.7 #000000ff "hoạch"
+    text 18.0pt 7.2,20.4 #000000ff "Phòng "
+    text 18.0pt 57.6,20.4 #000000ff "Kế "
+    text 18.0pt 79.7,20.4 #000000ff "hoạch"
   pop transform
   transform [1.000 0.000 0.000 1.000 612.0 29.2]
-    text 18.0pt 14.4,17.2 #000000ff "Lề "
-    text 18.0pt 35.0,17.2 #000000ff "rộng"
+    text 18.0pt 14.4,24.0 #000000ff "Lề "
+    text 18.0pt 35.2,24.0 #000000ff "rộng"
   pop transform
-  transform [1.000 0.000 0.000 1.000 0.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "2"
+  transform [1.000 0.000 0.000 1.000 0.0 65.2]
+    text 18.0pt 7.2,20.4 #000000ff "2"
   pop transform
-  transform [1.000 0.000 0.000 1.000 204.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "Trần "
-    text 18.0pt 42.9,20.7 #000000ff "Thị "
-    text 18.0pt 69.3,20.7 #000000ff "Bình"
+  transform [1.000 0.000 0.000 1.000 204.0 65.2]
+    text 18.0pt 7.2,20.4 #000000ff "Trần "
+    text 18.0pt 43.0,20.4 #000000ff "Thị "
+    text 18.0pt 69.5,20.4 #000000ff "Bình"
   pop transform
-  transform [1.000 0.000 0.000 1.000 408.0 58.4]
-    text 18.0pt 7.2,20.7 #000000ff "Phòng "
-    text 18.0pt 57.4,20.7 #000000ff "Kỹ "
-    text 18.0pt 78.3,20.7 #000000ff "thuật"
+  transform [1.000 0.000 0.000 1.000 408.0 65.2]
+    text 18.0pt 7.2,20.4 #000000ff "Phòng "
+    text 18.0pt 57.6,20.4 #000000ff "Kỹ "
+    text 18.0pt 78.5,20.4 #000000ff "thuật"
   pop transform
 pop transform

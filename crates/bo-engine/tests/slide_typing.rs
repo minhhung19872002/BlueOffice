@@ -393,10 +393,77 @@ fn the_lines_of_the_text_as_drawn() {
         assert!(xs.windows(2).all(|w| w[0].as_f64() <= w[1].as_f64()));
     }
     assert_eq!(at(lines.last().unwrap(), "end"), n);
-    // Text running down has no such lines.
+    // Turned text has them too, across the page.
     let r = run(
         &mut e,
         &json!({"cmd": "formatText", "format": {"kind": "body", "vert": "vert"}}),
     );
-    assert!(r["textEdit"]["lines"].is_null());
+    assert_ne!(r["textEdit"]["lines"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn paragraphs_change_places_with_their_neighbours() {
+    let mut e = open();
+    let id = text_box(&mut e, 300.0);
+    let texts = |e: &Engine| {
+        let mut back = reopen(e);
+        run(
+            &mut back,
+            &json!({"cmd": "textSelect", "id": id, "start": 0, "end": 0}),
+        )["textEdit"]["text"]
+            .clone()
+    };
+    run(
+        &mut e,
+        &json!({"cmd": "setText", "id": id, "text": "một\nhai 😀\nba\nbốn", "sel": [5, 6]}),
+    );
+    run(
+        &mut e,
+        &json!({"cmd": "formatText", "format": {"kind": "align", "align": "right"}}),
+    );
+    let step = |e: &mut Engine, up: bool| {
+        let r = run(e, &json!({"cmd": "moveParagraphs", "up": up}));
+        let t = &r["textEdit"];
+        (t["text"].clone(), t["start"].clone(), t["end"].clone())
+    };
+    // The alignment and the selection go along; at the first place nothing happens.
+    let first = (json!("hai 😀\nmột\nba\nbốn"), json!(1), json!(2));
+    assert_eq!(step(&mut e, true), first);
+    assert_eq!(step(&mut e, true), first);
+    let r = run(&mut e, &json!({"cmd": "state"}));
+    assert_eq!(r["format"]["align"], "right");
+    assert_eq!(texts(&e), "hai 😀\nmột\nba\nbốn");
+    // Two paragraphs, down.
+    run(
+        &mut e,
+        &json!({"cmd": "textSelect", "id": id, "start": 1, "end": 9}),
+    );
+    assert_eq!(
+        step(&mut e, false),
+        (json!("ba\nhai 😀\nmột\nbốn"), json!(4), json!(12))
+    );
+    // One step each.
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(texts(&e), "hai 😀\nmột\nba\nbốn");
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(texts(&e), "một\nhai 😀\nba\nbốn");
+}
+
+#[test]
+fn paragraphs_of_a_table_cell_change_places() {
+    let mut e = open();
+    let r = run(&mut e, &json!({"cmd": "insertTable", "rows": 2, "cols": 2}));
+    let id = r["selection"][0]["id"].as_u64().unwrap();
+    run(
+        &mut e,
+        &json!({"cmd": "setText", "id": id, "text": "a\nbc", "sel": [0, 0], "cell": [1, 0]}),
+    );
+    let r = run(&mut e, &json!({"cmd": "moveParagraphs", "up": false}));
+    assert_eq!(r["textEdit"]["text"], "bc\na");
+    assert_eq!(r["textEdit"]["start"], 3);
+    run(&mut e, &json!({"cmd": "textExit"}));
+    let r = e
+        .slide_command_json(r#"{"cmd":"moveParagraphs","up":true}"#)
+        .unwrap();
+    assert!(r.contains("noText"));
 }

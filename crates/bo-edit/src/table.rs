@@ -188,6 +188,11 @@ pub enum TableEdit {
     },
     /// Delete the selected cells; the following cells shift left.
     DeleteCell,
+    /// Empty cells where the selected ones are; these and the ones below shift down, into as
+    /// many new rows at the end.
+    InsertCellDown,
+    /// Delete the selected cells; the ones below them shift up.
+    DeleteCellUp,
     /// Delete the whole table.
     DeleteTable,
     /// Merge the selected cells into one (gridSpan / vMerge).
@@ -229,11 +234,14 @@ pub enum TableEdit {
         #[serde(default)]
         pen: Option<BorderPen>,
     },
-    /// Take away one side of each selected cell (the eraser on an outer line); the other sides
-    /// stay (§17.4.66 tcBorders).
+    /// Take away one side of each selected cell (the eraser on an outer line), or draw it with
+    /// `pen` (Border Painter); the other sides stay (§17.4.66 tcBorders).
     ClearEdge {
         /// The side.
         edge: CellEdge,
+        /// The line it gets (`None`: no line).
+        #[serde(default)]
+        pen: Option<BorderPen>,
     },
     /// Apply a border preset to the table (`w:tblBorders`).
     Borders {
@@ -485,9 +493,14 @@ pub struct TableCells<'d> {
     pub paras: std::collections::HashMap<usize, (usize, usize)>,
 }
 
+/// Grid column after the last cell of a row.
+pub(crate) fn row_end(row: &Row) -> usize {
+    row.props.before.cols as usize + row.cells.iter().map(span).sum::<usize>()
+}
+
 /// Grid column where each cell of a row starts (§17.4.17 gridSpan).
 pub(crate) fn starts(row: &Row) -> Vec<usize> {
-    let mut g = 0;
+    let mut g = row.props.before.cols as usize;
     row.cells
         .iter()
         .map(|c| {
@@ -537,6 +550,28 @@ fn empty_cell(like: &Cell, cols: u32, width: Option<Twips>) -> Cell {
     Cell {
         props,
         blocks: vec![Block::Paragraph(empty_para_like(like))],
+    }
+}
+
+/// The cells of row `to` in the grid columns `g0..=g1` take the content of those of row `from`
+/// (`None`: they become empty) and keep their own width.
+fn shift_cells(t: &mut Table, to: usize, from: Option<usize>, (g0, g1): (usize, usize)) {
+    let places: Vec<(usize, usize)> = starts(&t.rows[to])
+        .into_iter()
+        .enumerate()
+        .filter(|&(i, s)| s <= g1 && s + span(&t.rows[to].cells[i]) > g0)
+        .collect();
+    for (i, s) in places {
+        let above = from.and_then(|r| {
+            let row = &t.rows[r];
+            cell_covering(row, s).map(|j| row.cells[j].clone())
+        });
+        let old = &t.rows[to].cells[i];
+        let mut new = above.unwrap_or_else(|| empty_cell(old, old.props.grid_span, None));
+        new.props.grid_span = old.props.grid_span;
+        new.props.width = old.props.width;
+        new.props.v_merge = None;
+        t.rows[to].cells[i] = new;
     }
 }
 
@@ -609,7 +644,7 @@ fn record_tracked(old: &Table, t: &mut Table, inserted: &[(usize, usize)], mark:
 /// Mark the content of a cell deleted (§17.13.5.14 del, §17.13.5.15 on paragraph
 /// marks but the last, §17.13.5.12 for rows of nested tables); the author's own
 /// insertions are removed.
-fn mark_blocks_deleted(blocks: &mut [Block], tr: &Tracker, mark: &RevMark) {
+pub(crate) fn mark_blocks_deleted(blocks: &mut [Block], tr: &Tracker, mark: &RevMark) {
     let last = blocks
         .iter()
         .rposition(|b| matches!(b, Block::Paragraph(_)));
@@ -715,6 +750,35 @@ fn normalize_grid(t: &mut Table) {
         let w = t.grid.last().copied().unwrap_or(Twips(1440));
         t.grid.resize(cols, w);
     }
+}
+
+/// `t` without rows `r0..=r1`; `None` when no row is left.
+pub(crate) fn without_rows(t: &Table, r0: usize, r1: usize) -> Option<Table> {
+    if r1 + 1 - r0 >= t.rows.len() {
+        return None;
+    }
+    let mut t = t.clone();
+    drop_rows(&mut t, r0, r1);
+    Some(t)
+}
+
+/// Take rows `r0..=r1` out of a table that keeps others.
+fn drop_rows(t: &mut Table, r0: usize, r1: usize) {
+    for g in 0..t.grid.len() {
+        // A deleted merge start passes on to the first row kept below.
+        let starts_merge = (r0..=r1).any(|r| {
+            cell_covering(&t.rows[r], g)
+                .is_some_and(|i| t.rows[r].cells[i].props.v_merge == Some(VMerge::Restart))
+        });
+        if let (true, Some(next)) = (starts_merge, t.rows.get_mut(r1 + 1)) {
+            if let Some(i) = cell_covering(next, g) {
+                if next.cells[i].props.v_merge == Some(VMerge::Continue) {
+                    next.cells[i].props.v_merge = Some(VMerge::Restart);
+                }
+            }
+        }
+    }
+    crate::row_controls::drain_rows_keep_controls(t, r0, r1);
 }
 
 /// Rows a sort covers: the selected rows, or every row below the repeated header rows
@@ -1046,8 +1110,8 @@ impl Session {
         }
         let t = table_of(&self.doc, &at)?;
         let ((r0, r1), (g0, g1)) = self.cell_rect(&at, t);
-        let width = |r: &Row| r.cells.iter().map(span).sum::<usize>();
-        let rows = g0 == 0 && t.rows.get(r0..=r1)?.iter().all(|r| g1 + 1 >= width(r));
+        let whole = |r: &Row| g0 <= r.props.before.cols as usize && g1 + 1 >= row_end(r);
+        let rows = t.rows.get(r0..=r1)?.iter().all(whole);
         let columns = r0 == 0 && r1 + 1 == t.rows.len();
         match (rows, columns) {
             (true, true) => Some(TableEdit::DeleteTable),
@@ -1205,7 +1269,7 @@ impl Session {
                     let n = old.rows.len().saturating_sub(1);
                     return self.track_delete_cells(&at, old, (0, n), (g0, g1));
                 }
-                TableEdit::DeleteCell => {
+                TableEdit::DeleteCell | TableEdit::DeleteCellUp => {
                     return self.track_delete_cells(&at, old, (r0, r1), (g0, g1));
                 }
                 TableEdit::MergeCells => {
@@ -1303,22 +1367,7 @@ impl Session {
                 if r1 - r0 + 1 >= t.rows.len() {
                     remove_table = true;
                 } else {
-                    for g in 0..t.grid.len() {
-                        // A deleted merge start passes on to the first row kept below.
-                        let starts_merge = (r0..=r1).any(|r| {
-                            cell_covering(&t.rows[r], g).is_some_and(|i| {
-                                t.rows[r].cells[i].props.v_merge == Some(VMerge::Restart)
-                            })
-                        });
-                        if let (true, Some(next)) = (starts_merge, t.rows.get_mut(r1 + 1)) {
-                            if let Some(i) = cell_covering(next, g) {
-                                if next.cells[i].props.v_merge == Some(VMerge::Continue) {
-                                    next.cells[i].props.v_merge = Some(VMerge::Restart);
-                                }
-                            }
-                        }
-                    }
-                    crate::row_controls::drain_rows_keep_controls(&mut t, r0, r1);
+                    drop_rows(&mut t, r0, r1);
                     let r = r0.min(t.rows.len() - 1);
                     caret = Some((r, cell_covering(&t.rows[r], cur_start).unwrap_or(0)));
                 }
@@ -1328,7 +1377,15 @@ impl Session {
                     remove_table = true;
                 } else {
                     for row in &mut t.rows {
-                        for g in (g0..=g1).rev() {
+                        let (first, end) = (row.props.before.cols as usize, row_end(row));
+                        let gone = |a: usize, b: usize| (a.max(g0)..b.min(g1 + 1)).len() as u32;
+                        row.props.before.cols -= gone(0, first);
+                        let after = end + row.props.after.cols as usize;
+                        row.props.after.cols -= gone(end, after);
+                        let shift = first - row.props.before.cols as usize;
+                        for g in (g0.max(first)..=g1).rev() {
+                            // The cells start further left already.
+                            let g = g - shift;
                             let Some(i) = cell_covering(row, g) else {
                                 continue;
                             };
@@ -1336,7 +1393,7 @@ impl Session {
                             if c.props.grid_span > 1 {
                                 c.props.grid_span -= 1;
                                 if let Some(TableWidth::Dxa(w)) = &mut c.props.width {
-                                    w.0 = (w.0 - t.grid[g].0).max(0);
+                                    w.0 = (w.0 - t.grid[g + shift].0).max(0);
                                 }
                             } else {
                                 row.cells.remove(i);
@@ -1393,6 +1450,30 @@ impl Session {
                 } else {
                     let r = at.row.min(t.rows.len() - 1);
                     caret = Some((r, at.cell.min(t.rows[r].cells.len().saturating_sub(1))));
+                }
+            }
+            TableEdit::InsertCellDown => {
+                let n = r1 - r0 + 1;
+                let Some(last) = t.rows.last().cloned() else {
+                    return Ok(self.selection);
+                };
+                for _ in 0..n {
+                    let mut row = last.clone();
+                    row.cells = (row.cells.iter())
+                        .map(|c| empty_cell(c, c.props.grid_span, None))
+                        .collect();
+                    t.rows.push(row);
+                }
+                for r in (r0..t.rows.len()).rev() {
+                    let from = (r >= r0 + n).then(|| r - n);
+                    shift_cells(&mut t, r, from, (g0, g1));
+                }
+            }
+            TableEdit::DeleteCellUp => {
+                let n = r1 - r0 + 1;
+                for r in r0..t.rows.len() {
+                    let from = (r + n < t.rows.len()).then_some(r + n);
+                    shift_cells(&mut t, r, from, (g0, g1));
                 }
             }
             TableEdit::DeleteTable => remove_table = true,
@@ -1459,6 +1540,14 @@ impl Session {
                         }
                     }
                 }
+            }
+            // Some cells: only their lines, as the Borders menu of the reference.
+            TableEdit::Borders { preset, pen }
+                if !crate::cell_borders::is_whole(&t, (r0, r1), (g0, g1)) =>
+            {
+                let on = (pen.as_ref()).map_or_else(|| Border::single(4), BorderPen::border);
+                let sheet = &self.doc.styles;
+                crate::cell_borders::apply(&mut t, sheet, (r0, r1), (g0, g1), *preset, &on);
             }
             TableEdit::Borders { preset, pen } => {
                 let on = pen
@@ -1643,7 +1732,7 @@ impl Session {
                     }
                 }
             }
-            TableEdit::ClearEdge { edge } => {
+            TableEdit::ClearEdge { edge, pen } => {
                 for r in r0..=r1 {
                     for g in g0..=g1 {
                         let Some(i) = cell_covering(&t.rows[r], g) else {
@@ -1659,7 +1748,7 @@ impl Session {
                             CellEdge::Bottom => &mut b.bottom,
                             CellEdge::Right => &mut b.right,
                         };
-                        *side = Some(nil_border());
+                        *side = Some(pen.as_ref().map_or_else(nil_border, BorderPen::border));
                     }
                 }
             }
@@ -1745,6 +1834,8 @@ impl Session {
                 | TableEdit::DeleteRow
                 | TableEdit::DeleteColumn
                 | TableEdit::DeleteCell
+                | TableEdit::InsertCellDown
+                | TableEdit::DeleteCellUp
                 | TableEdit::MergeCells
                 | TableEdit::SplitCell
                 | TableEdit::Sort { .. }
@@ -2226,6 +2317,13 @@ fn scale(t: &mut Table, total: i32) {
                 *w = Twips(grid.iter().skip(s).take(n).map(|w| w.0).sum());
             }
         }
+        let end = row_end(row);
+        for (skip, from) in [(&mut row.props.before, 0), (&mut row.props.after, end)] {
+            if let Some(TableWidth::Dxa(w)) = &mut skip.width {
+                let n = skip.cols as usize;
+                *w = Twips(grid.iter().skip(from).take(n).map(|w| w.0).sum());
+            }
+        }
     }
 }
 
@@ -2238,7 +2336,19 @@ fn insert_grid_column(t: &mut Table, g: usize, w: Twips, own: usize) -> Inserted
     let mut inserted = Vec::new();
     for (ri, row) in t.rows.iter_mut().enumerate() {
         let st = starts(row);
-        let total: usize = row.cells.iter().map(span).sum();
+        let total = row_end(row);
+        // In the columns the row leaves empty: one more of them.
+        let skip = if g < row.props.before.cols as usize {
+            Some(&mut row.props.before)
+        } else if g > total && row.props.after.cols > 0 {
+            Some(&mut row.props.after)
+        } else {
+            None
+        };
+        if let Some(skip) = skip {
+            skip.cols += 1;
+            continue;
+        }
         if g >= total {
             let like = row.cells.last().cloned().unwrap_or(Cell {
                 props: bo_model::CellProps::default(),

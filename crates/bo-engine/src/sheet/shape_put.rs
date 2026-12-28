@@ -183,7 +183,13 @@ impl SheetEngine {
     }
 
     /// The point of the sheet under point (`x`, `y`) of `view`.
-    fn under(&mut self, sheet: usize, view: DrawingView, x: f64, y: f64) -> Result<(f64, f64)> {
+    pub(super) fn under(
+        &mut self,
+        sheet: usize,
+        view: DrawingView,
+        x: f64,
+        y: f64,
+    ) -> Result<(f64, f64)> {
         let (layout, geom) = self.layout(&ViewRequest {
             sheet,
             scroll_x: view.scroll_x,
@@ -274,6 +280,9 @@ impl SheetEngine {
                 shape_xml_of(id, &name, shape.unwrap_or("rect"))?
             };
             let mut e = shape_xml::parse(&xml).ok_or_else(|| bad("unknown shape"))?;
+            if shape != Some(WORD_ART) {
+                super::shape_link_cmd::apply_default(wb, &mut e);
+            }
             if let Some(t) = text.filter(|t| !t.is_empty()) {
                 shape_xml::set_text(&mut e, &t);
             }

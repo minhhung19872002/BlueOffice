@@ -17,7 +17,7 @@ use bo_model::{
 use serde::{Deserialize, Serialize};
 
 /// §17.5.2.12 docPartGallery value of a table of contents.
-const TOC_GALLERY: &str = "Table of Contents";
+pub const TOC_GALLERY: &str = "Table of Contents";
 /// Style of the title above a table.
 const TITLE_STYLE: &str = "TOCHeading";
 
@@ -220,7 +220,7 @@ struct Found {
 }
 
 /// The control's properties are those of a table of contents of the gallery.
-fn is_toc_control(cc: &ContentControl) -> bool {
+pub fn is_toc_control(cc: &ContentControl) -> bool {
     cc.block
         && cc
             .props_xml
@@ -262,6 +262,8 @@ fn title_style(sheet: &StyleSheet) -> Style {
     s.ui_priority = Some(39);
     // §17.3.1.20 outlineLvl 9: body text.
     s.ppr.outline_level = Some(9);
+    // §17.9.18 numId 0: the title takes no number from numbered headings (measured).
+    s.ppr.num = Some(bo_model::NumRef { num_id: 0, ilvl: 0 });
     if heading.is_none() {
         s.ppr.space_after = Some(Twips(120));
         s.rpr.bold = Some(true);
@@ -341,6 +343,41 @@ fn format_level(s: &mut Style, format: &str, n: i32, accent: &ColorSpec) {
             r.italic = (n == 3).then_some(true);
         }
     }
+}
+
+/// The look `format` ([`FORMATS`]) on the styles of a table of figures, an index or a table of
+/// authorities; `None` when nothing changes. Each style keeps its indents.
+pub(crate) fn with_table_format(
+    doc: &Document,
+    kind: &str,
+    format: Option<&str>,
+) -> Option<StyleSheet> {
+    let format = format.filter(|f| FORMATS.contains(f))?;
+    let accent = crate::design::accent_color(doc, "accent1-BF");
+    // Style and the level of a table of contents it looks like.
+    let looks: Vec<(String, i32)> = match kind {
+        "INDEX" => std::iter::once(("IndexHeading".to_owned(), 1))
+            .chain((1..=9).map(|n| (format!("Index{n}"), n.min(8) + 1)))
+            .collect(),
+        "TOA" => vec![("TOAHeading".into(), 1), ("TableofAuthorities".into(), 2)],
+        _ => vec![("TableofFigures".into(), 2)],
+    };
+    let ids: Vec<String> = looks.iter().map(|l| l.0.clone()).collect();
+    let mut sheet = fields::ensure_styles(&doc.styles, &ids).unwrap_or_else(|| doc.styles.clone());
+    for (id, level) in &looks {
+        if let Some(s) = sheet.styles.iter_mut().find(|s| &s.id == id) {
+            let (left, first) = (s.ppr.indent_left, s.ppr.indent_first_line);
+            let keep = s.ppr.keep_next;
+            format_level(s, format, *level, &accent);
+            // The entries are not second to anything: only a heading stands out.
+            if *level > 1 {
+                (s.rpr.bold, s.rpr.italic) = (None, None);
+            }
+            (s.ppr.indent_left, s.ppr.indent_first_line) = (left, first);
+            s.ppr.keep_next = keep;
+        }
+    }
+    (sheet != doc.styles).then_some(sheet)
 }
 
 /// `sheet` with the look `format` on its TOC styles; `None` when nothing changes.

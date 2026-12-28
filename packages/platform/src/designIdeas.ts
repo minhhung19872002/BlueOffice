@@ -71,6 +71,29 @@ export interface RecommendChartsResult {
   charts: ChartRecommendation[];
 }
 
+/** One of the pivot tables `recommendPivots` offers. */
+export interface PivotRecommendation {
+  /** Source columns (0-based within the list). */
+  rows: number[];
+  values: { field: number; function: 'sum' | 'count' }[];
+  /** Number of items of the row field. */
+  items: number;
+  /** First items with their values. */
+  lines: [string, number][];
+  total: number;
+}
+
+/** Answer of `recommendPivots`. */
+export interface RecommendPivotsResult {
+  /** The sheet of the list. */
+  sheet: number;
+  /** The list around the selection; the source of the report the selection is in. */
+  range: SheetRange;
+  fields: string[];
+  records: number;
+  pivots: PivotRecommendation[];
+}
+
 /** Answer of `quickAnalysis`. */
 export interface QuickAnalysisInfo {
   shape: SheetDataShape | null;
@@ -96,6 +119,7 @@ export type QuickAnalysisCommand =
       height?: number;
       limit?: number;
     }
+  | { cmd: 'recommendPivots'; sheet: number; range: SheetRange; limit?: number }
   | { cmd: 'quickAnalysis'; sheet: number; range: SheetRange }
   | { cmd: 'autoSum'; sheet: number; range: SheetRange; function?: AutoSumFunction }
   | { cmd: 'functionList' };

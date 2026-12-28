@@ -233,7 +233,7 @@ impl Walk<'_> {
                 format!("{} {:?} {:?}", n.ilvl, l.format, l.text),
             );
             if l.format != bo_model::NumFormat::Bullet {
-                let label = self.lists.next(doc, n).map(|l| l.0);
+                let label = self.lists.next(&doc.numbering, n).map(|l| l.0);
                 put(&mut f, "list number", label);
             }
         }
@@ -1102,6 +1102,8 @@ fn compare_docs(t: &mut Tally, file: &str, a: &Document, b: &Document) {
 /// Losses still known (property, occurrences over the corpus). They only go down.
 const KNOWN: &[(&str, usize)] = &[
     ("added document footnotes", 100),
+    // Runs with signs in right-to-left paragraphs: ODF gives the direction per paragraph.
+    ("added run right-to-left", 100),
     ("added empty line size", 100),
     ("added highlight", 100),
     ("added paragraphs", 100),

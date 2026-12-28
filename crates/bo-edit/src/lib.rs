@@ -15,16 +15,21 @@ mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
 pub mod captions;
+mod cell_borders;
 pub mod charfx;
 pub mod cite;
 mod clip;
+mod clip_cells;
+mod clip_sections;
 mod collate;
 pub mod comments;
 pub mod compare;
 pub mod controls;
 pub mod cover;
+mod cross_ref;
 pub mod custom_xml;
 pub mod design;
+pub mod drawn;
 pub mod enclose;
 pub mod fields;
 pub mod find;
@@ -36,7 +41,9 @@ mod inspect;
 mod labels16;
 pub mod link;
 mod list_change;
+mod list_text;
 pub mod lists;
+mod marks;
 pub mod merge;
 mod moves;
 pub mod ole;
@@ -44,6 +51,8 @@ mod ops;
 pub mod outline;
 pub mod page_layout;
 pub mod para;
+mod parcel;
+mod parts;
 mod paste;
 pub mod picture;
 pub mod picture_tools;
@@ -52,6 +61,7 @@ mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
+pub mod rtf;
 pub mod section;
 pub mod shapes;
 pub mod sigline;
@@ -61,6 +71,7 @@ pub mod sort_text;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
+mod table_delete;
 pub mod table_look;
 mod table_sets;
 pub mod table_style_edit;
@@ -71,7 +82,7 @@ pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
 pub use comments::CommentInfo;
-pub use fields::RefTarget;
+pub use cross_ref::{CrossRef, RefPart, RefTarget};
 pub use find::{find, FindOptions, Match};
 pub use lists::{ListLevelSpec, ListNumbering};
 pub use ops::{Op, Pos, Selection, Transaction};
@@ -347,6 +358,11 @@ pub enum ParaFormat {
     Bullets,
     /// Toggle a numbered list (`w:numPr`).
     Numbering,
+    /// List level of the listed paragraphs (§17.9.3 ilvl); no level takes them out of the list.
+    ListLevel {
+        /// Zero-based level, 0–8.
+        level: Option<u8>,
+    },
     /// Apply a paragraph style (`w:pStyle`).
     Style {
         /// Style id (`w:styleId`).
@@ -738,6 +754,9 @@ pub struct FormatState {
     pub bullets: bool,
     /// The paragraph is in a numbered list.
     pub numbering: bool,
+    /// List level of the paragraph (zero-based), in a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_level: Option<u8>,
     /// There is an edit to undo.
     pub can_undo: bool,
     /// There is an edit to redo.
@@ -802,7 +821,7 @@ pub struct FormatState {
 }
 
 /// Content copied to the clipboard.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Clip {
     /// Plain-text rendering.
     pub text: String,
@@ -872,12 +891,44 @@ fn blocks_use_media(blocks: &[Block], name: &str) -> bool {
 
 /// Internal clipboard content with the footnotes/endnotes its blocks reference.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct ClipBlocks {
-    blocks: Vec<Block>,
+pub struct ClipBlocks {
+    /// The content.
+    pub blocks: Vec<Block>,
     #[serde(default)]
     footnotes: std::collections::BTreeMap<i32, Vec<Block>>,
     #[serde(default)]
     endnotes: std::collections::BTreeMap<i32, Vec<Block>>,
+    /// Comments on all of a range in it, with their replies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    comments: Vec<bo_model::Comment>,
+    /// The last paragraph was copied from its start to its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    whole: bool,
+    /// The content is some columns of a table, not whole rows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cells: bool,
+    /// Section breaks in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<clip_sections::ClipSection>,
+    /// What it needs in another document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parcel: Option<Box<parcel::Parcel>>,
+}
+
+impl ClipBlocks {
+    /// Its plain text: a line per paragraph and table row.
+    pub fn text(&self) -> String {
+        clip::plain(&self.blocks)
+    }
+
+    /// Take over the notes and comments of `next`, another copy of the same document, and return its blocks.
+    pub fn join(&mut self, next: ClipBlocks) -> Vec<Block> {
+        self.footnotes.extend(next.footnotes);
+        self.endnotes.extend(next.endnotes);
+        self.comments.extend(next.comments);
+        self.whole = next.whole;
+        next.blocks
+    }
 }
 
 /// Mime type used for the internal clipboard format.
@@ -1211,12 +1262,22 @@ impl Tx<'_> {
         let Some(mut tr) = self.track.take() else {
             return Err(EditError::BadPosition);
         };
-        let mark = tr.mark();
+        // Objects without a place in the text were marked just before: one revision with them.
+        let mark = match self.mark_of_unseen(a, b, &tr) {
+            Some(m) => m,
+            None => tr.mark(),
+        };
         let res = (|| {
             let paths = self.paths();
             let mut end = b;
+            let pb = path_of(self.doc, &paths, b.para)?;
+            let rows = table_delete::rows_left(self.doc, &path_of(self.doc, &paths, a.para)?, &pb);
             for id in a.para..=b.para {
                 let path = path_of(self.doc, &paths, id)?;
+                // Rows that go as a whole are marked below.
+                if rows.iter().any(|r| r.holds(&path)) {
+                    continue;
+                }
                 let p = para_clone(self.doc, &path)?;
                 let mut atoms = para::flatten(&p);
                 let l = para::len(&atoms);
@@ -1232,10 +1293,29 @@ impl Tx<'_> {
                 }
                 self.replace_para(&path, q)?;
             }
-            Ok((a, end))
+            if rows.is_empty() {
+                return Ok((a, end));
+            }
+            self.mark_rows_deleted(&rows, &tr, &mark, a, end, pb)
         })();
         self.track = Some(tr);
         res
+    }
+
+    /// The newest revision, when it is the deletion of an object that takes no place in the text
+    /// of `a..b` ([`marks::unseen_object`]).
+    fn mark_of_unseen(&self, a: Pos, b: Pos, tr: &Tracker) -> Option<RevMark> {
+        (a.para..=b.para).find_map(|id| {
+            let (_, _, atoms) = self.atoms(id).ok()?;
+            atoms.into_iter().find_map(|(p, c)| {
+                p.del.filter(|m| {
+                    m.info.id == tr.next_id
+                        && m.info.author == tr.author
+                        && !m.moved
+                        && marks::unseen_object(&c)
+                })
+            })
+        })
     }
 
     fn untracked_delete(&mut self, a: Pos, b: Pos) -> Result<Pos> {
@@ -1269,6 +1349,12 @@ impl Tx<'_> {
                 insert: vec![Block::Paragraph(merged)],
             })?;
             return Ok(a);
+        }
+        if let Some(at) = clip_sections::delete_across(self, a, &pa, b, &pb)? {
+            return Ok(at);
+        }
+        if let Some(at) = self.delete_leaving_tables(a, b, &pa, &pb)? {
+            return Ok(at);
         }
         // Range across containers (e.g. table cells): clear the text, keep the structure.
         let paths = self.paths();
@@ -1643,6 +1729,13 @@ pub struct Session {
     /// Block-level content controls of the main text at a version (the caret's control is
     /// reported after every key; listing them walks the whole document).
     block_spans_at: std::cell::RefCell<Option<(u64, Vec<controls::BlockSpan>)>>,
+    /// Version at which the text is known to hold no block-level control marks: kept up by
+    /// [`Session::bump`], so that a key press does not walk the document.
+    no_marks_at: std::cell::Cell<Option<u64>>,
+    /// Text that is deleted leaves its comments and bookmarks ([`Session::set_keep_marks`]).
+    keep_marks: bool,
+    /// The same for tracked changes ([`Session::revisions`] is empty).
+    no_revisions_at: std::cell::Cell<Option<u64>>,
     /// Track-changes mode (§17.13.5): new edits are recorded as revisions.
     track: bool,
     /// Author of new revisions and comments.
@@ -1665,6 +1758,22 @@ pub struct Session {
     field_env: fields::FieldEnv,
     /// The last cut made in track-changes mode: pasting it makes a tracked move.
     last_cut: Option<text_moves::TrackedCut>,
+    /// Names the document in its copies ([`Session::set_clip_key`]).
+    clip_key: String,
+    /// The bookmark names of the document a story session belongs to.
+    main_names: Option<std::collections::BTreeSet<String>>,
+    /// The file of the document a story session belongs to.
+    file: Option<Arc<bo_model::SourcePackage>>,
+    /// The last paste brought content of another document.
+    pasted_other: std::cell::Cell<bool>,
+    /// Objects the last paste left out: what they show did not come along.
+    left_out: std::cell::Cell<usize>,
+    /// Pictures of objects for the other forms of a copy.
+    drawn: drawn::Drawn,
+    /// Length of the history before an open story added parts ([`Session::take_story`]).
+    story_from: Option<usize>,
+    /// Copies stay in the document: they leave the parts of their drawings where they are.
+    pub copies_stay: bool,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1728,6 +1837,9 @@ impl Session {
             math_group: None,
             version: 0,
             block_spans_at: std::cell::RefCell::new(None),
+            no_marks_at: std::cell::Cell::new(None),
+            keep_marks: false,
+            no_revisions_at: std::cell::Cell::new(None),
             track,
             author: DEFAULT_AUTHOR.to_owned(),
             clock: None,
@@ -1741,6 +1853,14 @@ impl Session {
                 ..fields::FieldEnv::default()
             },
             last_cut: None,
+            clip_key: String::new(),
+            main_names: None,
+            file: None,
+            pasted_other: std::cell::Cell::new(false),
+            left_out: std::cell::Cell::new(0),
+            drawn: drawn::Drawn::new(),
+            story_from: None,
+            copies_stay: false,
         }
     }
 
@@ -1868,7 +1988,35 @@ impl Session {
 
     /// Revisions of the main text (review pane).
     pub fn revisions(&self) -> Vec<RevisionItem> {
-        revisions::list(&self.doc)
+        if self.no_revisions_at.get() == Some(self.version) {
+            return Vec::new();
+        }
+        let out = revisions::list(&self.doc);
+        if out.is_empty() {
+            self.no_revisions_at.set(Some(self.version));
+        }
+        out
+    }
+
+    /// The next version, after `ops` were applied. A text without block-level control marks
+    /// or tracked changes still has none when the blocks put in have none.
+    fn bump(&mut self, ops: &[Op]) {
+        let old = self.version;
+        self.version += 1;
+        let marks: fn(&[Block]) -> bool = controls::has_block_marks;
+        let revisions: fn(&[Block]) -> bool = revisions::blocks_have_revisions;
+        for (at, found) in [
+            (&self.no_marks_at, marks),
+            (&self.no_revisions_at, revisions),
+        ] {
+            let kept = at.get() == Some(old)
+                && ops
+                    .iter()
+                    .all(|o| matches!(o, Op::Blocks { insert, .. } if !found(insert)));
+            if kept {
+                at.set(Some(self.version));
+            }
+        }
     }
 
     /// Ids of the revisions touching the selection (or containing the caret).
@@ -1895,7 +2043,11 @@ impl Session {
     /// Compare with `original` (prompt §7.1): the body becomes this document with its differences
     /// from the original as tracked changes by the session's author (one undo step). Returns the
     /// number of revisions made.
-    pub fn compare_with_original(&mut self, original: &Document) -> Result<usize> {
+    pub fn compare_with_original(
+        &mut self,
+        original: &Document,
+        options: &compare::CompareOptions,
+    ) -> Result<usize> {
         let first = revisions::max_id(&self.doc).max(revisions::max_id(original));
         let out = compare::compare(
             original,
@@ -1903,6 +2055,7 @@ impl Session {
             &self.author.clone(),
             self.clock.clone(),
             first,
+            options,
         );
         let made = (revisions::max_id(&out) - first).max(0) as usize;
         if made == 0 {
@@ -1930,13 +2083,6 @@ impl Session {
     /// author) and those of `other` (by its revisions' author, else `other_author`), all as
     /// tracked changes (one undo step). Returns the number of revisions.
     pub fn combine_with(&mut self, other: &Document, other_author: &str) -> Result<usize> {
-        let resolved = |d: &Document, accept: bool| {
-            let mut d = d.clone();
-            for s in &mut d.sections {
-                s.blocks = revisions::resolve_blocks(&s.blocks, &|_| true, accept);
-            }
-            d
-        };
         // The most frequent revision author of a document.
         let author_of = |d: &Document| {
             let mut n: std::collections::BTreeMap<String, usize> =
@@ -1946,9 +2092,9 @@ impl Session {
             }
             n.into_iter().max_by_key(|(_, c)| *c).map(|(a, _)| a)
         };
-        let base = resolved(&self.doc, false);
-        let mine = resolved(&self.doc, true);
-        let theirs = resolved(other, true);
+        let base = revisions::resolved(&self.doc, false);
+        let mine = revisions::resolved(&self.doc, true);
+        let theirs = revisions::resolved(other, true);
         let author_a = author_of(&self.doc).unwrap_or_else(|| self.author.clone());
         let author_b = author_of(other).unwrap_or_else(|| other_author.to_owned());
         let first = revisions::max_id(&self.doc).max(revisions::max_id(other));
@@ -2332,6 +2478,7 @@ impl Session {
         let caret = self.selection.ordered().0;
         self.edit(|tx, _| {
             let before = media_in_body(tx.doc);
+            let spans = accept.then(|| marks::Spans::of(tx.doc));
             for si in 0..tx.doc.sections.len() {
                 let new = resolve(&tx.doc.sections[si].blocks);
                 tx.set_section_blocks(si, &new)?;
@@ -2371,6 +2518,9 @@ impl Session {
                 if new != old {
                     tx.push(Op::Notes { endnote, old, new })?;
                 }
+            }
+            if let Some(spans) = spans {
+                marks::drop_emptied(tx, &spans)?;
             }
             // Pictures removed by resolving (rejected insertions) take their media part along.
             let after = media_in_body(tx.doc);
@@ -2834,6 +2984,64 @@ impl Session {
         })
     }
 
+    /// Insert the empty equation `xml` (its prompt) at the caret, in a content control that goes away
+    /// with the first edit (§17.5.2.31 sdt, §17.5.2.43 temporary, §17.5.2.39 showingPlcHdr).
+    pub fn insert_equation_prompt(&mut self, xml: &str) -> Result<Selection> {
+        let math = RunContent::Markup(bo_model::Raw::new(xml, 0));
+        let id = 1 + max_control_id(&self.doc);
+        let cc = ContentControl {
+            id: Some(id),
+            alias: None,
+            tag: None,
+            kind: ControlKind::Other,
+            lock: None,
+            placeholder: true,
+            block: false,
+            props_xml: Some(format!(
+                "<w:sdtPr><w:id w:val=\"{id}\"/><w:temporary/><w:showingPlcHdr/><w:equation/></w:sdtPr>"
+            )),
+            data_binding: None,
+            appearance: None,
+            color: None,
+            temporary: true,
+        };
+        self.leave_floating_object();
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            let len = para::atom_len(&math);
+            tx.insert_atoms(
+                at,
+                vec![
+                    (RunProps::default(), RunContent::ControlStart(Box::new(cc))),
+                    (props, math.clone()),
+                    (RunProps::default(), RunContent::ControlEnd(false)),
+                ],
+            )?;
+            Ok(Selection {
+                anchor: at,
+                focus: Pos::new(at.para, at.offset + len),
+            })
+        })
+    }
+
+    /// Delete the equation that starts at `at` with the control of its prompt; the caret goes there.
+    pub fn delete_equation(&mut self, at: Pos) -> Result<()> {
+        self.edit(|tx, _| {
+            let (path, p, mut atoms) = tx.atoms(at.para)?;
+            if let Some(i) = para::equation_atom(&atoms, at.offset) {
+                if para::drop_prompt_control(&mut atoms, i).is_some() {
+                    tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+                }
+            }
+            tx.delete_range(at, Pos::new(at.para, at.offset + '\u{FFFC}'.len_utf8()))?;
+            Ok(Selection::caret(at))
+        })?;
+        Ok(())
+    }
+
     /// Replace the Office Math zone that starts at `at` with `xml` (an equation edited in place,
     /// CORE-MATH-010; ECMA-376 Part 1, §22.1.2.77 oMath): its run formatting is kept and the caret
     /// is left just after it. With `group`, the change joins the previous one when that was a grouped
@@ -2851,21 +3059,14 @@ impl Session {
         let mut new_at = at;
         self.edit(|tx, _| {
             let (path, p, mut atoms) = tx.atoms(at.para)?;
-            let mut off = 0;
-            let mut found = None;
-            for (i, a) in atoms.iter().enumerate() {
-                if off == at.offset
-                    && matches!(&a.1, RunContent::Markup(r) if bo_model::index::is_math_xml(&r.xml))
-                {
-                    found = Some(i);
-                    break;
-                }
-                off += para::atom_len(&a.1);
-            }
-            let i = found.ok_or(EditError::BadPosition)?;
+            let mut i = para::equation_atom(&atoms, at.offset).ok_or(EditError::BadPosition)?;
             // A deleted equation is not edited.
             if atoms[i].0.del.is_some() {
                 return Err(EditError::BadPosition);
+            }
+            // The control of a prompt goes with the first edit (§17.5.2.43 temporary).
+            if let Some(k) = para::drop_prompt_control(&mut atoms, i) {
+                i = k;
             }
             let len = para::atom_len(&math);
             match tx.track.as_mut() {
@@ -3021,60 +3222,6 @@ impl Session {
             off += n;
         }
         None
-    }
-
-    /// Bookmarks and captions that can be cross-referenced.
-    pub fn ref_targets(&self) -> Vec<RefTarget> {
-        fields::ref_targets(&self.doc)
-    }
-
-    /// Insert a cross-reference to `target` (a bookmark name or `caption:<id>` from
-    /// [`Session::ref_targets`]): its text (`REF`) or page number (`PAGEREF`).
-    pub fn insert_cross_reference(
-        &mut self,
-        target: &str,
-        page: bool,
-        pages_of: &mut dyn FnMut(&Document) -> Vec<u32>,
-    ) -> Result<Selection> {
-        let target = target.to_owned();
-        let env = self.fields_now();
-        self.leave_floating_object();
-        self.edit(|tx, sel| {
-            let name = if let Some(pid) = target.strip_prefix("caption:") {
-                let pid: usize = pid.parse().map_err(|_| EditError::BadPosition)?;
-                let paths = tx.paths();
-                let path = path_of(tx.doc, &paths, pid)?;
-                let p = para_clone(tx.doc, &path)?;
-                let (atoms, name) = fields::bookmark_caption(tx.doc, &p, pid);
-                tx.replace_para(&path, para::with_atoms(&p, atoms))?;
-                name
-            } else {
-                target.clone()
-            };
-            let (a, b) = sel.ordered();
-            let at = tx.delete_range(a, b)?;
-            let (_, _, atoms) = tx.atoms(at.para)?;
-            let props = para::props_at(&atoms, at.offset);
-            let instr = if page {
-                format!("PAGEREF {name} \\h")
-            } else {
-                format!("REF {name} \\h")
-            };
-            let caret = tx.insert_atoms(
-                at,
-                vec![(
-                    props,
-                    RunContent::Field {
-                        instr,
-                        cached: String::new(),
-                        locked: false,
-                        codes: false,
-                    },
-                )],
-            )?;
-            tx.update_fields(pages_of, &env)?;
-            Ok(Selection::caret(caret))
-        })
     }
 
     fn fix_selection(&mut self) {
@@ -3462,7 +3609,7 @@ impl Session {
             Ok(after) => {
                 let ops = tx.ops;
                 if !ops.is_empty() {
-                    self.version += 1;
+                    self.bump(&ops);
                     self.undo.push(Transaction { ops, before, after });
                     self.redo.clear();
                 }
@@ -3495,7 +3642,7 @@ impl Session {
         };
         t.apply(&mut self.doc)?;
         crate::ops::record_ops(&t.ops, &self.doc, &mut self.changes);
-        self.version += 1;
+        self.bump(&t.ops);
         self.undo.clear();
         self.held_undo.clear();
         self.redo.clear();
@@ -3519,7 +3666,7 @@ impl Session {
         }
         crate::ops::record_ops(&inv.ops, &self.doc, &mut self.changes);
         self.selection = t.before;
-        self.version += 1;
+        self.bump(&inv.ops);
         self.redo.push(t);
         self.typing = false;
         self.math_group = None;
@@ -3536,7 +3683,7 @@ impl Session {
         }
         crate::ops::record_ops(&t.ops, &self.doc, &mut self.changes);
         self.selection = t.after;
-        self.version += 1;
+        self.bump(&t.ops);
         self.undo.push(t);
         self.typing = false;
         self.math_group = None;
@@ -3580,7 +3727,7 @@ impl Session {
         }
         crate::ops::record_ops(&inv.ops, &self.doc, &mut self.changes);
         self.selection = t.before;
-        self.version += 1;
+        self.bump(&inv.ops);
         self.typing = false;
         true
     }
@@ -3604,6 +3751,12 @@ impl Session {
             self.typing = false;
         }
         self.undo.len()
+    }
+
+    /// Whether the comments and bookmarks of deleted text stay where it was: a template is filled
+    /// at its bookmarks more than once. Otherwise they go with it.
+    pub fn set_keep_marks(&mut self, on: bool) {
+        self.keep_marks = on;
     }
 
     /// Typed characters join one undo step across word boundaries until the caret moves or
@@ -3675,6 +3828,15 @@ impl Session {
             return Ok(self.selection);
         }
         let pending = self.pending.take();
+        let depth = self.undo.len();
+        if self.drop_deleted_marks()? {
+            self.pending = pending;
+            let sel = self.insert_text(text)?;
+            let typing = self.typing;
+            self.merge_history_since(depth);
+            self.typing = typing;
+            return Ok(sel);
+        }
         let mergeable = self.typing
             && self.selection.is_collapsed()
             && !text.contains('\n')
@@ -3691,10 +3853,10 @@ impl Session {
                 None
             };
             let ins = replaced.as_ref().and_then(|r| r.ins.clone());
-            // Typing over a selection with tracked changes puts the new text before the
-            // text marked deleted (§17.13.5.18 ins, then §17.13.5.14 del), as desktop word
-            // processors show a replacement.
-            let at = tx.delete_span(a, b)?.0;
+            // Typing over a selection with tracked changes puts the new text after the text
+            // marked deleted (§17.13.5.14 del, then §17.13.5.18 ins), as measured in desktop
+            // word processors.
+            let at = tx.delete_range(a, b)?;
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = pending
                 .or(replaced)
@@ -3727,6 +3889,12 @@ impl Session {
     pub fn delete_backward(&mut self) -> Result<Selection> {
         if let Some(part) = self.selected_table_part() {
             return self.edit_table(&part);
+        }
+        let depth = self.undo.len();
+        if self.drop_deleted_marks()? {
+            let sel = self.delete_backward()?;
+            self.merge_history_since(depth);
+            return Ok(sel);
         }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
@@ -3790,6 +3958,12 @@ impl Session {
 
     /// Delete (forward).
     pub fn delete_forward(&mut self) -> Result<Selection> {
+        let depth = self.undo.len();
+        if self.drop_deleted_marks()? {
+            let sel = self.delete_forward()?;
+            self.merge_history_since(depth);
+            return Ok(sel);
+        }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             if a != b {
@@ -4211,6 +4385,23 @@ impl Session {
                     ParaFormat::Bullets | ParaFormat::Numbering => {
                         pr.num = list_num.flatten();
                     }
+                    ParaFormat::ListLevel { level } => {
+                        let Some(n) = lists::effective_num(tx.doc, &p) else {
+                            continue;
+                        };
+                        pr.num = if let Some(l) = level {
+                            Some(NumRef {
+                                ilvl: (*l).min(8),
+                                ..n
+                            })
+                        } else {
+                            // Numbered through its style: `numId` 0 says "not here" (§17.9.18).
+                            let mut bare = p.clone();
+                            bare.props.num = None;
+                            lists::effective_num(tx.doc, &bare)
+                                .map(|_| NumRef { num_id: 0, ilvl: 0 })
+                        };
+                    }
                     ParaFormat::Style { id } => pr.style = Some(id.clone()),
                     ParaFormat::IndentRight { twips } => pr.indent_right = Some(Twips(*twips)),
                     ParaFormat::Indents {
@@ -4498,6 +4689,7 @@ impl Session {
             style,
             bullets: list(true),
             numbering: list(false),
+            list_level: pp.num.filter(|n| n.num_id != 0).map(|n| n.ilvl),
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             indent_left: eff.indent_left.map_or(0, |t| t.0),
@@ -4982,44 +5174,57 @@ impl Session {
         out
     }
 
-    /// Copy the selection.
+    /// Copy the selection; without one the clip is empty.
     pub fn copy(&self) -> Clip {
-        let blocks = self.clip_content(self.selection);
-        let text = clip::plain(&blocks);
+        self.clip_of(self.copied())
+    }
+
+    /// The selected content with the notes it references and its comments.
+    pub fn copied(&self) -> ClipBlocks {
+        let mut out = ClipBlocks::default();
+        if !self.selection.is_collapsed() {
+            out.blocks = self.clip_content(self.selection);
+        }
         let mut refs = Vec::new();
-        section::note_refs(&blocks, &mut refs);
-        let internal = if refs.is_empty() {
-            serde_json::to_string(&blocks).unwrap_or_default()
-        } else {
-            // Blocks with the notes they reference (pasted as new notes).
-            let pick = |endnote: bool| -> std::collections::BTreeMap<i32, Vec<Block>> {
-                let map = if endnote {
-                    &self.doc.endnotes
-                } else {
-                    &self.doc.footnotes
-                };
-                refs.iter()
-                    .filter(|k| k.0 == endnote)
-                    .filter_map(|k| map.get(&k.1).map(|b| (k.1, b.clone())))
-                    .collect()
+        section::note_refs(&out.blocks, &mut refs);
+        for (endnote, id) in refs {
+            let (from, to) = if endnote {
+                (&self.doc.endnotes, &mut out.endnotes)
+            } else {
+                (&self.doc.footnotes, &mut out.footnotes)
             };
-            serde_json::to_string(&ClipBlocks {
-                blocks: blocks.clone(),
-                footnotes: pick(false),
-                endnotes: pick(true),
-            })
-            .unwrap_or_default()
-        };
+            if let Some(b) = from.get(&id) {
+                to.insert(id, b.clone());
+            }
+        }
+        self.copy_marks(&mut out);
+        self.copy_sections(&mut out);
+        let (a, b) = self.selection.ordered();
+        let end = self.para_text(b.para).map_or(0, |t| t.len());
+        out.whole = b.offset == end && end > 0 && (a.para < b.para || a.offset == 0);
+        out.cells = matches!(out.blocks.as_slice(), [Block::Table(_)]) && self.part_of_rows();
+        out
+    }
+
+    /// `c`, content of this document, in all its clipboard forms.
+    pub fn clip_of(&self, mut c: ClipBlocks) -> Clip {
+        if c.blocks.is_empty() {
+            return Clip::default();
+        }
+        let text = c.text();
+        let html = html::clip_html(&self.doc, &c.blocks, &c.comments, &self.drawn);
+        self.pack(&mut c);
         Clip {
-            html: html::to_html(&self.doc, &blocks),
-            internal,
             text,
+            html,
+            internal: serde_json::to_string(&c).unwrap_or_default(),
         }
     }
 
     /// Cut = copy + delete.
     pub fn cut(&mut self) -> Result<Clip> {
-        let c = self.copy();
+        let content = self.copied();
+        let c = self.clip_of(content.clone());
         if !self.selection.is_collapsed() {
             let before = if self.track {
                 revisions::max_id(&self.doc).max(self.id_floor)
@@ -5029,6 +5234,7 @@ impl Session {
             let depth = self.undo.len();
             if !self.track {
                 self.drop_cut_marks()?;
+                self.cut_marks(content)?;
             }
             self.delete_backward()?;
             self.merge_history_since(depth);
@@ -5041,28 +5247,41 @@ impl Session {
     /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
         let depth = self.undo.len();
-        let sel = self.paste_clip(json, false)?;
+        let sel = self.paste_clip(json, None)?;
         self.link_paste_to_cut(json, depth)?;
         Ok(sel)
     }
 
-    /// Paste internal content with the notes it references; `merge`: its text takes the
-    /// formatting at the caret, with the emphasis it has.
-    pub(crate) fn paste_clip(&mut self, json: &str, merge: bool) -> Result<Selection> {
-        let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
-            Ok(blocks) => ClipBlocks {
-                blocks,
-                ..ClipBlocks::default()
-            },
-            Err(_) => {
-                serde_json::from_str(json).map_err(|e| EditError::Clipboard(e.to_string()))?
-            }
-        };
+    /// Paste internal content with the notes, styles, lists and parts it needs. Text from another
+    /// document takes the styles of this one where both have them (`mode` `None`), or looks as
+    /// it did; with [`PasteMode::Merge`] it takes the formatting at the caret and keeps the
+    /// emphasis it has.
+    pub(crate) fn paste_clip(
+        &mut self,
+        json: &str,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        self.paste_content(paste::parse_clip(json)?, mode)
+    }
+
+    /// As [`Self::paste_clip`].
+    pub(crate) fn paste_content(
+        &mut self,
+        mut clip: ClipBlocks,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        let added = self.unpack(&mut clip, mode == Some(section::PasteMode::Keep));
+        let merge = mode == Some(section::PasteMode::Merge);
         // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
         // undo step. Every reference gets a note of its own: two that name one note make a file
         // desktop word processors call damaged.
+        clip::tidy(&mut clip.blocks);
+        let comments = self.own_marks(&mut clip);
+        let how = clip_cells::How {
+            whole: clip.whole,
+            cells: clip.cells,
+        };
         let mut blocks = clip.blocks;
-        clip::tidy(&mut blocks);
         let mut maps = [self.doc.footnotes.clone(), self.doc.endnotes.clone()];
         let seed = self.id_seed;
         clip::own_notes(&mut blocks, &mut |endnote, old_id| {
@@ -5078,12 +5297,23 @@ impl Session {
             map.insert(id, content);
             Some(id)
         });
-        if maps[0] == self.doc.footnotes && maps[1] == self.doc.endnotes {
-            return self.paste_as(blocks, merge);
+        if maps[0] == self.doc.footnotes
+            && maps[1] == self.doc.endnotes
+            && comments.is_none()
+            && added.media.is_empty()
+            && added.styles.is_none()
+            && added.numbering.is_none()
+        {
+            return self.paste_sections(blocks, clip.sections, merge, how);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
         self.edit(|tx, sel| {
+            added.push(tx)?;
+            if let Some(new) = comments {
+                let old = tx.doc.comments.clone();
+                tx.push(Op::Comments { old, new })?;
+            }
             for (endnote, new) in [(false, foot), (true, end)] {
                 let old = if endnote {
                     tx.doc.endnotes.clone()
@@ -5096,7 +5326,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_as(blocks, merge);
+        let res = self.paste_sections(blocks, clip.sections, merge, how);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();
@@ -5115,7 +5345,7 @@ impl Session {
 
     /// Paste HTML (from browsers and other applications).
     pub fn paste_html(&mut self, html: &str) -> Result<Selection> {
-        self.paste_blocks(html::from_html(html))
+        self.paste_content(self.clip_of_page(&html::from_html(html)), None)
     }
 
     /// Paste plain text (one paragraph per line).
@@ -5149,25 +5379,29 @@ impl Session {
                 other => other,
             })
             .collect();
-        self.paste_blocks_inner(blocks, true)
+        self.paste_blocks_inner(blocks, true, clip_cells::How::default())
     }
 
-    fn paste_blocks(&mut self, blocks: Vec<Block>) -> Result<Selection> {
-        self.paste_blocks_inner(blocks, false)
-    }
-
+    /// Paste `blocks` at the selection. Paragraph formatting goes with the paragraph's mark: all
+    /// but the last pasted paragraph bring theirs, the last one joins the paragraph at the caret,
+    /// unless it was copied whole and nothing follows it here. With `keep_para_props` all of
+    /// them are formatted as the paragraph at the caret.
     pub(crate) fn paste_blocks_inner(
         &mut self,
         blocks: Vec<Block>,
         keep_para_props: bool,
+        how: clip_cells::How,
     ) -> Result<Selection> {
         let blocks = self.ready_to_paste(blocks);
+        if let Some(done) = self.paste_in_cells(&blocks, how, keep_para_props) {
+            return done;
+        }
         if !clip::flows(&blocks) {
             self.leave_floating_object();
             return self.edit(|tx, sel| {
                 let (a, b) = sel.ordered();
                 let at = tx.delete_range(a, b)?;
-                clip::insert(tx, at, blocks, keep_para_props)
+                clip::insert(tx, at, blocks, keep_para_props, how)
             });
         }
         let paras: Vec<Paragraph> = blocks
@@ -5188,7 +5422,21 @@ impl Session {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
             if paras.len() == 1 {
-                let atoms = para::flatten(&paras[0]);
+                let q = &paras[0];
+                let own = how.whole && !keep_para_props && q.props != ParaProps::default();
+                if own && tx.track.is_none() {
+                    // In an empty paragraph it is what it was.
+                    let (path, p, atoms) = tx.atoms(at.para)?;
+                    if para::len(&atoms) == 0 {
+                        let props = ParaProps {
+                            num: q.props.num.or(p.props.num),
+                            style: q.props.style.clone().or(p.props.style.clone()),
+                            ..q.props.clone()
+                        };
+                        tx.replace_para(&path, Paragraph { props, ..p })?;
+                    }
+                }
+                let atoms = para::flatten(q);
                 return Ok(Selection::caret(tx.insert_atoms(at, atoms)?));
             }
             let (path, p, mut atoms) = tx.atoms(at.para)?;
@@ -5200,6 +5448,9 @@ impl Session {
             let pasted = tx.mark_new(&first, at.offset, para::flatten(&paras[0]));
             first.extend(pasted);
             let mut first = para::with_atoms(&p, first);
+            if !keep_para_props {
+                first.props = paras[0].props.clone();
+            }
             tx.new_mark(&mut first.props);
             out.push(Block::Paragraph(first));
             for q in &paras[1..n - 1] {
@@ -5218,16 +5469,18 @@ impl Session {
             let last_src = &paras[n - 1];
             let mut last = tx.mark_new(&[], 0, para::flatten(last_src));
             let caret = para::len(&last);
-            last.extend(right);
             let last_props = if keep_para_props {
                 ParaProps {
                     unknown: Vec::new(),
                     num: last_src.props.num.or(p.props.num),
                     ..p.props.clone()
                 }
-            } else {
+            } else if how.whole && para::len(&right) == 0 {
                 last_src.props.clone()
+            } else {
+                p.props.clone()
             };
+            last.extend(right);
             out.push(Block::Paragraph(Paragraph {
                 props: last_props,
                 runs: para::rebuild(last),

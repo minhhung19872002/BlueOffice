@@ -170,6 +170,20 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
             let ext = anchor.child("ext").and_then(|e| emu(e, "cx", "cy"));
             let mut refs = Vec::new();
             anchor.descendants("chart", &mut refs);
+            let mut props = Vec::new();
+            if refs.len() == 1 {
+                anchor.descendants("cNvPr", &mut props);
+            }
+            let descr = (props.first().and_then(|p| p.attr("descr")))
+                .filter(|d| !d.is_empty())
+                .map(str::to_owned);
+            let mut frames = Vec::new();
+            if refs.len() == 1 {
+                anchor.descendants("graphicFrame", &mut frames);
+            }
+            let macro_name = (frames.first().and_then(|f| f.attr("macro")))
+                .filter(|m| !m.is_empty())
+                .map(str::to_owned);
             for c in refs {
                 let Some(id) = c.attr("id") else { continue };
                 let Some(crel) = drels.iter().find(|r| r.id == id) else {
@@ -177,11 +191,16 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
                 };
                 let part = resolve_target(&drawing, &crel.target);
                 if let Some(cp) = pkg.part(&part) {
-                    if let Some(mut chart) = parse_chart_space(&cp.data, &part) {
+                    let rels = || pkg.relationships(&part).unwrap_or_default();
+                    let get = |n: &str| pkg.part(n).map(|p| p.data.as_slice());
+                    let read = crate::chart_write::parse_styled_chart(&cp.data, &part, rels, get);
+                    if let Some(mut chart) = read {
                         chart.from = from;
                         chart.to = to;
                         (chart.from_off, chart.to_off) = (from_off, to_off);
                         chart.anchor = kind;
+                        chart.descr.clone_from(&descr);
+                        chart.macro_name.clone_from(&macro_name);
                         if kind != ChartAnchor::TwoCell {
                             chart.pos = pos;
                             chart.ext = ext;
@@ -297,7 +316,7 @@ pub(crate) fn anchor_cell(n: &Node) -> CellRef {
 }
 
 /// `xdr:colOff`, `xdr:rowOff` of a marker, EMU.
-fn anchor_offset(n: &Node) -> (i64, i64) {
+pub(crate) fn anchor_offset(n: &Node) -> (i64, i64) {
     let num = |name: &str| {
         n.child(name)
             .and_then(|c| c.text.trim().parse::<i64>().ok())
@@ -417,10 +436,12 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
                 }
             }
         }
+        let text_look = crate::chart_format::read_format(&dom, chart);
         // The text of an axis title (§21.1.2.3.9 rPr / §21.1.2.3.2 defRPr `sz`, `b`).
         let title_text = |ax: Option<&Node>, o: &mut bo_model::sheet::AxisOptions| {
             if let Some(t) = ax.and_then(|a| a.child("title")) {
                 (o.title_size, o.title_bold) = crate::chart_format::axis_title_text(t, &dom);
+                o.title_plain = crate::chart_format::plain_text(t, &text_look);
             }
         };
         let cat_title = cat.and_then(title_of);
@@ -502,6 +523,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         });
     }
     out.format = crate::chart_format::read_format(&dom, chart);
+    let title = chart.child("title");
+    out.format.title_plain = title.and_then(|t| crate::chart_format::plain_text(t, &out.format));
     if chart.child("title").is_none() && out.auto_title {
         crate::chart_format::automatic_title(&mut out.format, &dom);
     }
@@ -512,6 +535,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         );
         let mut ser = g.children.iter().filter(|c| c.name == "ser");
         match p.kind {
+            // The slice that stands for the second plot is one more.
+            ChartKind::OfPie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len() + 1),
             _ if pie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len()),
             ChartKind::Scatter => (p.series.iter()).any(|s| s.fill.is_none() && s.line.is_none()),
             _ => ser.any(|s| s.child("spPr").is_none()),
@@ -519,9 +544,15 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     };
     let groups = chart.child("plotArea").map(|pa| pa.children.iter());
     let groups = groups.into_iter().flatten();
-    let groups = groups.filter(|c| c.name.ends_with("Chart"));
-    out.format.auto_series = out.plots.iter().zip(groups).any(|(p, g)| plain(p, g));
+    let groups: Vec<&Node> = groups.filter(|c| c.name.ends_with("Chart")).collect();
+    out.format.auto_series = (out.plots.iter().zip(&groups)).any(|(p, g)| plain(p, g));
+    crate::chart_fx::read_looks(&mut out, &dom, chart, &groups);
     normalise(&mut out);
+    // No values beside a surface seen from above: as it is written.
+    let above = |p: &ChartPlot| crate::chart_write::seen_from_above(p);
+    if out.plots.first().is_some_and(above) && out.axes.val.label_pos.as_deref() == Some("none") {
+        out.axes.val.label_pos = None;
+    }
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
         out.legend = Some(l.val_of("legendPos").unwrap_or_else(|| "r".into()));
@@ -647,7 +678,18 @@ fn normalise_series(c: &mut Chart) {
         );
         for s in &mut p.series {
             if !line_like {
-                s.line_w = None;
+                // The border of filled shapes.
+                let usual = if fmt.outline_w == 0 {
+                    crate::chart_format::OUTLINE_W
+                } else {
+                    fmt.outline_w
+                };
+                let usual = match fmt.series_fill {
+                    bo_model::chart_style::SeriesFill::Outline => usual.max(19_050),
+                    _ => usual,
+                };
+                s.line_w = s.line_w.filter(|w| s.line.is_some() && *w != usual);
+                continue;
             }
             if fmt.auto_series && s.fill.is_none() && s.line.is_none() {
                 // Written without a colour: what it says itself is not that of the format.
@@ -683,8 +725,24 @@ fn normalise_series(c: &mut Chart) {
     }
 }
 
+/// A line chart that is a stock chart of other than three or four series (§21.2.2.198
+/// `CT_StockChart` holds no other number): high-low lines between lines that are not drawn.
+fn is_stock_of_lines(g: &Node) -> bool {
+    let sers = || g.children.iter().filter(|c| c.name == "ser");
+    let undrawn = |s: &Node| {
+        let ln = s.child("spPr").and_then(|p| p.child("ln"));
+        ln.is_some_and(|l| l.child("noFill").is_some())
+    };
+    g.name == "lineChart"
+        && g.child("hiLowLines").is_some()
+        && matches!(sers().count(), 1 | 2 | 5..)
+        && sers().all(undrawn)
+}
+
 fn parse_plot(g: &Node) -> ChartPlot {
+    let stock_of_lines = is_stock_of_lines(g);
     let kind = match g.name.as_str() {
+        _ if stock_of_lines => ChartKind::Stock,
         "barChart" | "bar3DChart" => ChartKind::Bar,
         "lineChart" | "line3DChart" => ChartKind::Line,
         "areaChart" | "area3DChart" => ChartKind::Area,
@@ -757,7 +815,7 @@ fn parse_plot(g: &Node) -> ChartPlot {
         gap_depth: percent("gapDepth", 500).filter(|v| *v != 150),
         of_pie,
         drop_lines: g.child("dropLines").is_some(),
-        hi_low_lines: g.child("hiLowLines").is_some() && g.name != "stockChart",
+        hi_low_lines: g.child("hiLowLines").is_some() && kind != ChartKind::Stock,
         secondary: false,
         three_d: g.name.contains("3D"),
         // Not a child of stock and surface groups.
@@ -778,12 +836,19 @@ fn parse_plot(g: &Node) -> ChartPlot {
                     .any(|n| n.child("bubble3D").is_some() && flag(n, "bubble3D"))),
         kind,
         bar_dir: g.val_of("barDir"),
-        grouping: g.val_of("grouping"),
+        grouping: g.val_of("grouping").filter(|_| !stock_of_lines),
         series: g
             .children
             .iter()
             .filter(|c| c.name == "ser")
-            .map(|c| parse_series(c, &g.name))
+            .map(|c| {
+                let group = if stock_of_lines {
+                    "stockChart"
+                } else {
+                    &g.name
+                };
+                parse_series(c, group)
+            })
             .collect(),
     }
 }

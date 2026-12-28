@@ -594,6 +594,19 @@
   }
 }
 
+.mathZone {
+  fill: none;
+  stroke: #8a8a8a;
+  stroke-width: 1px;
+}
+
+.mathSlot {
+  fill: none;
+  stroke: #777;
+  stroke-width: 1px;
+  stroke-dasharray: 1 2;
+}
+
 .textSel {
   fill: rgb(37 99 235 / 28%);
   stroke: none;
@@ -1091,15 +1104,42 @@
 }
 
 .selItem {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   /* WCAG 2.5.8 target size (24 CSS px) for each listed shape. */
   min-height: 24px;
   box-sizing: border-box;
-  padding: 4px 8px;
+  padding: 2px 2px 2px 8px;
   border-radius: 4px;
   cursor: pointer;
-  white-space: nowrap;
+}
+
+.selName {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  font: inherit;
+  white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.selEye {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+
+.selEye:hover {
+  background: var(--bo-surface-3, rgb(0 0 0 / 8%));
+}
+
+.selItem[data-hidden] .selName {
+  color: var(--bo-text-muted, #59636e);
 }
 
 .selItem:hover {
@@ -1272,4 +1312,13 @@
 
 .linkPrompt > * {
   pointer-events: auto;
+}
+
+/* The slide plays over its editor; presses go through to it. */
+.stagePreview {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
 }

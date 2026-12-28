@@ -167,7 +167,8 @@ pub struct ThemeDef {
     pub minor: &'static str,
 }
 
-/// The BlueOffice themes (own names, palettes and font pairs).
+/// The BlueOffice themes (own names, palettes and font pairs). The one table of the names and
+/// colours of all apps: BlueSlide takes its colour sets from it.
 pub const THEMES: &[ThemeDef] = &[
     ThemeDef {
         id: "ocean",
@@ -183,8 +184,8 @@ pub const THEMES: &[ThemeDef] = &[
         id: "bamboo",
         name: "BlueOffice Bamboo",
         colors: [
-            "000000", "FFFFFF", "23412B", "EEF3E8", "3C7D3A", "8DB03F", "C9A227", "7B5E3B",
-            "2F7F79", "A04E3A", "2F7F79", "7B5E3B",
+            "000000", "FFFFFF", "1E3B2A", "EEF4EC", "2E7D32", "9CCC65", "00897B", "FBC02D",
+            "6D4C41", "558B2F", "00695C", "4E342E",
         ],
         major: "Times New Roman",
         minor: "Times New Roman",
@@ -203,11 +204,181 @@ pub const THEMES: &[ThemeDef] = &[
         id: "slate",
         name: "BlueOffice Slate",
         colors: [
-            "000000", "FFFFFF", "2F3A44", "ECEFF1", "4F6D7A", "9AA5AE", "C5A880", "6B8F71",
-            "A86B6B", "56748F", "4F6D7A", "A86B6B",
+            "000000", "FFFFFF", "263238", "ECEFF1", "455A64", "78909C", "26A69A", "EF6C00",
+            "5E35B1", "9E9D24", "0277BD", "5E35B1",
         ],
         major: "Calibri",
         minor: "Calibri",
+    },
+    ThemeDef {
+        id: "harbor",
+        name: "BlueOffice Harbor",
+        colors: [
+            "000000", "FFFFFF", "14324F", "E8EEF4", "1B6CA8", "2BA3C4", "F2A541", "5C946E",
+            "8E6C8A", "D9534F", "1B6CA8", "6F5A8C",
+        ],
+        major: "Georgia",
+        minor: "Verdana",
+    },
+    ThemeDef {
+        id: "lotus",
+        name: "BlueOffice Lotus",
+        colors: [
+            "000000", "FFFFFF", "4A2040", "F7EEF3", "C2185B", "F48FB1", "7CB342", "FFB300",
+            "5C6BC0", "8D6E63", "AD1457", "6A1B9A",
+        ],
+        major: "Constantia",
+        minor: "Corbel",
+    },
+    ThemeDef {
+        id: "ember",
+        name: "BlueOffice Ember",
+        colors: [
+            "000000", "FFFFFF", "3E2723", "FBEFE6", "D84315", "FF8F00", "6D4C41", "C62828",
+            "8D6E63", "FFCA28", "BF360C", "795548",
+        ],
+        major: "Trebuchet MS",
+        minor: "Trebuchet MS",
+    },
+    ThemeDef {
+        id: "tide",
+        name: "BlueOffice Tide",
+        colors: [
+            "000000", "FFFFFF", "0B3C49", "E6F3F5", "0E7C86", "32A7B5", "7BC8A4", "F4B942",
+            "3D5A80", "E76F51", "0E7C86", "6B5B95",
+        ],
+        major: "Segoe UI",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "lantern",
+        name: "BlueOffice Lantern",
+        colors: [
+            "000000", "FFFFFF", "4A1C1C", "FDF3E3", "B3261E", "E08E1B", "F2C14E", "7A8450",
+            "9C4A2F", "5B3A5E", "B3261E", "7B4B94",
+        ],
+        major: "Palatino Linotype",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "granite",
+        name: "BlueOffice Granite",
+        colors: [
+            "000000", "FFFFFF", "2B2F36", "EDEFF2", "3F5E8C", "8A9BB0", "B0894F", "5E7F73",
+            "7B5E7B", "A34A4A", "2F5FA8", "6E5494",
+        ],
+        major: "Bahnschrift",
+        minor: "Segoe UI",
+    },
+    ThemeDef {
+        id: "meadow",
+        name: "BlueOffice Meadow",
+        colors: [
+            "000000", "FFFFFF", "234E2C", "F3F7E9", "5B8C2A", "A3B84C", "2F8F83", "E3B23C",
+            "C8693D", "6A7FB2", "2B7A4B", "6D5A8D",
+        ],
+        major: "Cambria",
+        minor: "Cambria",
+    },
+    ThemeDef {
+        id: "saffron",
+        name: "BlueOffice Saffron",
+        colors: [
+            "000000", "FFFFFF", "4B3207", "FFF6DD", "D68A00", "F2B632", "A6611A", "6B8E4E",
+            "3E7CB1", "B5483A", "A65E00", "7A5C99",
+        ],
+        major: "Candara",
+        minor: "Constantia",
+    },
+    ThemeDef {
+        id: "orchid",
+        name: "BlueOffice Orchid",
+        colors: [
+            "000000", "FFFFFF", "3A2352", "F4EEF9", "7B3FA0", "B07CC6", "D65A9A", "4C8BB5",
+            "5FA37A", "E0A03B", "6A2C91", "A0457A",
+        ],
+        major: "Candara",
+        minor: "Candara",
+    },
+    ThemeDef {
+        id: "coral",
+        name: "BlueOffice Coral",
+        colors: [
+            "000000", "FFFFFF", "5A2331", "FFF0EC", "E4572E", "F28F79", "2E8C9A", "F3C65F",
+            "7D5BA6", "5F9E6E", "C43D18", "7D4E8C",
+        ],
+        major: "Verdana",
+        minor: "Verdana",
+    },
+    ThemeDef {
+        id: "indigo",
+        name: "BlueOffice Indigo",
+        colors: [
+            "000000", "FFFFFF", "1F2457", "ECEEFA", "3843A8", "6F7BDB", "2A9DB5", "E39A3B",
+            "B1497B", "5A9C5E", "3843A8", "7A3E9D",
+        ],
+        major: "Tahoma",
+        minor: "Tahoma",
+    },
+    ThemeDef {
+        id: "terracotta",
+        name: "BlueOffice Terracotta",
+        colors: [
+            "000000", "FFFFFF", "47281C", "F8EEE7", "B1532D", "D98E62", "7F8F55", "3F7F86",
+            "C9A13B", "7B4A57", "9A431F", "6C557F",
+        ],
+        major: "Georgia",
+        minor: "Georgia",
+    },
+    ThemeDef {
+        id: "frost",
+        name: "BlueOffice Frost",
+        colors: [
+            "000000", "FFFFFF", "24435C", "EFF6FA", "4A90B8", "8FC1DA", "5FB3A8", "A7B8C4",
+            "7484C4", "D98C5F", "2C78A6", "6C6FB0",
+        ],
+        major: "Corbel",
+        minor: "Corbel",
+    },
+    ThemeDef {
+        id: "cacao",
+        name: "BlueOffice Cacao",
+        colors: [
+            "000000", "FFFFFF", "33211A", "F5EFE8", "6F4530", "A47551", "C9A66B", "7C8B5A",
+            "4F7480", "A24A3C", "7F4A2B", "6A4C74",
+        ],
+        major: "Palatino Linotype",
+        minor: "Palatino Linotype",
+    },
+    ThemeDef {
+        id: "lagoon",
+        name: "BlueOffice Lagoon",
+        colors: [
+            "000000", "FFFFFF", "073B4C", "E4F7F6", "118A8F", "3CC2B5", "F2C94C", "EF7F5B",
+            "2F6DB5", "8A63B8", "0B7A80", "7552A3",
+        ],
+        major: "Segoe UI",
+        minor: "Calibri",
+    },
+    ThemeDef {
+        id: "dusk",
+        name: "BlueOffice Dusk",
+        colors: [
+            "000000", "FFFFFF", "2C2447", "F1EEF6", "5D4E9C", "9A86C9", "D9779A", "E6A15C",
+            "4B8FA6", "6D9E72", "5546A0", "9B4F86",
+        ],
+        major: "Constantia",
+        minor: "Calibri",
+    },
+    ThemeDef {
+        id: "citrus",
+        name: "BlueOffice Citrus",
+        colors: [
+            "000000", "FFFFFF", "3B4A0F", "F9FBE7", "8AA612", "D3C321", "F29F2E", "E2622B",
+            "3E9C78", "3D7EA6", "647A00", "8B5A8F",
+        ],
+        major: "Trebuchet MS",
+        minor: "Arial",
     },
 ];
 
@@ -234,10 +405,22 @@ pub const STYLE_SETS: &[StyleSetDef] = &[
         heading_before: 240,
     },
     StyleSetDef {
+        id: "snug",
+        after: 60,
+        line: 252,
+        heading_before: 300,
+    },
+    StyleSetDef {
         id: "balanced",
         after: 120,
         line: 276,
         heading_before: 360,
+    },
+    StyleSetDef {
+        id: "roomy",
+        after: 180,
+        line: 312,
+        heading_before: 420,
     },
     StyleSetDef {
         id: "airy",
@@ -406,6 +589,21 @@ fn themed_styles(sheet: &StyleSheet, t: &ThemeDef) -> StyleSheet {
 
 /// `sheet` with the spacing of style set `set` (Normal created when missing).
 fn spaced_styles(sheet: &StyleSheet, set: &StyleSetDef) -> StyleSheet {
+    let mut out = with_spacing(sheet, None, Some(set.after), Some(set.line));
+    if let Some(h) = out.styles.iter_mut().find(|s| s.id == "Heading1") {
+        h.ppr.space_before = Some(Twips(set.heading_before));
+    }
+    out
+}
+
+/// The default paragraph style with this spacing (§17.3.1.33; `None`: what the document
+/// defaults say); one is made when there is none.
+fn with_spacing(
+    sheet: &StyleSheet,
+    before: Option<i32>,
+    after: Option<i32>,
+    line: Option<u32>,
+) -> StyleSheet {
     let mut out = sheet.clone();
     let found = out
         .styles
@@ -418,17 +616,16 @@ fn spaced_styles(sheet: &StyleSheet, set: &StyleSetDef) -> StyleSheet {
         0
     });
     let p = &mut out.styles[normal].ppr;
-    p.space_after = Some(Twips(set.after));
-    p.line_spacing = Some(LineSpacing::Auto(set.line));
-    if let Some(h) = out.styles.iter_mut().find(|s| s.id == "Heading1") {
-        h.ppr.space_before = Some(Twips(set.heading_before));
-    }
+    p.space_before = before.map(Twips);
+    p.space_after = after.map(Twips);
+    p.line_spacing = line.map(LineSpacing::Auto);
     out
 }
 
 /// Look of a heading-like style in a document style set: size (half-points), bold, all
 /// capitals (§17.3.2.5 caps), character spacing (twips, §17.3.2.35).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HeadLook {
     /// Font size in half-points.
     pub size: u32,
@@ -510,20 +707,39 @@ pub const DOC_STYLE_SETS: &[DocStyleSetDef] = &[
     },
 ];
 
+/// Id and name (§17.7.4.17) of the styles a document style set restyles, in the order of its looks.
+const HEADS: [(&str, &str); 3] = [
+    ("Title", "Title"),
+    ("Heading1", "heading 1"),
+    ("Heading2", "heading 2"),
+];
+
+/// How Title, Heading 1 and Heading 2 look in `sheet` now, inherited formatting included: what
+/// "Save as a New Style Set" keeps.
+#[must_use]
+pub fn head_looks(sheet: &StyleSheet) -> [HeadLook; 3] {
+    HEADS.map(|(id, _)| {
+        let (_, r) = sheet.resolve_paragraph(id);
+        HeadLook {
+            // §17.3.2.38: 10 points when nothing gives a size.
+            size: r.size.map_or(20, |s| s.0),
+            bold: r.bold == Some(true),
+            caps: r.caps == Some(true),
+            spacing: r.spacing.map_or(0, |s| s.0),
+        }
+    })
+}
+
 /// `sheet` with the Title / Heading 1 / Heading 2 looks of document style set `set`
 /// (missing styles are added, based on Normal, followed by Normal; §17.7.4.17).
-fn styled_heads(sheet: &StyleSheet, set: &DocStyleSetDef) -> StyleSheet {
+fn styled_heads(sheet: &StyleSheet, heads: [HeadLook; 3]) -> StyleSheet {
     let mut out = sheet.clone();
     let normal = out
         .styles
         .iter()
         .find(|s| s.kind == StyleKind::Paragraph && s.is_default)
         .map(|s| s.id.clone());
-    for (id, name, l) in [
-        ("Title", "Title", set.title),
-        ("Heading1", "heading 1", set.heading1),
-        ("Heading2", "heading 2", set.heading2),
-    ] {
+    for ((id, name), l) in HEADS.into_iter().zip(heads) {
         let i = if let Some(i) = out.styles.iter().position(|s| s.id == id) {
             i
         } else {
@@ -709,6 +925,14 @@ impl Session {
         self.design_op(old, new)
     }
 
+    /// The look new shapes start with, one undo step.
+    pub(crate) fn apply_shape_defaults(&mut self, set: bo_model::ShapeDefaults) -> Result<()> {
+        let old = (self.doc.design.clone(), self.doc.theme_fonts.clone());
+        let mut new = old.clone();
+        new.0.shape_defaults = set;
+        self.design_op(old, new)
+    }
+
     /// Apply BlueOffice theme `id` (theme part, theme fonts, heading colours and
     /// fonts) in one undo step.
     pub fn apply_theme(&mut self, id: &str) -> Result<()> {
@@ -769,9 +993,30 @@ impl Session {
             .find(|s| s.id == id)
             .ok_or(EditError::BadPath)?;
         let styles = spaced_styles(&self.doc.styles, set);
+        self.restyle(styles, Some(set.id))
+    }
+
+    /// Paragraph Spacing › Custom: the spacing of the default paragraph style, before and after
+    /// in twips and the line in 240ths (§17.3.1.33); `None` everywhere takes it off again, so
+    /// that the document defaults hold.
+    pub fn set_default_spacing(
+        &mut self,
+        before: Option<i32>,
+        after: Option<i32>,
+        line: Option<u32>,
+    ) -> Result<()> {
+        // The widest spacing and the lines word processors take: 1584 pt and 132 lines.
+        let points = |v: Option<i32>| v.map(|v| v.clamp(0, 31_680));
+        let line = line.map(|v| v.clamp(1, 31_680));
+        let styles = with_spacing(&self.doc.styles, points(before), points(after), line);
+        self.restyle(styles, None)
+    }
+
+    /// Put `styles` and the name of their spacing set in, one undo step.
+    fn restyle(&mut self, styles: StyleSheet, set: Option<&str>) -> Result<()> {
         let old = (self.doc.design.clone(), self.doc.theme_fonts.clone());
         let mut new = old.clone();
-        new.0.style_set = Some(set.id.to_owned());
+        new.0.style_set = set.map(str::to_owned);
         self.edit(|tx, sel| {
             if styles != tx.doc.styles {
                 tx.push(Op::Styles {
@@ -796,7 +1041,17 @@ impl Session {
             .iter()
             .find(|s| s.id == id)
             .ok_or(EditError::BadPath)?;
-        let styles = styled_heads(&self.doc.styles, set);
+        self.apply_head_looks([set.title, set.heading1, set.heading2])
+    }
+
+    /// Give Title, Heading 1 and Heading 2 these looks (an own style set; one undo step).
+    pub fn apply_head_looks(&mut self, mut heads: [HeadLook; 3]) -> Result<()> {
+        for l in &mut heads {
+            // Sizes of 1 to 1638 points and character spacing of up to 1584.
+            l.size = l.size.clamp(2, 3276);
+            l.spacing = l.spacing.clamp(-31_680, 31_680);
+        }
+        let styles = styled_heads(&self.doc.styles, heads);
         if styles == self.doc.styles {
             return Ok(());
         }
@@ -1241,10 +1496,10 @@ mod tests {
         assert_eq!(d.theme_fonts.major_latin, "Times New Roman");
         let xml = d.design.theme_xml.as_deref().unwrap();
         assert!(xml.contains("name=\"BlueOffice Bamboo\""));
-        assert!(xml.contains("<a:accent1><a:srgbClr val=\"3C7D3A\"/></a:accent1>"));
+        assert!(xml.contains("<a:accent1><a:srgbClr val=\"2E7D32\"/></a:accent1>"));
         // Heading 1 takes accent 1 and the major font; Normal the minor font.
         let h1 = d.style("Heading1").unwrap();
-        assert_eq!(h1.rpr.color, Color::from_hex("3C7D3A"));
+        assert_eq!(h1.rpr.color, Color::from_hex("2E7D32"));
         assert_eq!(h1.rpr.theme_ascii.as_deref(), Some("majorHAnsi"));
         assert_eq!(
             d.style("Normal").unwrap().rpr.theme_ascii.as_deref(),
@@ -1266,6 +1521,27 @@ mod tests {
             Some(Twips(480))
         );
         assert!(s.apply_theme("nope").is_err());
+        // Custom spacing, and none of its own again.
+        s.set_default_spacing(Some(60), Some(140), Some(300))
+            .unwrap();
+        let p = &s.doc().style("Normal").unwrap().ppr;
+        assert_eq!(
+            (p.space_before, p.space_after, p.line_spacing),
+            (
+                Some(Twips(60)),
+                Some(Twips(140)),
+                Some(LineSpacing::Auto(300))
+            )
+        );
+        assert_eq!(s.doc().design.style_set, None);
+        s.set_default_spacing(None, None, None).unwrap();
+        let p = &s.doc().style("Normal").unwrap().ppr;
+        assert_eq!((p.space_after, p.line_spacing), (None, None));
+        assert!(s.undo());
+        assert_eq!(
+            s.doc().style("Normal").unwrap().ppr.space_after,
+            Some(Twips(140))
+        );
     }
 
     #[test]
@@ -1278,6 +1554,12 @@ mod tests {
         assert_eq!(h1.rpr.bold, Some(true));
         assert_eq!(h1.rpr.caps, Some(true));
         assert_eq!(h1.rpr.spacing, Some(Twips(10)));
+        // The looks are read back as they were put in, and put in again they change nothing.
+        let looks = head_looks(&s.doc().styles);
+        assert_eq!(looks[1], look(28, true, true, 10));
+        let same = s.doc().styles.clone();
+        s.apply_head_looks(looks).unwrap();
+        assert_eq!(s.doc().styles, same);
         assert_eq!(
             s.doc().style("Title").unwrap().rpr.size,
             Some(HalfPoints(52))
@@ -1291,6 +1573,12 @@ mod tests {
 
     #[test]
     fn every_theme_part_parses() {
+        // Each theme has its own name and its own palette.
+        for (i, a) in THEMES.iter().enumerate() {
+            for b in &THEMES[..i] {
+                assert!(a.id != b.id && a.name != b.name && a.colors != b.colors);
+            }
+        }
         for t in THEMES {
             let xml = theme_xml(t);
             let th =

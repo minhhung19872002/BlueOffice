@@ -17,27 +17,34 @@ pub mod action;
 pub mod album;
 pub mod anim_build;
 pub mod anim_text;
+pub mod arrange;
 mod autocorrect;
 pub mod background;
+pub mod background_styles;
 pub mod build;
 pub mod bullets;
 pub mod chart;
+pub(crate) mod chart_book;
 pub mod chart_kinds;
 pub mod chart_source;
 pub mod clip;
 pub mod clip_xfer;
 pub mod collab;
+mod comment_copy;
 pub mod comments;
 pub mod connect;
+mod copy_timing;
 mod cover;
 pub mod defaults;
 pub mod designer;
 pub mod draw;
 mod duplicate;
 pub mod effects;
-mod equation;
+pub(crate) mod equation;
 mod fill_placeholder;
+pub(crate) mod fit;
 mod font_scale;
+pub(crate) mod for_charts;
 pub mod freeform;
 pub mod geom;
 pub mod guides;
@@ -48,7 +55,10 @@ mod ink_convert;
 pub mod ink_recognize;
 mod inspect_cmd;
 pub mod keep_source;
+mod layout_look;
 pub mod master;
+pub mod master_elements;
+pub mod math;
 pub mod media;
 pub mod media_playback;
 pub mod model3d;
@@ -58,6 +68,7 @@ pub mod ole;
 pub mod ops;
 pub mod outline;
 pub mod page_master;
+mod para_move;
 pub mod picture;
 mod picture_style;
 pub mod present;
@@ -77,25 +88,32 @@ pub mod show;
 pub mod smartart;
 mod solid;
 pub mod spell;
+mod standard_layouts;
 pub mod style_cmds;
 pub mod table;
 pub mod table_cmds;
 pub mod tabs;
 pub mod text;
+pub mod text_fx;
 pub mod textures;
+mod theme_library;
 mod theme_look;
 mod theme_media;
+mod theme_parts;
 mod to_smartart;
 mod turn;
 mod typed_lang;
 pub mod video;
+pub mod view_props;
 pub mod views;
 pub mod zoom;
+mod zoom_paste;
 mod zoom_summary;
 
 use crate::{DocInfo, Engine, EngineError};
 use bo_model::slide::{Fill, Presentation, Rel, RunProps, ShapeNode, TextBody, TextRun, Xfrm};
 use bo_pptx::inherit::{chain, clr_map_of, theme_of, Level, TextStyleStack};
+use bo_pptx::own_parts::{is_frame_part, Copier};
 use geom::{
     find, handles, hit_test, map_box, node_xfrm, place_slide, pointer_angle, resize_box, BoxR,
     Handle, HandleKind, Placed, Rect, EMU_PT,
@@ -424,6 +442,11 @@ pub enum SlideCommand {
         /// `[start, end]` UTF-16 offsets; `None` = the current text selection.
         #[serde(default)]
         range: Option<[usize; 2]>,
+    },
+    /// Move the paragraphs of the text selection one place up or down (Alt+Shift+↑ / ↓).
+    MoveParagraphs {
+        /// Towards the first paragraph.
+        up: bool,
     },
     /// Format painter, first half: remember the character formatting at the caret (or of the
     /// selected text) and, with a shape selected, its fill, outline and effects (§20.1.2.2.35
@@ -759,10 +782,13 @@ pub enum SlideCommand {
         /// New 0-based position of the effect.
         to: usize,
     },
-    /// Animation painter: give each selected shape the effects of shape `from` (appended).
+    /// Animation painter: give each selected shape the effects of shape `from` in place of its own.
     CopyAnimations {
         /// Shape id (`cNvPr@id`) whose effects are copied.
         from: u32,
+        /// 0-based slide of that shape; `None` = the current one.
+        #[serde(default)]
+        slide: Option<usize>,
     },
     /// What the slide show needs to play `slide` (layers, effects, media); read-only.
     Show {
@@ -875,7 +901,8 @@ pub enum SlideCommand {
         /// LaTeX rather than UnicodeMath.
         #[serde(default)]
         latex: bool,
-        /// Box in points (default: the middle of the slide, as large as the equation).
+        /// Box in points. Default: in the text being edited or of the selected shape, else a box
+        /// of its own near the middle of the slide.
         #[serde(default)]
         rect: Option<Rect>,
     },
@@ -1016,6 +1043,13 @@ pub enum SlideCommand {
         /// Right to left.
         #[serde(default)]
         rtl: Option<bool>,
+        /// Only this layout.
+        #[serde(default)]
+        layout: Option<String>,
+        /// `colors` / `styles`: this layout in every colouring or look; `layout` of an answer is
+        /// the name of the colouring or look then.
+        #[serde(default)]
+        of: Option<String>,
     },
     /// Change type, title, legend or data of chart `id` (default: the selected one).
     SetChart {
@@ -1121,6 +1155,23 @@ impl SlideCommand {
             _ => false,
         }
     }
+    /// Commands that keep the caret in an equation.
+    fn keeps_math(&self) -> bool {
+        matches!(
+            self,
+            SlideCommand::State
+                | SlideCommand::HistoryLen
+                | SlideCommand::MergeHistory { .. }
+                | SlideCommand::CommentList
+                | SlideCommand::SelectionPicture
+                | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::HeaderFooterInfo
+                | SlideCommand::Undo
+                | SlideCommand::Redo
+        )
+    }
+
     /// Commands that keep the text selection of the shape being edited.
     fn keeps_text_selection(&self) -> bool {
         matches!(
@@ -1130,12 +1181,15 @@ impl SlideCommand {
                 | SlideCommand::MergeHistory { .. }
                 | SlideCommand::SetText { .. }
                 | SlideCommand::FormatText { .. }
+                | SlideCommand::MoveParagraphs { .. }
                 | SlideCommand::CopyFormat
                 | SlideCommand::PasteFormat
                 | SlideCommand::HeaderFooterInfo
                 | SlideCommand::CommentList
                 | SlideCommand::SelectionPicture
                 | SlideCommand::ShapeBoxes
+                | SlideCommand::Equation { .. }
+                | SlideCommand::InsertEquation { .. }
                 | SlideCommand::TextSelect { .. }
                 | SlideCommand::TextHit { .. }
                 | SlideCommand::CellTextHit { .. }
@@ -1164,6 +1218,7 @@ impl SlideCommand {
                 | SlideCommand::TableFill { .. }
                 | SlideCommand::TableOptions { .. }
                 | SlideCommand::FormatText { .. }
+                | SlideCommand::MoveParagraphs { .. }
                 | SlideCommand::CopyFormat
                 | SlideCommand::PasteFormat
                 | SlideCommand::CommentList
@@ -1182,9 +1237,14 @@ impl SlideCommand {
     }
 }
 
-/// Add or replace a package part; a new table styles part is also related
-/// from the presentation part (ECMA-376 Part 1, §13.3.11).
+/// Add or replace the table styles part (ECMA-376 Part 1, §13.3.11).
 fn ensure_part(tx: &mut Tx<'_>, part: bo_model::slide::RawPart) -> R<()> {
+    ensure_part_as(tx, part, "tableStyles")
+}
+
+/// Add or replace a package part; a new one is also related from the presentation part by a
+/// relationship of the type `rel`.
+fn ensure_part_as(tx: &mut Tx<'_>, part: bo_model::slide::RawPart, rel: &str) -> R<()> {
     if let Some(i) = tx
         .pres
         .parts
@@ -1222,7 +1282,7 @@ fn ensure_part(tx: &mut Tx<'_>, part: bo_model::slide::RawPart) -> R<()> {
         };
         after.rels.push(Rel {
             id,
-            rel_type: format!("{}tableStyles", bo_pptx::RELATIONSHIP_NS),
+            rel_type: format!("{}{rel}", bo_pptx::RELATIONSHIP_NS),
             target,
             external: false,
         });
@@ -1366,12 +1426,23 @@ pub struct ShapeInfo {
     /// It holds an equation (`a14:m`, [MS-ODRAWXML]) — CORE-UI-008.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub equation: bool,
+    /// A line with two ends (§20.1.8.38 headEnd, §20.1.8.57 tailEnd are drawn on it).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub open_line: bool,
 }
 
 /// The shape's text holds an equation: an `a14:m` Office Math zone in a paragraph
-/// ([MS-ODRAWXML]).
-fn has_equation(n: &ShapeNode) -> bool {
-    matches!(n, ShapeNode::Shape(s) if bo_pptx::equation_shape::is_equation(s))
+/// ([MS-ODRAWXML]); of a table the cell that is edited.
+fn has_equation(n: &ShapeNode, cell: Option<(usize, usize)>) -> bool {
+    use bo_pptx::equation_shape::is_equation;
+    match (n, cell) {
+        (ShapeNode::Shape(s), _) => is_equation(s),
+        (ShapeNode::Frame(f), Some(rc)) => match &f.content {
+            bo_model::slide::GraphicContent::Table(t) => is_equation(&cell_shape(t, rc)),
+            bo_model::slide::GraphicContent::Other(_) => false,
+        },
+        _ => false,
+    }
 }
 
 /// A slide layout new slides can be based on.
@@ -1420,6 +1491,12 @@ pub struct SlideEditResult {
     /// Empty placeholders of the current slide (drawn as dashed outlines); on a handout /
     /// notes master page every placeholder, the filled ones of kind `filled`.
     pub placeholders: Vec<BoxR>,
+    /// The presentation has ink.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_ink: bool,
+    /// Ink is left out of the slides (`hideInk`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_ink: bool,
     /// Type of each of [`SlideEditResult::placeholders`] (§19.7.10 ST_PlaceholderType:
     /// `title`, `ctrTitle`, `subTitle`, `body`, `obj`, …), for their prompt text.
     pub placeholder_kinds: Vec<String>,
@@ -1480,12 +1557,24 @@ pub struct SlideEditResult {
     /// Text being edited inside a shape: selection, caret and highlight.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_edit: Option<rich::TextEditOut>,
+    /// The caret inside an equation typed in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math: Option<math::SlideMath>,
+    /// The gallery of `mathStructures`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structures: Option<Vec<crate::edit::MathSection>>,
     /// Table being edited: cells and selection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<table::TableOut>,
     /// Table Design and Table Layout of the selected table (its frame or cells of it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_format: Option<table_cmds::TableFormat>,
+    /// Grid and guides of the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_props: Option<view_props::ViewProps>,
+    /// `regroup` has something to do.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_regroup: bool,
     /// Table style gallery (`tableStyles`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_styles: Option<Vec<table_cmds::TableStyleOut>>,
@@ -1555,6 +1644,8 @@ pub struct SlideEditResult {
     pub presenting: Option<present::PresentOut>,
     /// Comment threads of the current slide ([MS-PPTX] modern comments).
     pub comments: Vec<comments::ThreadOut>,
+    /// Any slide has a comment.
+    pub deck_comments: bool,
     /// Check document report (`inspect` and the inspector commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inspection: Option<Box<crate::inspect::Report>>,
@@ -1618,6 +1709,9 @@ pub struct SlideEditResult {
     /// Answer of `paintPalette`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint_palette: Option<Box<shape_paint::PaintPalette>>,
+    /// Answer of `layoutPreviews`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout_previews: Option<Vec<layout_look::LayoutPreview>>,
     /// Answer of `backgroundFormat`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background_format: Option<Box<background::BackgroundFormat>>,
@@ -1667,6 +1761,8 @@ struct Txn {
     after: SlideSel,
     /// Typing in (slide, shape): later typing there joins this transaction.
     typing: Option<(usize, u32, u8)>,
+    /// A setting of the view: it can be undone but leaves the deck as saved as it was.
+    view_only: bool,
 }
 
 /// A history state that is being written to a file.
@@ -1682,6 +1778,8 @@ pub struct SlideEditor {
     undo: Vec<Txn>,
     redo: Vec<Txn>,
     next_txn: u64,
+    /// Text of edits up to here has the scale it needs.
+    fit_seen: fit::Seen,
     saved: u64,
     /// The state being written to a file.
     saving: Option<SlidePoint>,
@@ -1689,6 +1787,8 @@ pub struct SlideEditor {
     views: u32,
     /// Text selection while a shape's text is edited.
     text: Option<rich::TextSel>,
+    /// The caret inside an equation.
+    math: Option<math::Caret>,
     /// Selected cells while a table is edited.
     table: Option<table::TableSel>,
     /// Hyperlinks followed in the running show ([`bo_pptx::link_key`]).
@@ -1705,6 +1805,8 @@ pub struct SlideEditor {
     painter: Option<Painter>,
     /// The copies `duplicate` made last, while they stay selected.
     duplicated: Option<duplicate::Copies>,
+    /// The shapes of the groups taken apart, the latest last (`regroup`).
+    ungrouped: Vec<Vec<u32>>,
     /// Corrections made while typing.
     corrections: autocorrect::Corrections,
     /// Review > Hide Ink: ink content parts are left out of the slides, thumbnails and the
@@ -1791,6 +1893,8 @@ struct Outcome {
     /// A preserved part changed (a diagram's or chart's parts: what the current slide shows may
     /// have changed although no shape did).
     parts: bool,
+    /// The command only brought copies of shapes: their text keeps the scale it has.
+    copies: bool,
     preview: Option<Preview>,
     hits: Option<Vec<u32>>,
     shape_boxes: Option<ShapeBoxes>,
@@ -1833,6 +1937,7 @@ impl Outcome {
                         || before.masters != after.masters
                         || before.layouts != after.layouts
                         || before.slide_size != after.slide_size
+                        || before.first_number != after.first_number
                         || before.default_text_style != after.default_text_style;
                 }
                 _ => {
@@ -1847,7 +1952,15 @@ impl Outcome {
 
 impl SlideEditor {
     fn state_id(&self) -> u64 {
-        self.undo.last().map_or(0, |t| t.id)
+        let last = self.undo.iter().rev().find(|t| !t.view_only);
+        last.map_or(0, |t| t.id)
+    }
+
+    /// The steps after the first `depth` only set the view.
+    fn mark_view_only(&mut self, depth: usize) {
+        for t in self.undo.iter_mut().skip(depth) {
+            t.view_only = true;
+        }
     }
 
     /// Mark the current state as saved.
@@ -1885,6 +1998,7 @@ impl SlideEditor {
         }
         let placed = place_slide(pres, self.sel.slide);
         self.sel.ids.retain(|id| find(&placed, *id).is_some());
+        self.math_clamp(pres);
         if let Some(t) = self.text {
             self.text = edit_text(pres, self.sel.slide, t).map(|s| {
                 let n = s.chars().count();
@@ -1947,6 +2061,7 @@ impl SlideEditor {
                             before,
                             after: sel.clone(),
                             typing,
+                            view_only: false,
                         });
                     }
                     self.redo.clear();
@@ -1970,6 +2085,7 @@ impl SlideEditor {
                 first.after = t.after;
                 // The joined step keeps the newest id (saved-state tracking).
                 first.id = t.id;
+                first.view_only &= t.view_only;
             }
             first.typing = None;
             self.undo.push(first);
@@ -2676,6 +2792,61 @@ fn cmd_delete(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     Ok(())
 }
 
+/// `n`, a copy of a shape of the same slide, with chart and diagram parts of its own.
+fn with_own_parts(tx: &mut Tx<'_>, slide: usize, n: ShapeNode) -> R<ShapeNode> {
+    let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
+    let from = &s.info.rels;
+    if !from.iter().any(is_frame_part) {
+        return Ok(n);
+    }
+    let owner = s.info.part_name.as_str();
+    let mut rels = from.clone();
+    let mut taken = Vec::new();
+    let mut copier = Copier {
+        parts: &tx.pres.parts,
+        name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
+        new: Vec::new(),
+    };
+    let map = copier.frames(&clip::rel_ids(&n), (owner, from), owner, &mut rels);
+    let new = copier.new;
+    if map.is_empty() {
+        return Ok(n);
+    }
+    add_parts(tx, new)?;
+    tx.fields(slide, |f| f.rels = rels)?;
+    Ok(clip::remap_rels(&n, &map))
+}
+
+/// Adds parts to the package.
+fn add_parts(tx: &mut Tx<'_>, insert: Vec<bo_model::slide::RawPart>) -> R<()> {
+    if insert.is_empty() {
+        return Ok(());
+    }
+    tx.op(SlideOp::Parts {
+        index: tx.pres.parts.len(),
+        remove: vec![],
+        insert,
+    })?;
+    Ok(())
+}
+
+/// A copy of slide `s` of this deck, with chart and diagram parts of its own.
+fn copied_slide(tx: &mut Tx<'_>, s: &bo_model::slide::Slide) -> R<bo_model::slide::Slide> {
+    let mut copy = build::duplicate_slide(tx.pres, s);
+    let mut taken = Vec::new();
+    let mut copier = Copier {
+        parts: &tx.pres.parts,
+        name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
+        new: Vec::new(),
+    };
+    copier.slide(&s.info.part_name, &mut copy.info.rels);
+    let mut new = copier.new;
+    comment_copy::give_ids(tx.pres, std::slice::from_mut(&mut copy), &[]);
+    comment_copy::name_slide(&copy, s.slide_id, &mut new);
+    add_parts(tx, new)?;
+    Ok(copy)
+}
+
 fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let items: Vec<Placed> = selected(&placed, &sel.ids).into_iter().cloned().collect();
@@ -2684,16 +2855,26 @@ fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R
     }
     let mut next = next_shape_id(tx.pres, sel.slide);
     let mut new_ids = Vec::new();
+    // What they do in the show goes with the copies.
+    let all: Vec<_> = (items.iter().rev())
+        .map(|p| node_clone(tx.pres, sel.slide, &p.path))
+        .collect::<Result<_, _>>()?;
+    let timing = copy_timing::take(tx.pres, sel.slide, &all);
+    let mut ids = Vec::new();
     for p in items.iter().rev() {
-        let mut n = node_clone(tx.pres, sel.slide, &p.path)?;
+        let n = node_clone(tx.pres, sel.slide, &p.path)?;
+        let mut n = with_own_parts(tx, sel.slide, n)?;
         apply_box(tx.pres, sel.slide, &mut n, p, &p.b.translated(dx, dy));
         renumber(&mut n, &mut next);
+        ids.extend(copy_timing::ids_of(std::slice::from_ref(&n)));
         if let Some(nv) = n.nv() {
             new_ids.push(nv.id);
         }
         let (last, parent) = p.path.split_last().ok_or(OpError::NoContainer)?;
         tx.insert_nodes(sel.slide, parent, last + 1, vec![n])?;
     }
+    let ids: Vec<_> = copy_timing::ids_of(&all).into_iter().zip(ids).collect();
+    copy_timing::give(tx, sel.slide, &timing, &ids, &[])?;
     new_ids.reverse();
     sel.ids = new_ids;
     Ok(())
@@ -2824,7 +3005,8 @@ fn cmd_group(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     Ok(())
 }
 
-fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
+/// `parts`: the shapes each group had, for `regroup`.
+fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel, parts: &mut Vec<Vec<u32>>) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let groups: Vec<Placed> = selected(&placed, &sel.ids)
         .into_iter()
@@ -2848,6 +3030,7 @@ fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
         // The group's flips move onto its children (§20.1.7.6 xfrm flipH/flipV).
         let gx = node.props.xfrm.clone().unwrap_or_default();
         let (fh, fv) = (gx.flip_h.unwrap_or(false), gx.flip_v.unwrap_or(false));
+        let first = new_sel.len();
         let mut kids = Vec::new();
         for (i, mut c) in node.children.into_iter().enumerate() {
             if fh || fv {
@@ -2866,6 +3049,7 @@ fn cmd_ungroup(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
             }
             kids.push(c);
         }
+        parts.push(new_sel[first..].to_vec());
         let (last, parent) = g.path.split_last().ok_or(OpError::NoContainer)?;
         tx.remove_node(sel.slide, &g.path)?;
         tx.insert_nodes(sel.slide, parent, *last, kids)?;
@@ -2906,14 +3090,15 @@ fn move_items(tx: &mut Tx<'_>, slide: usize, moves: &[(Placed, f64, f64)]) -> R<
     Ok(())
 }
 
-fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo) -> R<()> {
+/// `on_slide`: several shapes too go by the slide, not by the box around them.
+fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo, on_slide: bool) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let items: Vec<Placed> = selected(&placed, &sel.ids).into_iter().cloned().collect();
     if items.is_empty() {
         return refuse("noSelection");
     }
     let (sw, sh) = slide_size(tx.pres);
-    let target = if items.len() == 1 {
+    let target = if on_slide || items.len() == 1 {
         Rect {
             x: 0.0,
             y: 0.0,
@@ -2941,7 +3126,7 @@ fn cmd_align(tx: &mut Tx<'_>, sel: &SlideSel, to: AlignTo) -> R<()> {
     move_items(tx, sel.slide, &moves)
 }
 
-fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
+fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis, on_slide: bool) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let mut items: Vec<(Placed, Rect)> = selected(&placed, &sel.ids)
         .into_iter()
@@ -2956,7 +3141,7 @@ fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
     let size = |r: &Rect| if horizontal { r.w } else { r.h };
     items.sort_by(|a, b| key(&a.1).total_cmp(&key(&b.1)));
     // Three or more shapes spread between the outer ones; fewer across the slide.
-    let (start, end) = if items.len() >= 3 {
+    let (start, end) = if items.len() >= 3 && !on_slide {
         let u = Rect::union_all(items.iter().map(|i| i.1)).unwrap_or_default();
         if horizontal {
             (u.x, u.right())
@@ -3040,7 +3225,7 @@ fn cmd_set_text(
         ..TextBody::default()
     });
     typed_lang::set_text(tb, value, keyboard);
-    // §21.1.2.1.2 spAutoFit / §21.1.2.1.3 normAutofit while typing.
+    // §21.1.2.1.2 spAutoFit while typing.
     let fitted = p
         .as_ref()
         .and_then(|p| rich::autofit(tx.pres, sel.slide, s, &p.b, fonts));
@@ -3078,7 +3263,7 @@ fn custom_prompt(pres: &Presentation, slide: usize, ph: &bo_model::slide::Placeh
 
 /// Fit the text of shapes `ids` again after their box or text format changed, as the
 /// reference app does on resize and on a new font size: `spAutoFit` (§21.1.2.1.2) snaps the
-/// height to the text, `normAutofit` (§21.1.2.1.3) stores the new font scale.
+/// height to the text ([`fit`] stores the new font scale of `normAutofit`, §21.1.2.1.3).
 fn refit_shapes(
     tx: &mut Tx<'_>,
     slide: usize,
@@ -3095,20 +3280,7 @@ fn refit_shapes(
         if s.text.is_none() {
             continue;
         }
-        let had = s.text.as_ref().and_then(|t| t.body_pr.autofit.clone());
-        let fitted = rich::autofit(tx.pres, slide, s, &p.b, fonts);
-        if let Some(tb) = s.text.as_mut().filter(|_| had.is_none()) {
-            // Inherited shrink that still fits at 100 %: keep inheriting (no new XML).
-            if tb.body_pr.autofit
-                == Some(bo_model::slide::Autofit::Normal {
-                    font_scale: None,
-                    ln_spc_reduction: None,
-                })
-            {
-                tb.body_pr.autofit = None;
-            }
-        }
-        if let Some(b) = fitted {
+        if let Some(b) = rich::autofit(tx.pres, slide, s, &p.b, fonts) {
             apply_box(tx.pres, slide, &mut n, p, &b);
         }
         if n != n0 {
@@ -3402,8 +3574,8 @@ fn cmd_delete_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, index: Option<usize>) -
 
 fn cmd_duplicate_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, index: Option<usize>) -> R<()> {
     let i = index.unwrap_or(sel.slide);
-    let s = tx.pres.slides.get(i).ok_or(OpError::NoSlide(i))?;
-    let copy = build::duplicate_slide(tx.pres, s);
+    let s = (tx.pres.slides.get(i).cloned()).ok_or(OpError::NoSlide(i))?;
+    let copy = copied_slide(tx, &s)?;
     tx.op(SlideOp::Slides {
         index: i + 1,
         remove: vec![],
@@ -3442,6 +3614,29 @@ fn cmd_move_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, from: usize, to: usize) -
     Ok(())
 }
 
+/// The part of the notes master (§19.3.1.27); a deck without one gets one.
+fn notes_master(tx: &mut Tx<'_>) -> R<String> {
+    if let Some(m) = build::notes_master(tx.pres) {
+        return Ok(m);
+    }
+    let nm = build::new_notes_master(tx.pres).ok_or(EditError::Refused("build"))?;
+    let at = tx.pres.parts.len();
+    tx.op(SlideOp::Parts {
+        index: at,
+        remove: vec![],
+        insert: nm.parts,
+    })?;
+    let before = ops::PresFields::of(tx.pres);
+    let mut after = before.clone();
+    after.rels.push(nm.rel);
+    after.extra.push(bo_pptx::presentation_extra(nm.id_list));
+    tx.op(SlideOp::Pres {
+        before: Box::new(before),
+        after: Box::new(after),
+    })?;
+    Ok(nm.master)
+}
+
 fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
     let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
     if let Some(notes) = &s.notes {
@@ -3465,26 +3660,7 @@ fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
     if value.is_empty() {
         return Ok(());
     }
-    let master = if let Some(m) = build::notes_master(tx.pres) {
-        m
-    } else {
-        let nm = build::new_notes_master(tx.pres).ok_or(EditError::Refused("build"))?;
-        let at = tx.pres.parts.len();
-        tx.op(SlideOp::Parts {
-            index: at,
-            remove: vec![],
-            insert: nm.parts,
-        })?;
-        let before = ops::PresFields::of(tx.pres);
-        let mut after = before.clone();
-        after.rels.push(nm.rel);
-        after.extra.push(bo_pptx::presentation_extra(nm.id_list));
-        tx.op(SlideOp::Pres {
-            before: Box::new(before),
-            after: Box::new(after),
-        })?;
-        nm.master
-    };
+    let master = notes_master(tx)?;
     let notes = build::notes(tx.pres, &master, value).ok_or(EditError::Refused("build"))?;
     tx.fields(slide, |f| f.notes = Some(notes))?;
     Ok(())
@@ -3784,7 +3960,8 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
         top.push(p.path[0]);
         nodes.push(n);
     }
-    let rels = clip::collect_rels(pres, sel.slide, &nodes);
+    let timing = copy_timing::take(pres, sel.slide, &nodes);
+    let (rels, frame_parts) = clip::collect_rels(pres, sel.slide, &nodes);
     // Top-level shapes to draw for the clipboard picture.
     top.sort_unstable();
     top.dedup();
@@ -3807,6 +3984,8 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
                 slide: sel.slide,
                 nodes,
                 rels,
+                timing: Box::new(timing),
+                frame_parts,
                 bounds: clip::bounds_of(&boxes),
             },
             pastes: 0,
@@ -3821,6 +4000,8 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         slide: from,
         nodes,
         rels,
+        timing,
+        frame_parts,
         ..
     } = &c.kind
     else {
@@ -3830,19 +4011,38 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
     let part_name = s.info.part_name.clone();
     let mut slide_rels = s.info.rels.clone();
-    let mut map = Vec::new();
-    let mut new_parts = Vec::new();
+    // A pasted chart or diagram has parts of its own.
+    let source: Vec<Rel> = rels.iter().map(|c| c.rel.clone()).collect();
+    let ids: Vec<String> = nodes.iter().flat_map(clip::rel_ids).collect();
+    let mut taken = Vec::new();
+    let mut copier = Copier {
+        parts: frame_parts,
+        name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
+        new: Vec::new(),
+    };
+    let mut map = copier.frames(&ids, (&part_name, &source), &part_name, &mut slide_rels);
+    let mut new_parts = copier.new;
+    let mut dropped = Vec::new();
     for cr in rels {
+        if is_frame_part(&cr.rel) {
+            continue;
+        }
         let mut rel = cr.rel.clone();
         if !rel.external {
             let same_deck = c.deck == deck;
             let exists = clip::rel_part(&part_name, &rel).is_some_and(|name| {
-                tx.pres
-                    .parts
-                    .iter()
-                    .any(|p| p.name.eq_ignore_ascii_case(&name))
+                let parts = tx.pres.parts.iter().map(|p| &p.name);
+                let slides = tx.pres.slides.iter().map(|s| &s.info.part_name);
+                parts.chain(slides).any(|n| n.eq_ignore_ascii_case(&name))
             });
             if !(same_deck && exists) {
+                // A link to a slide (§21.1.2.3.5 hlinkClick) the deck does not have is left
+                // out, as for whole slides; a zoom is nothing without its slide.
+                let links_only = nodes.iter().all(|n| bo_pptx::zoom::node_zoom(n).is_none());
+                if rel.rel_type.ends_with("/slide") && links_only {
+                    dropped.push(rel.id);
+                    continue;
+                }
                 // Another deck: bring the part along under a new name.
                 let Some(part) = &cr.part else {
                     return refuse("clipMissingPart");
@@ -3887,14 +4087,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         };
         map.push((cr.rel.id.clone(), id));
     }
-    if !new_parts.is_empty() {
-        let at = tx.pres.parts.len();
-        tx.op(SlideOp::Parts {
-            index: at,
-            remove: vec![],
-            insert: new_parts,
-        })?;
-    }
+    add_parts(tx, new_parts)?;
     tx.fields(slide, |f| f.rels = slide_rels)?;
     // Pasted where they came from: offset so the copies are visible.
     let offset = if c.deck == deck && *from == slide {
@@ -3907,7 +4100,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     let mut ids = Vec::new();
     let mut out = Vec::new();
     for n in nodes {
-        let mut n = clip::remap_rels(n, &map);
+        let mut n = clip::remap_rels(&clip::strip_rel_refs(n, &dropped), &map);
         if let Some(look) = &c.look {
             n = keep_source::apply_look(&n, look);
         }
@@ -3926,7 +4119,10 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         .data
         .shapes
         .len();
+    let new = copy_timing::ids_of(&out);
     tx.insert_nodes(slide, &[], len, out)?;
+    let named: Vec<_> = copy_timing::ids_of(nodes).into_iter().zip(new).collect();
+    copy_timing::give(tx, slide, timing, &named, &map)?;
     sel.ids = ids;
     Ok(())
 }
@@ -3967,7 +4163,7 @@ fn paste_slides(
         if s.layout >= tx.pres.layouts.len() {
             return refuse("noLayout");
         }
-        let copy = build::duplicate_slide(tx.pres, s);
+        let copy = copied_slide(tx, s)?;
         tx.op(SlideOp::Slides {
             index: at,
             remove: vec![],
@@ -4094,12 +4290,7 @@ struct PartCarrier<'a> {
 
 impl PartCarrier<'_> {
     fn unique(&mut self, pres: &Presentation, name: &str) -> String {
-        let (dir, file) = name.rsplit_once('/').unwrap_or(("/ppt/media", name));
-        let (stem, ext) = file.rsplit_once('.').unwrap_or((file, "bin"));
-        let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
-        let n = build::unique_part_except(pres, &format!("{dir}/{stem}"), ext, &self.taken);
-        self.taken.push(n.clone());
-        n
+        clip::part_like(pres, &mut self.taken, name)
     }
 
     /// Copy source part `old` under a new name (once), with the parts its own
@@ -4254,6 +4445,12 @@ fn paste_slides_from(
     if slides.is_empty() {
         return refuse("noSlide");
     }
+    // Speaker notes go with their slide.
+    let notes_master = if slides.iter().any(|s| s.notes.is_some()) {
+        Some(notes_master(tx)?)
+    } else {
+        None
+    };
     let before = ops::PresFields::of(tx.pres);
     let mut after = before.clone();
     let mut carrier = PartCarrier {
@@ -4266,7 +4463,6 @@ fn paste_slides_from(
     let mut layouts: Vec<(usize, usize)> = Vec::new();
     let mut masters: Vec<(usize, usize)> = Vec::new();
     let mut themes: Vec<(usize, usize)> = Vec::new();
-    let notes_master = build::notes_master(tx.pres);
     // New part names of the pasted slides (slide → slide hyperlinks among them).
     let slide_names: Vec<(String, String)> = slides
         .iter()
@@ -4375,7 +4571,7 @@ fn paste_slides_from(
         d.layout = layout;
         d.slide_id = 0;
         d.pres_rel_id = String::new();
-        // Notes: kept when the deck has a notes master (§19.3.1.28), linked to it.
+        // Notes (§19.3.1.26) are linked to the notes master of this deck.
         d.notes = match (&d.notes, &notes_master) {
             (Some(n), Some(nm)) => {
                 let mut n = n.clone();
@@ -4403,18 +4599,24 @@ fn paste_slides_from(
         };
         out_slides.push(d);
     }
+    comment_copy::give_ids(tx.pres, &mut out_slides, &zoom_paste::targets(slides));
+    zoom_paste::follow_copies(slides, &mut out_slides);
+    for (s, old) in out_slides.iter().zip(slides) {
+        comment_copy::name_slide(s, old.slide_id, &mut carrier.new_parts);
+    }
+    if after != before {
+        tx.op(SlideOp::Pres {
+            before: Box::new(before),
+            after: Box::new(after),
+        })?;
+    }
+    comment_copy::bring_people(tx, &src.people, &out_slides, &mut carrier.new_parts)?;
     if !carrier.new_parts.is_empty() {
         let at = tx.pres.parts.len();
         tx.op(SlideOp::Parts {
             index: at,
             remove: vec![],
             insert: std::mem::take(&mut carrier.new_parts),
-        })?;
-    }
-    if after != before {
-        tx.op(SlideOp::Pres {
-            before: Box::new(before),
-            after: Box::new(after),
         })?;
     }
     let first = if tx.pres.slides.is_empty() {
@@ -4453,6 +4655,9 @@ impl Engine {
     pub fn slide_command_json(&mut self, json: &str) -> crate::Result<String> {
         if let Some(sc) = spell::SlideSpellCommand::parse(json) {
             return self.slide_spell(sc);
+        }
+        if let Some(r) = self.slide_math_json(json) {
+            return r;
         }
         if let Some(r) = self.slide_autocorrect_json(json) {
             return r;
@@ -4538,6 +4743,20 @@ impl Engine {
         // Table Design and Table Layout.
         if let Some(tc) = table_cmds::TableCommand::parse(json) {
             let r = self.slide_table_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Text effects and ready-made looks of shapes.
+        if let Some(tc) = text_fx::TextFxCommand::parse(json) {
+            let r = self.slide_text_fx_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Grid and guides.
+        if let Some(ac) = arrange::ArrangeCommand::parse(json) {
+            let r = self.slide_arrange_command(ac?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        if let Some(vc) = view_props::SetViewProps::parse(json) {
+            let r = self.slide_view_props_command(&vc?)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // Quick styles, WordArt, theme effects, reset, text to SmartArt.
@@ -4699,12 +4918,22 @@ impl Engine {
                 SlideCommand::Undo | SlideCommand::Redo | SlideCommand::MergeHistory { .. }
             );
             let mark = ed.history_mark();
+            out.copies = matches!(
+                cmd,
+                SlideCommand::Paste { .. }
+                    | SlideCommand::Duplicate
+                    | SlideCommand::DuplicateSlide { .. }
+                    | SlideCommand::ReuseSlides { .. }
+            );
             let cmd = if ed.in_any_master_view() && cmd.blocked_in_master_view(clipboard.as_ref()) {
                 out.error = Some("masterView".into());
                 SlideCommand::State
             } else {
                 cmd
             };
+            if !cmd.keeps_math() {
+                ed.math_leave(pres, &mut out, fonts);
+            }
             if !cmd.keeps_text_selection() {
                 ed.text = None;
             }
@@ -4890,12 +5119,18 @@ impl Engine {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_zorder(tx, sel, to));
                 }
                 SlideCommand::Group => ed.mutate(pres, &mut out, cmd_group),
-                SlideCommand::Ungroup => ed.mutate(pres, &mut out, cmd_ungroup),
+                SlideCommand::Ungroup => {
+                    let mut parts = Vec::new();
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_ungroup(tx, sel, &mut parts));
+                    ed.ungrouped.extend(parts);
+                }
                 SlideCommand::Align { to } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_align(tx, sel, to));
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_align(tx, sel, to, false));
                 }
                 SlideCommand::Distribute { axis } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_distribute(tx, sel, axis));
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        cmd_distribute(tx, sel, axis, false)
+                    });
                 }
                 SlideCommand::InsertShape { preset, rect } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
@@ -5065,6 +5300,19 @@ impl Engine {
                         }
                     });
                 }
+                SlideCommand::MoveParagraphs { up } => match ed.text {
+                    Some(ts) if !ed.in_master_view() => {
+                        let mut moved = ts;
+                        ed.mutate(pres, &mut out, |tx, sel| {
+                            moved = para_move::run(tx, sel, ts, up)?;
+                            Ok(())
+                        });
+                        if out.error.is_none() {
+                            ed.text = Some(moved);
+                        }
+                    }
+                    _ => out.error = Some("noText".into()),
+                },
                 SlideCommand::TextSelect {
                     id,
                     start,
@@ -5183,7 +5431,7 @@ impl Engine {
                             return None;
                         };
                         let n = ShapeNode::Shape(s.clone());
-                        let b = rich::text_box(p, &n);
+                        let b = rich::text_box(pres, ed.sel.slide, p, &n);
                         let g = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
                         Some((t, rich::offset_at(&g, &b, x, y)))
                     });
@@ -5573,9 +5821,9 @@ impl Engine {
                         show::cmd_move_animation(tx, sel, from, to)
                     });
                 }
-                SlideCommand::CopyAnimations { from } => {
+                SlideCommand::CopyAnimations { from, slide } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
-                        show::cmd_copy_animations(tx, sel, from)
+                        show::cmd_copy_animations(tx, sel, from, slide)
                     });
                 }
                 SlideCommand::Show { slide } => {
@@ -5795,6 +6043,8 @@ impl Engine {
                     height,
                     items,
                     rtl,
+                    layout,
+                    of,
                 } => {
                     match smartart::look(
                         bo_pptx::diagram_layout::Look::default(),
@@ -5803,37 +6053,33 @@ impl Engine {
                     ) {
                         Ok(mut look) => {
                             look.rtl = rtl.unwrap_or(false);
-                            out.smartart_previews = Some(crate::smartart::layout_previews_of(
-                                look,
-                                items.as_deref(),
-                                width.unwrap_or(96.0),
-                                height.unwrap_or(64.0),
-                                fonts,
-                            ));
+                            let theme = master::current_master(pres, &ed.sel, ed.in_master_view())
+                                .and_then(|m| pres.masters.get(m))
+                                .and_then(|m| pres.themes.get(m.theme));
+                            let what = crate::smartart::PreviewSpec {
+                                items: items.as_deref(),
+                                layout: layout.as_deref(),
+                                of: of.as_deref(),
+                                size: (width.unwrap_or(96.0), height.unwrap_or(64.0)),
+                                theme,
+                            };
+                            match crate::smartart::layout_previews_of(look, &what, fonts) {
+                                Ok(v) => out.smartart_previews = Some(v),
+                                Err(code) => out.error = Some(code.into()),
+                            }
                         }
                         Err(code) => out.error = Some(code.into()),
                     }
                 }
                 SlideCommand::Equation { id } => {
-                    let id = id.or(single(&ed.sel.ids));
+                    let at = math::target(ed, id);
                     let placed = place_slide(pres, ed.sel.slide);
-                    let node = id
-                        .and_then(|id| find(&placed, id))
-                        .and_then(|p| ops::node_at(pres, ed.sel.slide, &p.path));
-                    let shape = match node {
-                        Some(ShapeNode::Shape(s)) => Some(s),
-                        _ => None,
-                    };
-                    out.equation = Some(equation::describe(id, shape.map(|s| &**s), fonts));
+                    let s = at.and_then(|at| math::text_at(pres, ed.sel.slide, &placed, at));
+                    out.equation = Some(equation::describe(at.map(|a| a.id), s.as_deref(), fonts));
                 }
                 SlideCommand::InsertEquation { text, latex, rect } => {
-                    let (w, h) = equation::size(&text, latex, fonts);
-                    ed.mutate(pres, &mut out, |tx, sel| {
-                        let r = place_new(tx.pres, rect, w, h);
-                        let id = next_shape_id(tx.pres, sel.slide);
-                        let n = equation::node(id, &text, latex, [r.x, r.y, r.w, r.h])?;
-                        insert_top(tx, sel, Some(n))
-                    });
+                    let content = equation::Content::Text(&text, latex);
+                    math::insert((&mut *ed, &mut *pres, &mut out, &mut *fonts), content, rect);
                 }
                 SlideCommand::SetEquation {
                     id,
@@ -5841,10 +6087,11 @@ impl Engine {
                     text,
                     latex,
                 } => {
-                    let target = id.or(single(&ed.sel.ids));
+                    let target = math::target(ed, id);
                     ed.mutate(pres, &mut out, |tx, sel| {
-                        equation::cmd_set(tx, sel, target, index, &text, latex)?;
-                        refit_shapes(tx, sel.slide, target.as_slice(), fonts)
+                        let at = target.ok_or(EditError::Refused("noSelection"))?;
+                        equation::cmd_set(tx, sel, at, index, &text, latex)?;
+                        math::fit(tx, sel.slide, at, fonts)
                     });
                 }
                 SlideCommand::ChartSource { id, range, by_row } => {
@@ -5877,6 +6124,10 @@ impl Engine {
                     out.history = Some(ed.merge_history_since(since));
                 }
             }
+            if history {
+                ed.fit_seen_now();
+            }
+            ed.fit_sync(pres, &mut out, fonts);
             ed.master_sync(pres, &mut out, mark, history);
             ed.sections_sync(pres, mark, history);
             ed.zoom_sync(pres, &mut out, mark, history, fonts);
@@ -6426,7 +6677,10 @@ impl Engine {
         Ok(())
     }
 
-    fn finish_slide_command(&mut self, out: Outcome) -> crate::Result<SlideEditResult> {
+    fn finish_slide_command(&mut self, mut out: Outcome) -> crate::Result<SlideEditResult> {
+        if let Some(pres) = self.pres.as_mut() {
+            self.slides.fit_sync(pres, &mut out, &mut self.fonts);
+        }
         let count = self.slide_count();
         let dirty: Vec<usize> = if out.all {
             self.rerender_slides()?;
@@ -6452,6 +6706,7 @@ impl Engine {
         let mut selection = Vec::new();
         let mut format = None;
         let mut text_edit = None;
+        let math = math::state(ed, pres, &mut self.fonts);
         if let Some((t, rc)) = ed.text.and_then(|t| Some((t, t.cell?))) {
             if let (Some(p), Some(tbl)) = (find(&placed, t.id), table_of(pres, slide, t.id)) {
                 let s = cell_shape(&tbl, rc);
@@ -6479,17 +6734,14 @@ impl Engine {
                 if let Some(ShapeNode::Shape(s)) = ops::node_at(pres, slide, &p.path) {
                     format = Some(format_state_at(pres, slide, s, Some((t.start, t.end))));
                     let n = ShapeNode::Shape(s.clone());
-                    let b = rich::text_box(p, &n);
+                    let b = rich::text_box(pres, slide, p, &n);
                     let body = s.text.as_ref().map(text::body_text).unwrap_or_default();
                     let g = rich::geometry(pres, slide, s, &b, &mut self.fonts);
                     let (caret, rects) = g
                         .as_ref()
                         .map(|g| rich::selection_shapes(g, &b, t.start, t.end))
                         .unwrap_or_default();
-                    let lines = g
-                        .filter(|_| !rich::is_vertical(pres, slide, s))
-                        .map(|g| rich::text_lines(&g, &body))
-                        .unwrap_or_default();
+                    let lines = g.map(|g| rich::text_lines(&g, &body)).unwrap_or_default();
                     let (start, end) = rich::to_utf16(&body, t);
                     text_edit = Some(rich::TextEditOut {
                         id: t.id,
@@ -6532,7 +6784,8 @@ impl Engine {
                     .map(|ph| ph.kind.clone().unwrap_or_else(|| "obj".into())),
                 lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
-                equation: has_equation(n),
+                equation: has_equation(n, math::target(ed, Some(p.id)).and_then(|t| t.cell)),
+                open_line: arrange::is_open_line(n),
             });
         }
         let table_format = table_cmds::table_format(pres, &ed.sel, ed.table);
@@ -6647,6 +6900,8 @@ impl Engine {
             bounds,
             selection,
             placeholders,
+            has_ink: self.slide_has_ink(),
+            hide_ink: ed.hide_ink,
             placeholder_kinds,
             placeholder_prompts,
             placeholder_looks,
@@ -6678,8 +6933,12 @@ impl Engine {
             error: out.error,
             collab: None,
             text_edit,
+            math,
+            structures: None,
             table: table_state,
             table_format,
+            view_props: view_props::read(pres),
+            can_regroup: arrange::regroupable(pres, &ed.sel, &ed.ungrouped).is_some(),
             table_styles: None,
             table_grids,
             adjust,
@@ -6715,6 +6974,7 @@ impl Engine {
             file: None,
             presenting: Some(present::present_out(pres)),
             comments: comments::comments_out(pres, slide),
+            deck_comments: comments::any(pres),
             inspection: None,
             doc_properties: None,
             security: None,
@@ -6746,6 +7006,7 @@ impl Engine {
             fonts_used: None,
             shape_format: None,
             paint_palette: None,
+            layout_previews: None,
             background_format: None,
             textures: Vec::new(),
             autocorrect: None,

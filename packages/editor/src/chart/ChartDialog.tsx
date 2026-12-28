@@ -9,17 +9,27 @@ import type {
 } from '@blueoffice/platform';
 import {
   ChartTemplateList,
+  ContextMenu,
   Dialog,
   DialogButton,
   DialogButtons,
   DialogField,
   deleteChartTemplate,
   loadChartTemplates,
+  type MenuLine,
 } from '@blueoffice/ui';
-import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
 import styles from './ChartDialog.module.css';
 import { ChartKindIcon, RecentIcon, TemplatesIcon } from './ChartKindIcon';
-import { COMBO_KINDS, comboPreset, newChartDraft } from './chartDraft';
+import { COMBO_KINDS, comboPreset, gridIds, newChartDraft, type GridIds } from './chartDraft';
 import { recentCharts, rememberChart } from './recentCharts';
 
 /** The kinds as the dialog lists them: a category and its kinds, its first one the default. */
@@ -114,6 +124,10 @@ export interface ChartDraft {
   title: string;
   legend: SlideLegend;
   data: SlideChartData;
+  /** The workbook of the chart cannot be changed: its data is shown only. */
+  locked?: boolean;
+  /** Which rows and columns of its grid these are. */
+  ids?: GridIds;
   /** Saved chart template to format the chart with (CORE-CHART-007). */
   template?: ChartTemplate | null;
 }
@@ -124,7 +138,14 @@ interface Grid {
   names: string[];
   /** `[row][series]`. */
   cells: string[][];
+  ids: GridIds;
 }
+
+/** Numbers new rows and columns, far from those a grid starts with. */
+let nextId = 1_000_000;
+
+const valueText = (v: number | null | undefined): string =>
+  v === null || v === undefined ? '' : String(v);
 
 /** Number typed in the grid (`1.234,5` and `1234.5` both work); empty = no point. */
 export function parseValue(s: string): number | null {
@@ -135,20 +156,39 @@ export function parseValue(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function toGrid(d: SlideChartData): Grid {
+function toGrid(draft: Pick<ChartDraft, 'data' | 'ids'>): Grid {
+  const d = draft.data;
   return {
+    ids: gridIds(draft),
     categories: [...d.categories],
     names: d.series.map((s) => s.name),
-    cells: d.categories.map((_, r) =>
-      d.series.map((s) => {
-        const v = s.values[r];
-        return v === null || v === undefined ? '' : String(v);
-      }),
+    cells: d.categories.map((_, r) => d.series.map((s) => valueText(s.values[r]))),
+  };
+}
+
+/** `g`, typed into the grid of `was`, with what of it the chart shows otherwise now (`now`). */
+function refreshed(g: Grid, was: ChartDraft, now: ChartDraft): Grid {
+  const [old, fresh] = [toGrid(was), toGrid(now)];
+  const places = (ids: number[], of: number[]) => ids.map((id) => of.indexOf(id));
+  const [rows, cols] = [places(g.ids.rows, old.ids.rows), places(g.ids.cols, old.ids.cols)];
+  // What is being typed stays.
+  const pick = (text: string, a: string | undefined, b: string | undefined) =>
+    b !== undefined && text === a ? b : text;
+  return {
+    ids: g.ids,
+    categories: g.categories.map((c, r) =>
+      pick(c, old.categories[rows[r]!], fresh.categories[rows[r]!]),
+    ),
+    names: g.names.map((n, j) => pick(n, old.names[cols[j]!], fresh.names[cols[j]!])),
+    cells: g.cells.map((line, r) =>
+      line.map((v, j) =>
+        pick(v, old.cells[rows[r]!]?.[cols[j]!], fresh.cells[rows[r]!]?.[cols[j]!]),
+      ),
     ),
   };
 }
 
-export function fromGrid(g: Grid): SlideChartData {
+export function fromGrid(g: Omit<Grid, 'ids'>): SlideChartData {
   return {
     categories: g.categories,
     series: g.names.map((name, j) => ({
@@ -475,19 +515,35 @@ function ChartDataDialog({
   const { t } = useTranslation();
   const [title, setTitle] = useState(initial.title);
   const [legend, setLegend] = useState(initial.legend);
-  const [grid, setGrid] = useState<Grid>(() => toGrid(initial.data));
-  const draft = (): ChartDraft => ({ ...initial, title, legend, data: fromGrid(grid) });
+  const [grid, setGrid] = useState<Grid>(() => toGrid(initial));
+  const [menu, setMenu] = useState<{ x: number; y: number; row: number; col: number } | null>(null);
+  // The chart shows other values now (results of formulas): so does the window.
+  const [base, setBase] = useState(initial);
+  if (base !== initial) {
+    setBase(initial);
+    setGrid(refreshed(grid, base, initial));
+  }
+  const draft = (): ChartDraft => ({
+    ...initial,
+    title,
+    legend,
+    data: fromGrid(grid),
+    ids: grid.ids,
+  });
   useEffect(() => {
     onDraft?.(draft);
     return () => onDraft?.(null);
   });
 
+  const locked = !!initial.locked;
   const update = (f: (g: Grid) => void) =>
+    !locked &&
     setGrid((g) => {
       const n: Grid = {
         categories: [...g.categories],
         names: [...g.names],
         cells: g.cells.map((r) => [...r]),
+        ids: { rows: [...g.ids.rows], cols: [...g.ids.cols] },
       };
       f(n);
       return n;
@@ -495,20 +551,93 @@ function ChartDataDialog({
   const pushRow = (g: Grid) => {
     g.categories.push(`${g.categories.length + 1}`);
     g.cells.push(g.names.map(() => ''));
+    g.ids.rows.push(nextId++);
   };
   const pushSeries = (g: Grid) => {
     g.names.push(t('slideEditor.chartSeries', { n: g.names.length + 1 }));
     for (const r of g.cells) r.push('');
+    g.ids.cols.push(nextId++);
   };
-  const removeRow = (g: Grid) => {
+  const removeRow = (g: Grid, r = g.categories.length - 1) => {
     if (g.categories.length <= 1) return;
-    g.categories.pop();
-    g.cells.pop();
+    for (const list of [g.categories, g.cells, g.ids.rows]) list.splice(r, 1);
   };
-  const removeSeries = (g: Grid) => {
+  const removeSeries = (g: Grid, j = g.names.length - 1) => {
     if (g.names.length <= 1) return;
-    g.names.pop();
-    for (const r of g.cells) r.pop();
+    for (const list of [g.names, g.ids.cols, ...g.cells]) list.splice(j, 1);
+  };
+  /** An empty row in front of row `r`. */
+  const insertRow = (g: Grid, r: number) => {
+    g.categories.splice(r, 0, '');
+    g.cells.splice(
+      r,
+      0,
+      g.names.map(() => ''),
+    );
+    g.ids.rows.splice(r, 0, nextId++);
+  };
+  /** An empty series in front of series `j`. */
+  const insertSeries = (g: Grid, j: number) => {
+    g.names.splice(j, 0, t('slideEditor.chartSeries', { n: g.names.length + 1 }));
+    for (const r of g.cells) r.splice(j, 0, '');
+    g.ids.cols.splice(j, 0, nextId++);
+  };
+  /** The menu of the row and column under the pointer, or of the cell with the focus. */
+  const openMenu = (e: MouseEvent<HTMLTableElement>) => {
+    const at = (e.target as Element).closest('td, th');
+    const line = at?.closest('tr');
+    if (!(at instanceof HTMLTableCellElement) || !line) return;
+    e.preventDefault();
+    if (locked) return;
+    // Beside the letters, the names and the categories: -1 is before the first.
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      row: line.rowIndex - 2,
+      col: at.cellIndex - 2,
+    });
+  };
+  const menuItems = ({ row, col }: { row: number; col: number }): MenuLine[] => {
+    const [rows, cols] = [grid.categories.length, grid.names.length];
+    return [
+      {
+        id: 'chart.insertRowAbove',
+        label: t('slideEditor.insertRowAbove'),
+        enabled: row >= 0 && rows < MAX_ROWS,
+        onSelect: () => update((g) => insertRow(g, row)),
+      },
+      {
+        id: 'chart.insertRowBelow',
+        label: t('slideEditor.insertRowBelow'),
+        enabled: row >= -1 && rows < MAX_ROWS,
+        onSelect: () => update((g) => insertRow(g, row + 1)),
+      },
+      {
+        id: 'chart.insertColLeft',
+        label: t('slideEditor.insertColLeft'),
+        enabled: col >= 0 && cols < MAX_SERIES,
+        onSelect: () => update((g) => insertSeries(g, col)),
+      },
+      {
+        id: 'chart.insertColRight',
+        label: t('slideEditor.insertColRight'),
+        enabled: col >= -1 && cols < MAX_SERIES,
+        onSelect: () => update((g) => insertSeries(g, col + 1)),
+      },
+      { separator: true },
+      {
+        id: 'chart.deleteRow',
+        label: t('slideEditor.deleteRow'),
+        enabled: row >= 0 && rows > 1,
+        onSelect: () => update((g) => removeRow(g, row)),
+      },
+      {
+        id: 'chart.deleteCol',
+        label: t('slideEditor.deleteCol'),
+        enabled: col >= 0 && cols > 1,
+        onSelect: () => update((g) => removeSeries(g, col)),
+      },
+    ];
   };
   /** Write the cell at sheet row `r`, column `c` (row 0: names, column 0: categories). */
   const write = (g: Grid, r: number, c: number, text: string) => {
@@ -553,6 +682,7 @@ function ChartDataDialog({
       type="text"
       inputMode={r > 0 && c > 0 ? 'decimal' : undefined}
       value={value}
+      readOnly={locked}
       onChange={(e) => update((g) => write(g, r, c, e.target.value))}
       onKeyDown={(e) => move(e, r, c)}
       onPaste={(e) => paste(e, r, c)}
@@ -600,8 +730,13 @@ function ChartDataDialog({
           </select>
         </DialogField>
       </div>
+      {locked && (
+        <p role="note" className={styles.hint} data-testid="chart-data-locked">
+          {t('engineErrors.chartDataLocked')}
+        </p>
+      )}
       <div className={styles.chartGridWrap}>
-        <table className={styles.chartGrid} data-testid="chart-grid">
+        <table className={styles.chartGrid} data-testid="chart-grid" onContextMenu={openMenu}>
           <thead>
             <tr aria-hidden="true">
               <th />
@@ -658,24 +793,41 @@ function ChartDataDialog({
         <DialogButton
           text={t('slideEditor.chartAddRow')}
           testId="chart-add-row"
+          disabled={locked}
           onClick={() => update(pushRow)}
         />
         <DialogButton
           text={t('slideEditor.chartRemoveRow')}
-          disabled={grid.categories.length <= 1}
-          onClick={() => update(removeRow)}
+          disabled={locked || grid.categories.length <= 1}
+          onClick={() => update((g) => removeRow(g))}
         />
         <DialogButton
           text={t('slideEditor.chartAddSeries')}
           testId="chart-add-series"
+          disabled={locked}
           onClick={() => update(pushSeries)}
         />
         <DialogButton
           text={t('slideEditor.chartRemoveSeries')}
-          disabled={grid.names.length <= 1}
-          onClick={() => update(removeSeries)}
+          disabled={locked || grid.names.length <= 1}
+          onClick={() => update((g) => removeSeries(g))}
         />
       </div>
+      {menu &&
+        createPortal(
+          // Over the whole page, which a modal window makes deaf to the pointer.
+          <div style={{ pointerEvents: 'auto' }}>
+            <ContextMenu
+              x={menu.x}
+              y={menu.y}
+              items={menuItems(menu)}
+              label={t('slideEditor.chartDataTitle')}
+              testId="chart-grid-menu"
+              onClose={() => setMenu(null)}
+            />
+          </div>,
+          document.body,
+        )}
     </Dialog>
   );
 }

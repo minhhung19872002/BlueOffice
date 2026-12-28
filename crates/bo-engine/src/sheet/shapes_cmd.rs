@@ -108,7 +108,8 @@ fn outline(xml: &str) -> Outline {
         .next()
         .and_then(|x| x.split("<xdr:spPr").nth(1))
         .unwrap_or_default();
-    if props.contains("<a:noFill") && !xml.contains("<a:t>") {
+    let written = xml.contains("<a:t>") || bo_xlsx::equation::is_equation(xml);
+    if props.contains("<a:noFill") && !written {
         Outline::Edge
     } else {
         Outline::Box
@@ -221,15 +222,23 @@ impl SheetEngine {
             if let Some(g) = shape {
                 v["name"] = json!(shape_name(&g.grp_sp));
                 v["descr"] = json!(shape_descr(&g.grp_sp));
+                v["link"] = super::shape_link_cmd::link_of(&g.grp_sp);
+                v["macro"] = json!(super::shape_link_cmd::macro_of(&g.grp_sp));
                 v["object"] = json!(object_kind(&g.grp_sp));
                 v["hidden"] = json!(g.hidden);
                 v["group"] = json!(is_group(&g.grp_sp));
                 // A chart does not turn, nor does a group with one.
                 v["turns"] = json!(!holds_chart(&g.grp_sp));
                 v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
+                v["equation"] = json!(bo_xlsx::equation::is_equation(&g.grp_sp));
+                v["ink"] = json!(bo_xlsx::ink::part_of(&g.grp_sp).is_some());
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
                 v["lockAspect"] = json!(own.contains(" noChangeAspect=\"1\""));
+            }
+            if r.kind == DrawingKind::Chart {
+                let name = ws.charts.get(r.index).and_then(|c| c.macro_name.as_deref());
+                v["macro"] = json!(name.and_then(super::shape_link_cmd::shown_macro));
             }
             let chart = (r.kind == DrawingKind::Chart)
                 .then(|| ws.charts.get(r.index).map(anchor_of))

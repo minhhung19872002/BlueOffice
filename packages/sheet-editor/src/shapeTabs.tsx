@@ -24,6 +24,7 @@ import type {
   SlideEditResult,
   SlidePaintColor,
   SlidePaintFill,
+  SheetObjectLink,
 } from '@blueoffice/platform';
 import {
   FormatShapePane,
@@ -129,7 +130,15 @@ export const shapeLabel = (t: T, id: string) =>
 export interface ShapeFormatState {
   hasWorkbook: boolean;
   /** The selected objects, by kind. */
-  shapeKinds: { pictures: number; shapes: number; text: number };
+  shapeKinds: {
+    pictures: number;
+    shapes: number;
+    text: number;
+    /** A group is among them. */
+    group?: boolean;
+    /** The link of the first one. */
+    link?: SheetObjectLink | null;
+  };
 }
 
 const some = (s: ShapeFormatState) => s.shapeKinds.pictures + s.shapeKinds.shapes > 0;
@@ -448,6 +457,8 @@ export interface ShapeFormat {
   dialogs: ReactNode;
   /** Content of the Format Shape pane. */
   pane: ReactNode;
+  /** Colours of the workbook's theme. */
+  palette: PaletteLoader;
 }
 
 /** The two tabs, their dialogs and the Format Shape pane for the selected objects. */
@@ -916,5 +927,10 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
       ],
     });
   }
-  return { tabs: tabs.length ? tabs : NO_TABS, dialogs: picture.dialogs, pane };
+  return {
+    tabs: tabs.length ? tabs : NO_TABS,
+    dialogs: picture.dialogs,
+    pane,
+    palette: loadPalette,
+  };
 }

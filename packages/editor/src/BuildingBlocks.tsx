@@ -14,16 +14,18 @@ import {
   type BlockSpec,
   type BlockStore,
   blocksOfGroup,
+  type EditableDocProperty,
   type EditCommand,
   type EditResult,
 } from '@blueoffice/platform';
 import { Dialog, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { autoTextTipsOn, setAutoTextTips } from './AutoTextTip';
 import { blockDescription, blockLabel, categoryLabel } from './builtinBlocks';
 import own from './BuildingBlocks.module.css';
 import styles from './Editor.module.css';
+import type { EditorState } from './store';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -118,19 +120,27 @@ export function useBlocks(query: Run): [BlockInfo[] | null, () => void] {
 /** Blocks of one ribbon gallery grouped by category; a click inserts the block. */
 export function BlockGallery({
   group,
+  galleries,
+  quiet = false,
   query,
   onPick,
 }: {
   group: BlockGalleryGroup;
+  /** Only the blocks of these galleries of the group (§17.18.15 `ST_DocPartGallery`). */
+  galleries?: readonly string[];
+  /** Nothing instead of the message when there is no block. */
+  quiet?: boolean;
   query: Run;
   onPick: (block: BlockInfo) => void;
 }) {
   const { t } = useTranslation();
   const [list] = useBlocks(query);
   if (!list) return <div className={styles.hint}>…</div>;
-  const blocks = blocksOfGroup(list, group);
+  const blocks = blocksOfGroup(list, group).filter(
+    (b) => !galleries || galleries.includes(b.gallery),
+  );
   if (blocks.length === 0)
-    return (
+    return quiet ? null : (
       <div className={styles.hint} data-testid="blocks-empty">
         {t('blocks.menu.empty')}
       </div>
@@ -140,7 +150,7 @@ export function BlockGallery({
     <div className={own.gallery} data-testid={`block-gallery-${group}`}>
       {categories.map((c) => (
         <section key={c}>
-          <h4 className={own.category}>{c}</h4>
+          {categories.length > 1 && <h4 className={own.category}>{c}</h4>}
           {blocks
             .filter((b) => categoryLabel(b, t) === c)
             .map((b) => (
@@ -165,12 +175,152 @@ export function BlockGallery({
   );
 }
 
+/** Commands "Save Selection to … Gallery" and their gallery (§17.18.15 `ST_DocPartGallery`). */
+export const SAVE_COMMANDS: Readonly<Record<string, string>> = {
+  'insert.saveHeader': 'hdrs',
+  'insert.saveFooter': 'ftrs',
+  'insert.saveCoverPage': 'coverPg',
+  'insert.saveTextBox': 'txtBox',
+  'insert.saveAutoText': 'autoTxt',
+  'references.saveToc': 'tblOfContents',
+  'references.saveBibliography': 'bib',
+  'design.saveWatermark': 'watermarks',
+};
+
+/** Something is selected that can be kept as a block: text or an object, not in a note. */
+export function canSaveBlock(s: Pick<EditorState, 'doc' | 'edit'>): boolean {
+  const sel = s.edit?.selection;
+  const kind = s.edit?.story?.kind;
+  return (
+    !!s.doc &&
+    kind !== 'footnote' &&
+    kind !== 'endnote' &&
+    !!sel &&
+    (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)
+  );
+}
+
+/** How a new block of `gallery` goes in unless told otherwise. */
+const behaviorOf = (gallery: string): BlockBehavior =>
+  gallery === 'coverPg' ? 'pg' : gallery === 'tblOfContents' || gallery === 'bib' ? 'p' : 'content';
+
+/** The person's own blocks of a gallery, under a menu of designs; nothing when there are none. */
+export function SavedBlocks({
+  group,
+  query,
+  run,
+  close,
+}: {
+  group: BlockGalleryGroup;
+  query: Run;
+  run: Run;
+  close: () => void;
+}) {
+  return (
+    <BlockGallery
+      group={group}
+      quiet
+      query={query}
+      onPick={(b) => {
+        close();
+        insertBlock(b, undefined, run);
+      }}
+    />
+  );
+}
+
+/** Properties of the document Quick Parts offers, with the field that shows each (§17.16.5). */
+export const DOCUMENT_PROPERTIES: readonly (readonly [EditableDocProperty, string])[] = [
+  ['author', 'AUTHOR'],
+  ['category', 'DOCPROPERTY Category'],
+  ['comments', 'COMMENTS'],
+  ['company', 'DOCPROPERTY Company'],
+  ['keywords', 'KEYWORDS'],
+  ['manager', 'DOCPROPERTY Manager'],
+  ['status', 'DOCPROPERTY Status'],
+  ['subject', 'SUBJECT'],
+  ['title', 'TITLE'],
+];
+
+/** Quick Parts › Document Property: opens in the menu; a choice puts the field in. */
+export function DocumentPropertyMenu({ run, close }: { run: Run; close: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={own.actions}>
+      <button
+        type="button"
+        role="menuitem"
+        aria-expanded={open}
+        aria-controls={id}
+        data-testid="document-property"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen(!open)}
+      >
+        {t('blocks.menu.documentProperty')} {open ? '▾' : '▸'}
+      </button>
+      <div id={id} role="group" aria-label={t('blocks.menu.documentProperty')} hidden={!open}>
+        {DOCUMENT_PROPERTIES.map(([name, instr]) => (
+          <button
+            key={name}
+            type="button"
+            role="menuitem"
+            data-property={name}
+            className={own.nested}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              close();
+              void run({ cmd: 'insertField', instr });
+            }}
+          >
+            {t(`backstage.props.${name}`)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Inserts block `b`; as in word processors the caret then goes to the header or footer it is in. */
+export function insertBlock(b: BlockInfo, page: number | undefined, run: Run): void {
+  const top = ['hdrs', 'custHdrs', 'pgNumT', 'custPgNumT', 'pgNumMargins'].includes(b.gallery);
+  const bottom = ['ftrs', 'custFtrs', 'pgNumB', 'custPgNumB'].includes(b.gallery);
+  void run({ cmd: 'insertBuildingBlock', key: b.key, page }).then((r) => {
+    if (r && !r.error && page !== undefined && (top || bottom))
+      return run({ cmd: 'editHeaderFooter', page, header: top });
+  });
+}
+
 export interface BlockMenuAction {
   /** Command id (`data-command`). */
   id: string;
   label: string;
   disabled?: boolean;
   onSelect: () => void;
+}
+
+export function MenuActions({ actions, close }: { actions: BlockMenuAction[]; close: () => void }) {
+  return (
+    <div className={own.actions}>
+      {actions.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="menuitem"
+          data-command={a.id}
+          disabled={a.disabled}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            a.onSelect();
+          }}
+        >
+          {a.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -187,6 +337,7 @@ export function BlockGalleryMenu({
   query,
   page,
   actions,
+  properties = false,
   iconOnly = false,
 }: {
   groups: BlockGalleryGroup[];
@@ -199,6 +350,8 @@ export function BlockGalleryMenu({
   /** Page whose header / footer a header, footer or page number block replaces. */
   page: number;
   actions: BlockMenuAction[];
+  /** Offers the properties of the document too. */
+  properties?: boolean;
   /** Icon and arrow only (a small button of the Text group); the name stays the tooltip. */
   iconOnly?: boolean;
 }) {
@@ -226,29 +379,13 @@ export function BlockGalleryMenu({
                 query={query}
                 onPick={(b) => {
                   close();
-                  void run({ cmd: 'insertBuildingBlock', key: b.key, page });
+                  insertBlock(b, page, run);
                 }}
               />
             </div>
           ))}
-          <div className={own.actions}>
-            {actions.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                role="menuitem"
-                data-command={a.id}
-                disabled={a.disabled}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  close();
-                  a.onSelect();
-                }}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
+          {properties && <DocumentPropertyMenu run={run} close={close} />}
+          <MenuActions actions={actions} close={close} />
         </div>
       )}
     </Popover>
@@ -340,19 +477,22 @@ const validName = (name: string) => name.trim() !== '' && !name.includes(',');
 export function SaveBlockDialog({
   run,
   query,
+  gallery = 'autoTxt',
   onClose,
 }: {
   run: Run;
   query: Run;
+  /** The gallery offered first. */
+  gallery?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [spec, setSpec] = useState<BlockSpec>({
     name: '',
-    gallery: 'autoTxt',
+    gallery,
     category: '',
     description: '',
-    behavior: 'content',
+    behavior: behaviorOf(gallery),
   });
   const [store, setStore] = useState<'document' | 'user'>('user');
   const [error, setError] = useState<string | null>(null);

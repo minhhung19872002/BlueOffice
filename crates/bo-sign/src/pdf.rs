@@ -7,12 +7,16 @@
 //! §7.5.4), which is what `bo-pdf` produces. Files that use cross-reference
 //! streams are rejected with [`SignError::Unsupported`].
 
-use crate::cms_sig::{verify_detached, PreparedCms, VerifiedSigner};
+use crate::cms_sig::{verify_hashed, PreparedCms, VerifiedSigner};
+use crate::pdf_bytes::{ahead, digest, find_all, find_last, Joined, Upto};
 use crate::timestamp::{self, TimestampClient};
-use crate::{sha256, Result, SignError, Signer};
+use crate::{HashAlg, Result, SignError, Signer};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+pub use crate::pdf_bytes::PdfBytes;
 
 /// Visible metadata of a signature (ISO 32000-1 §12.8.1, Table 252).
 #[derive(Debug, Clone)]
@@ -235,12 +239,19 @@ fn parse_ref(v: &str) -> Option<(u32, u16)> {
     (it.next()? == "R" && it.next().is_none()).then_some((n, g))
 }
 
-fn find_last(d: &[u8], pat: &[u8]) -> Option<usize> {
-    d.windows(pat.len()).rposition(|w| w == pat)
+/// Trailer and entries (object number → offset, generation) of a section.
+type XrefSection = (Vec<(String, String)>, Vec<(u32, (usize, u16))>);
+
+/// A value that ends at `e` of the piece `d` ends there in the file too.
+fn whole(d: &[u8], e: usize, last: bool) -> Result<()> {
+    if last || e + 32 <= d.len() {
+        return Ok(());
+    }
+    Err(malformed("cut off"))
 }
 
 struct PdfFile<'a> {
-    data: &'a [u8],
+    data: &'a dyn PdfBytes,
     /// object number → (offset, generation), latest revision wins.
     offsets: BTreeMap<u32, (usize, u16)>,
     trailer: Vec<(String, String)>,
@@ -248,14 +259,18 @@ struct PdfFile<'a> {
 }
 
 impl<'a> PdfFile<'a> {
-    fn parse(data: &'a [u8]) -> Result<Self> {
-        let sx = find_last(data, b"startxref").ok_or_else(|| malformed("no startxref"))?;
-        let s = skip_ws(data, sx + 9);
-        let e = value_end(data, s, 0)?;
-        let startxref: usize = std::str::from_utf8(&data[s..e])
-            .ok()
-            .and_then(|t| t.parse().ok())
-            .ok_or_else(|| malformed("bad startxref"))?;
+    fn parse(data: &'a dyn PdfBytes) -> Result<Self> {
+        let sx =
+            find_last(data, data.size(), b"startxref")?.ok_or_else(|| malformed("no startxref"))?;
+        let startxref: usize = ahead(data, sx + 9, |d, last| {
+            let s = skip_ws(d, 0);
+            let e = value_end(d, s, 0)?;
+            whole(d, e, last)?;
+            std::str::from_utf8(&d[s..e])
+                .ok()
+                .and_then(|t| t.parse().ok())
+                .ok_or_else(|| malformed("bad startxref"))
+        })?;
         let mut offsets = BTreeMap::new();
         let mut trailer = None;
         let mut next = Some(startxref);
@@ -283,17 +298,26 @@ impl<'a> PdfFile<'a> {
     }
 
     /// Parses one classic xref section + its trailer dictionary.
-    #[allow(clippy::type_complexity)]
-    fn xref_section(
-        d: &[u8],
-        pos: usize,
-    ) -> Result<(Vec<(String, String)>, Vec<(u32, (usize, u16))>)> {
-        let mut i = skip_ws(d, pos);
-        if d.get(i..i + 4) != Some(b"xref") {
+    fn xref_section(d: &dyn PdfBytes, pos: usize) -> Result<XrefSection> {
+        let classic = ahead(d, pos, |d, last| {
+            let i = skip_ws(d, 0);
+            match d.get(i..i + 4) {
+                Some(w) => Ok(w == b"xref"),
+                None if last => Ok(false),
+                None => Err(malformed("xref")),
+            }
+        })?;
+        if !classic {
             return Err(SignError::Unsupported(
                 "cross-reference streams (ISO 32000-1 §7.5.8) are not supported".into(),
             ));
         }
+        ahead(d, pos, |d, _| Self::xref_entries(d))
+    }
+
+    /// The section `d` starts with.
+    fn xref_entries(d: &[u8]) -> Result<XrefSection> {
+        let mut i = skip_ws(d, 0);
         i += 4;
         let mut entries = Vec::new();
         let read_int = |i: usize| -> Result<(usize, usize)> {
@@ -333,23 +357,32 @@ impl<'a> PdfFile<'a> {
     }
 
     /// Text of the object body (`n g obj <body> endobj`).
-    fn object(&self, num: u32) -> Result<&'a [u8]> {
-        let &(off, _) = self
-            .offsets
-            .get(&num)
-            .ok_or_else(|| malformed("missing object"))?;
-        let d = self.data;
+    fn object(&self, num: u32) -> Result<Vec<u8>> {
+        ahead(self.data, self.offset(num)?, |d, last| {
+            let r = Self::body(d, last)?;
+            Ok(d[r].to_vec())
+        })
+    }
+
+    fn offset(&self, num: u32) -> Result<usize> {
+        let at = self.offsets.get(&num);
+        at.map(|o| o.0).ok_or_else(|| malformed("missing object"))
+    }
+
+    /// Where the body of the object `d` starts with is.
+    fn body(d: &[u8], last: bool) -> Result<Range<usize>> {
         let head = d
-            .get(off..)
-            .and_then(|r| r.windows(3).position(|w| w == b"obj"))
+            .windows(3)
+            .position(|w| w == b"obj")
             .ok_or_else(|| malformed("object header"))?;
-        let s = skip_ws(d, off + head + 3);
+        let s = skip_ws(d, head + 3);
         let e = value_end(d, s, 0)?;
-        Ok(&d[s..e])
+        whole(d, e, last)?;
+        Ok(s..e)
     }
 
     fn object_dict(&self, num: u32) -> Result<Vec<(String, String)>> {
-        dict_entries(self.object(num)?)
+        dict_entries(&self.object(num)?)
     }
 
     fn size(&self) -> Result<u32> {
@@ -563,7 +596,33 @@ pub fn sign_pdf_with(
     opts: &SignOptions,
     tsa: Option<&dyn TimestampClient>,
 ) -> Result<Vec<u8>> {
-    let prepared = prepare_pdf(pdf, signer.certificate_der(), &signer.chain_der(), opts)?;
+    sign_with(pdf, signer, opts, tsa, None)
+}
+
+fn sign_with(
+    pdf: &[u8],
+    signer: &dyn Signer,
+    opts: &SignOptions,
+    tsa: Option<&dyn TimestampClient>,
+    visible: Option<&VisibleSignature>,
+) -> Result<Vec<u8>> {
+    let tail = sign_pdf_parts(&pdf, signer, opts, tsa, visible)?;
+    let mut out = Vec::with_capacity(pdf.len() + tail.len());
+    out.extend_from_slice(pdf);
+    out.extend_from_slice(&tail);
+    Ok(out)
+}
+
+/// Signs a file that is read in pieces; what is to be appended to it.
+pub fn sign_pdf_parts(
+    pdf: &dyn PdfBytes,
+    signer: &dyn Signer,
+    opts: &SignOptions,
+    tsa: Option<&dyn TimestampClient>,
+    visible: Option<&VisibleSignature>,
+) -> Result<Vec<u8>> {
+    let cert = signer.certificate_der();
+    let prepared = prepare_with(pdf, cert, &signer.chain_der(), opts, visible)?;
     let signature = signer.sign_sha256(&prepared.digest()?)?;
     let token = match tsa {
         Some(client) => Some(timestamp::timestamp(
@@ -585,28 +644,13 @@ pub fn sign_pdf_visible(
     tsa: Option<&dyn TimestampClient>,
     visible: &VisibleSignature,
 ) -> Result<Vec<u8>> {
-    let prepared = prepare_pdf_visible(
-        pdf,
-        signer.certificate_der(),
-        &signer.chain_der(),
-        opts,
-        visible,
-    )?;
-    let signature = signer.sign_sha256(&prepared.digest()?)?;
-    let token = match tsa {
-        Some(client) => Some(timestamp::timestamp(
-            client,
-            &signature,
-            timestamp::fresh_nonce(&signature),
-        )?),
-        None => None,
-    };
-    prepared.finish(&signature, token.as_deref())
+    sign_with(pdf, signer, opts, tsa, Some(visible))
 }
 
 /// A PDF with its signature dictionary written and `/Contents` reserved,
 /// waiting for the signature value (two-phase signing, e.g. in the browser).
 pub struct PreparedPdf {
+    /// The file, or only what is appended to it.
     out: Vec<u8>,
     contents_start: usize,
     reserve_hex: usize,
@@ -649,7 +693,7 @@ pub fn prepare_pdf(
     chain: &[Vec<u8>],
     opts: &SignOptions,
 ) -> Result<PreparedPdf> {
-    prepare_with(pdf, cert_der, chain, opts, None)
+    prepare_whole(pdf, cert_der, chain, opts, None)
 }
 
 /// [`prepare_pdf`] with the signature shown on a page.
@@ -660,11 +704,24 @@ pub fn prepare_pdf_visible(
     opts: &SignOptions,
     visible: &VisibleSignature,
 ) -> Result<PreparedPdf> {
-    prepare_with(pdf, cert_der, chain, opts, Some(visible))
+    prepare_whole(pdf, cert_der, chain, opts, Some(visible))
+}
+
+fn prepare_whole(
+    pdf: &[u8],
+    cert_der: &[u8],
+    chain: &[Vec<u8>],
+    opts: &SignOptions,
+    visible: Option<&VisibleSignature>,
+) -> Result<PreparedPdf> {
+    let mut p = prepare_with(&pdf, cert_der, chain, opts, visible)?;
+    p.out.splice(0..0, pdf.iter().copied());
+    p.contents_start += pdf.len();
+    Ok(p)
 }
 
 fn prepare_with(
-    pdf: &[u8],
+    pdf: &dyn PdfBytes,
     cert_der: &[u8],
     chain: &[Vec<u8>],
     opts: &SignOptions,
@@ -686,7 +743,7 @@ fn prepare_with(
     }
     let mut transforms = Vec::new();
     if let Some(p) = opts.certify {
-        if pdf.windows(10).any(|w| w == b"/ByteRange") {
+        if !find_all(pdf, b"/ByteRange")?.is_empty() {
             return Err(SignError::Unsupported(
                 "a signed document cannot be certified: certification is its first signature"
                     .into(),
@@ -709,17 +766,18 @@ fn prepare_with(
     if !transforms.is_empty() {
         let _ = write!(head, " /Reference [{}]", transforms.join(" "));
     }
-    let (out, contents_start, signed) = prepare_field(
+    let update = prepare_field(
         pdf,
         head,
         opts.reserve_hex,
         visible,
         (opts.field.as_deref(), opts.certify.is_some(), opts.lock),
     )?;
-    let cms = PreparedCms::detached(&sha256(&signed), cert_der, chain)?;
+    let hash = update.hash(pdf)?;
+    let cms = PreparedCms::detached(&hash, cert_der, chain)?;
     Ok(PreparedPdf {
-        out,
-        contents_start,
+        out: update.out,
+        contents_start: update.contents_start,
         reserve_hex: opts.reserve_hex,
         cms,
     })
@@ -727,15 +785,15 @@ fn prepare_with(
 
 /// Adds an invisible signature field whose value dictionary starts with
 /// `sig_head` (must contain the `/ByteRange` placeholder) and ends with a
-/// `/Contents` of `reserve_hex` zero digits; returns the file, the offset of
-/// `/Contents <` and the bytes covered by `/ByteRange` (ISO 32000-1 §12.8.1).
+/// `/Contents` of `reserve_hex` zero digits (ISO 32000-1 §12.8.1); returns what
+/// to append.
 fn prepare_field(
-    pdf: &[u8],
+    pdf: &dyn PdfBytes,
     sig_head: String,
     reserve_hex: usize,
     visible: Option<&VisibleSignature>,
     (field, certify, lock): (Option<&str>, bool, bool),
-) -> Result<(Vec<u8>, usize, Vec<u8>)> {
+) -> Result<Update> {
     let file = PdfFile::parse(pdf)?;
     if dict_get(&file.trailer, "Encrypt").is_some() {
         // The new strings and streams would have to be encrypted (§7.6.1).
@@ -875,7 +933,7 @@ fn prepare_field(
     let fields = match dict_get(&acro, "Fields") {
         None => String::new(),
         Some(v) => match parse_ref(v) {
-            Some((n, _)) => String::from_utf8_lossy(file.object(n)?).into_owned(),
+            Some((n, _)) => String::from_utf8_lossy(&file.object(n)?).into_owned(),
             None => v.to_owned(),
         },
     };
@@ -928,8 +986,9 @@ fn prepare_field(
     new_objects.push((sig_num, sig));
 
     // Assemble the incremental update.
-    let mut out = pdf.to_vec();
-    if !out.ends_with(b"\n") {
+    let base = pdf.size();
+    let mut out = Vec::new();
+    if *pdf.read(base.saturating_sub(1)..base)? != *b"\n" {
         out.push(b'\n');
     }
     new_objects.sort_by_key(|(n, _)| *n);
@@ -951,9 +1010,9 @@ fn prepare_field(
         out.extend_from_slice(header.as_bytes());
         out.extend_from_slice(body.as_bytes());
         out.extend_from_slice(b"\nendobj\n");
-        xref_offsets.push((*n, gen, off));
+        xref_offsets.push((*n, gen, base + off));
     }
-    let xref_pos = out.len();
+    let xref_pos = base + out.len();
     let mut xref = String::from("xref\n");
     for (n, gen, off) in &xref_offsets {
         let _ = write!(xref, "{n} 1\n{off:010} {gen:05} n\r\n");
@@ -978,13 +1037,43 @@ fn prepare_field(
     // Fill /ByteRange, hash everything except /Contents <…>, sign, embed.
     let contents_end = contents_start + reserve_hex + 2;
     let byte_range = format!(
-        "[0 {contents_start:010} {contents_end:010} {:010}]",
+        "[0 {:010} {:010} {:010}]",
+        base + contents_start,
+        base + contents_end,
         out.len() - contents_end
     );
     out[byte_range_pos..byte_range_pos + byte_range.len()].copy_from_slice(byte_range.as_bytes());
-    let mut signed = out[..contents_start].to_vec();
-    signed.extend_from_slice(&out[contents_end..]);
-    Ok((out, contents_start, signed))
+    Ok(Update {
+        out,
+        contents_start,
+        contents_end,
+    })
+}
+
+/// An incremental update with an empty signature value, to be appended to the file.
+struct Update {
+    out: Vec<u8>,
+    /// `/Contents` with its brackets, within `out`.
+    contents_start: usize,
+    contents_end: usize,
+}
+
+impl Update {
+    /// SHA-256 of what the signature covers: `pdf` and the update but for `/Contents`.
+    fn hash(&self, pdf: &dyn PdfBytes) -> Result<[u8; 32]> {
+        let all = Joined {
+            of: pdf,
+            and: &self.out,
+        };
+        let base = pdf.size();
+        let ranges = [
+            0..base,
+            base..base + self.contents_start,
+            base + self.contents_end..all.size(),
+        ];
+        let hash = digest(&all, &ranges, HashAlg::Sha256)?;
+        hash.try_into().map_err(|_| malformed("internal: hash"))
+    }
 }
 
 /// Adds a document time-stamp (PAdES baseline B-LTA, ETSI EN 319 142-1 §6.5;
@@ -992,13 +1081,24 @@ fn prepare_field(
 /// RFC 3161 token (SubFilter `ETSI.RFC3161`) over every byte of the file
 /// before it — signatures and DSS included.
 pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Result<Vec<u8>> {
+    let tail = document_timestamp_parts(&pdf, client)?;
+    let mut out = pdf.to_vec();
+    out.extend_from_slice(&tail);
+    Ok(out)
+}
+
+/// [`add_document_timestamp`] for a file read piece by piece: what is to be appended to it.
+pub fn document_timestamp_parts(
+    pdf: &dyn PdfBytes,
+    client: &dyn TimestampClient,
+) -> Result<Vec<u8>> {
     let reserve_hex = SignOptions::default().reserve_hex;
     let head = format!(
         "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange {BYTE_RANGE_PLACEHOLDER}"
     );
-    let (mut out, contents_start, signed) =
-        prepare_field(pdf, head, reserve_hex, None, (None, false, false))?;
-    let token = timestamp::timestamp(client, &signed, timestamp::fresh_nonce(&signed))?;
+    let update = prepare_field(pdf, head, reserve_hex, None, (None, false, false))?;
+    let hash = update.hash(pdf)?;
+    let token = timestamp::timestamp_hash(client, &hash, timestamp::fresh_nonce(&hash))?;
     let hex: String = token.iter().fold(String::new(), |mut s, b| {
         let _ = write!(s, "{b:02X}");
         s
@@ -1009,7 +1109,9 @@ pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Resul
             hex.len()
         )));
     }
-    out[contents_start + 1..contents_start + 1 + hex.len()].copy_from_slice(hex.as_bytes());
+    let at = update.contents_start + 1;
+    let mut out = update.out;
+    out[at..at + hex.len()].copy_from_slice(hex.as_bytes());
     Ok(out)
 }
 
@@ -1057,7 +1159,7 @@ fn string_value(token: &str) -> String {
 /// `pdf` can take a signature as it stands: a classic cross-reference table, not encrypted.
 /// Otherwise it has to be written again first (which only an unsigned document may be).
 #[must_use]
-pub fn can_sign(pdf: &[u8]) -> bool {
+pub fn can_sign(pdf: &dyn PdfBytes) -> bool {
     PdfFile::parse(pdf).is_ok_and(|f| dict_get(&f.trailer, "Encrypt").is_none())
 }
 
@@ -1066,7 +1168,7 @@ fn annotate(file: &PdfFile<'_>, page: &mut Vec<(String, String)>, n: u32) -> Res
     let annots = match dict_get(page, "Annots") {
         None => String::new(),
         Some(v) => match parse_ref(v) {
-            Some((n, _)) => String::from_utf8_lossy(file.object(n)?).into_owned(),
+            Some((n, _)) => String::from_utf8_lossy(&file.object(n)?).into_owned(),
             None => v.to_owned(),
         },
     };
@@ -1082,7 +1184,7 @@ fn count_sig_fields(file: &PdfFile<'_>, catalog: &[(String, String)]) -> usize {
     let text = match parse_ref(acro) {
         Some((n, _)) => file
             .object(n)
-            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default(),
         None => acro.to_owned(),
     };
@@ -1109,14 +1211,16 @@ pub struct PdfSignature {
 /// signature time-stamp of B-T signatures; chain validation against the
 /// configured root CAs is done with [`crate::trust::validate_chain`]).
 pub fn verify_pdf(pdf: &[u8]) -> Result<Vec<PdfSignature>> {
+    verified_signatures(&pdf, &byte_range_fields(&pdf)?)
+}
+
+/// The signatures of `fields`, checked.
+fn verified_signatures(pdf: &dyn PdfBytes, fields: &[ByteRangeField]) -> Result<Vec<PdfSignature>> {
     let mut out = Vec::new();
-    for f in byte_range_fields(pdf)? {
-        if f.doc_timestamp {
-            continue;
-        }
-        let whole = f.end == pdf.len();
+    for f in fields.iter().filter(|f| !f.doc_timestamp) {
+        let whole = f.end == pdf.size();
         out.push(PdfSignature {
-            signer: verify_detached(&f.der, &f.signed)?,
+            signer: verify_hashed(&f.der, &|alg| digest(pdf, &f.signed, alg))?,
             covers_whole_file: whole,
             only_validation_data_after: !whole && only_validation_data_after(pdf, f.end),
             covered_end: f.end,
@@ -1124,6 +1228,18 @@ pub fn verify_pdf(pdf: &[u8]) -> Result<Vec<PdfSignature>> {
         });
     }
     Ok(out)
+}
+
+/// What [`verify_parts`] finds: the signatures and the document time-stamps.
+pub(crate) type Verified = (Result<Vec<PdfSignature>>, Result<Vec<DocTimestamp>>);
+
+/// [`verify_pdf`] and [`verify_pdf_timestamps`] of a file read in pieces.
+pub(crate) fn verify_parts(pdf: &dyn PdfBytes) -> Result<Verified> {
+    let fields = byte_range_fields(pdf)?;
+    Ok((
+        verified_signatures(pdf, &fields),
+        verified_timestamps(pdf, &fields),
+    ))
 }
 
 /// One verified document time-stamp (PAdES B-LTA, `/DocTimeStamp`).
@@ -1142,14 +1258,15 @@ pub struct DocTimestamp {
 /// Verifies every document time-stamp of `pdf` (ISO 32000-2 §12.8.5: the
 /// RFC 3161 token's message imprint is the hash of the `/ByteRange` bytes).
 pub fn verify_pdf_timestamps(pdf: &[u8]) -> Result<Vec<DocTimestamp>> {
+    verified_timestamps(&pdf, &byte_range_fields(&pdf)?)
+}
+
+fn verified_timestamps(pdf: &dyn PdfBytes, fields: &[ByteRangeField]) -> Result<Vec<DocTimestamp>> {
     let mut out = Vec::new();
-    for f in byte_range_fields(pdf)? {
-        if !f.doc_timestamp {
-            continue;
-        }
-        let whole = f.end == pdf.len();
+    for f in fields.iter().filter(|f| f.doc_timestamp) {
+        let whole = f.end == pdf.size();
         out.push(DocTimestamp {
-            info: timestamp::verify_token(&f.der, &f.signed)?,
+            info: timestamp::verify_token_hashed(&f.der, &|alg| digest(pdf, &f.signed, alg))?,
             covers_whole_file: whole,
             only_validation_data_after: !whole && only_validation_data_after(pdf, f.end),
             covered_end: f.end,
@@ -1162,31 +1279,33 @@ pub fn verify_pdf_timestamps(pdf: &[u8]) -> Result<Vec<DocTimestamp>> {
 /// the end of the covered range, and whether it is a document time-stamp.
 struct ByteRangeField {
     der: Vec<u8>,
-    signed: Vec<u8>,
+    signed: [Range<usize>; 2],
     end: usize,
     doc_timestamp: bool,
     certified: bool,
 }
 
-fn byte_range_fields(pdf: &[u8]) -> Result<Vec<ByteRangeField>> {
+fn byte_range_fields(pdf: &dyn PdfBytes) -> Result<Vec<ByteRangeField>> {
     let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(p) = pdf[from..].windows(10).position(|w| w == b"/ByteRange") {
-        let at = from + p + 10;
-        from = at;
+    for at in find_all(pdf, b"/ByteRange")? {
+        let at = at + 10;
         // The enclosing object: a document time-stamp has SubFilter
         // ETSI.RFC3161 / Type DocTimeStamp (ISO 32000-2 Table 255).
-        let obj_start = pdf[..at].windows(3).rposition(|w| w == b"obj").unwrap_or(0);
-        let obj_end = pdf[at..]
-            .windows(6)
-            .position(|w| w == b"endobj")
-            .map_or(pdf.len(), |e| at + e);
-        let region = &pdf[obj_start..obj_end];
+        let obj_start = find_last(pdf, at, b"obj")?.unwrap_or(0);
+        let obj_end = ahead(pdf, at, |d, last| {
+            match d.windows(6).position(|w| w == b"endobj") {
+                Some(e) => Ok(at + e),
+                None if last => Ok(at + d.len()),
+                None => Err(malformed("endobj")),
+            }
+        })?;
+        let region = pdf.read(obj_start..obj_end)?;
         let has = |pat: &[u8]| region.windows(pat.len()).any(|w| w == pat);
         let doc_timestamp = has(b"/ETSI.RFC3161") || has(b"/DocTimeStamp");
         let certified = has(b"/DocMDP");
-        let end = value_end(pdf, at, 0)?;
-        let arr = String::from_utf8_lossy(&pdf[at..end]);
+        let rest = &region[at - obj_start..];
+        let end = value_end(rest, 0, 0)?;
+        let arr = String::from_utf8_lossy(&rest[..end]);
         let nums: Vec<usize> = arr
             .trim()
             .trim_start_matches('[')
@@ -1197,10 +1316,10 @@ fn byte_range_fields(pdf: &[u8]) -> Result<Vec<ByteRangeField>> {
         let [a, b, c, len] = nums[..] else {
             return Err(malformed("/ByteRange"));
         };
-        if a != 0 || b > c || c.checked_add(len).is_none_or(|e| e > pdf.len()) {
+        if a != 0 || b > c || c.checked_add(len).is_none_or(|e| e > pdf.size()) {
             return Err(malformed("/ByteRange out of bounds"));
         }
-        let hex = &pdf[b..c];
+        let hex = pdf.read(b..c)?;
         let hex = hex
             .strip_prefix(b"<")
             .and_then(|h| h.strip_suffix(b">"))
@@ -1213,11 +1332,9 @@ fn byte_range_fields(pdf: &[u8]) -> Result<Vec<ByteRangeField>> {
         // Trailing zero padding is outside the DER value; trim via DER length.
         let der_len = der_total_len(&der).ok_or_else(|| malformed("CMS length"))?;
         der.truncate(der_len);
-        let mut signed = pdf[..b].to_vec();
-        signed.extend_from_slice(&pdf[c..c + len]);
         out.push(ByteRangeField {
             der,
-            signed,
+            signed: [0..b, c..c + len],
             end: c + len,
             doc_timestamp,
             certified,
@@ -1276,38 +1393,33 @@ impl PdfFile<'_> {
     /// Data of the (unfiltered) stream object `num` (ISO 32000-1 §7.3.8,
     /// direct `/Length`).
     fn stream(&self, num: u32) -> Result<Vec<u8>> {
-        let &(off, _) = self
-            .offsets
-            .get(&num)
-            .ok_or_else(|| malformed("missing object"))?;
-        let d = self.data;
-        let head = d
-            .get(off..)
-            .and_then(|r| r.windows(3).position(|w| w == b"obj"))
-            .ok_or_else(|| malformed("object header"))?;
-        let s = skip_ws(d, off + head + 3);
-        let e = value_end(d, s, 0)?;
-        let dict = dict_entries(&d[s..e])?;
-        if dict_get(&dict, "Filter").is_some() {
-            return Err(SignError::Unsupported("filtered DSS stream".into()));
-        }
-        let len: usize = dict_get(&dict, "Length")
-            .and_then(|v| v.trim().parse().ok())
-            .ok_or_else(|| malformed("stream /Length"))?;
-        let mut k = skip_ws(d, e);
-        if d.get(k..k + 6) != Some(b"stream") {
-            return Err(malformed("expected stream"));
-        }
-        k += 6;
-        if d.get(k) == Some(&b'\r') {
-            k += 1;
-        }
-        if d.get(k) == Some(&b'\n') {
-            k += 1;
-        }
-        d.get(k..k + len)
-            .map(<[u8]>::to_vec)
-            .ok_or_else(|| malformed("stream data"))
+        let off = self.offset(num)?;
+        let (from, len) = ahead(self.data, off, |d, last| {
+            let r = Self::body(d, last)?;
+            let dict = dict_entries(&d[r.clone()])?;
+            if dict_get(&dict, "Filter").is_some() {
+                return Err(SignError::Unsupported("filtered DSS stream".into()));
+            }
+            let len: usize = dict_get(&dict, "Length")
+                .and_then(|v| v.trim().parse().ok())
+                .ok_or_else(|| malformed("stream /Length"))?;
+            let mut k = skip_ws(d, r.end);
+            if d.get(k..k + 6) != Some(b"stream") {
+                return Err(malformed("expected stream"));
+            }
+            k += 6;
+            whole(d, k, last)?;
+            if d.get(k) == Some(&b'\r') {
+                k += 1;
+            }
+            if d.get(k) == Some(&b'\n') {
+                k += 1;
+            }
+            Ok((off + k, len))
+        })?;
+        let to = from.checked_add(len).filter(|t| *t <= self.data.size());
+        let to = to.ok_or_else(|| malformed("stream data"))?;
+        Ok(self.data.read(from..to)?.into_owned())
     }
 
     fn catalog(&self) -> Result<(u32, Vec<(String, String)>)> {
@@ -1333,7 +1445,7 @@ impl PdfFile<'_> {
     /// Object numbers listed in a DSS array value (direct or indirect array).
     fn ref_list(&self, v: &str) -> Result<Vec<u32>> {
         let text = match parse_ref(v) {
-            Some((n, _)) => String::from_utf8_lossy(self.object(n)?).into_owned(),
+            Some((n, _)) => String::from_utf8_lossy(&self.object(n)?).into_owned(),
             None => v.to_owned(),
         };
         let words: Vec<&str> = text
@@ -1352,6 +1464,11 @@ impl PdfFile<'_> {
 
 /// Reads the DSS of `pdf` (empty when absent).
 pub fn read_dss(pdf: &[u8]) -> Result<Dss> {
+    read_dss_parts(&pdf)
+}
+
+/// [`read_dss`] of a file read in pieces.
+pub(crate) fn read_dss_parts(pdf: &dyn PdfBytes) -> Result<Dss> {
     let file = PdfFile::parse(pdf)?;
     let mut out = Dss::default();
     let Some((_, dss)) = file.dss()? else {
@@ -1379,7 +1496,7 @@ pub fn read_dss(pdf: &[u8]) -> Result<Dss> {
 /// not repeated) in an incremental update (ISO 32000-1 §7.5.6), so every
 /// signature keeps its bytes: PAdES baseline B-LT (ETSI EN 319 142-1 §6.4).
 pub fn add_dss(pdf: &[u8], add: &Dss) -> Result<Vec<u8>> {
-    let file = PdfFile::parse(pdf)?;
+    let file = PdfFile::parse(&pdf)?;
     let (root, mut catalog) = file.catalog()?;
     let existing = read_dss(pdf)?;
     let (dss_num, mut dss) = match file.dss()? {
@@ -1481,9 +1598,10 @@ fn append_update(
 /// signature widgets; the catalog unchanged but for `/DSS` and `/AcroForm`;
 /// `/AcroForm` and pages unchanged but for `/Fields` / `/Annots` gaining those
 /// widgets (and `/SigFlags`).
-fn only_validation_data_after(pdf: &[u8], end: usize) -> bool {
+fn only_validation_data_after(pdf: &dyn PdfBytes, end: usize) -> bool {
+    let before = Upto { of: pdf, end };
     let check = || -> Result<bool> {
-        let old = PdfFile::parse(&pdf[..end])?;
+        let old = PdfFile::parse(&before)?;
         let new = PdfFile::parse(pdf)?;
         // The bytes after `end` must be whole incremental updates (ISO 32000-1
         // §7.5.6) chained by /Prev back to the covered revision, with nothing
@@ -1504,8 +1622,8 @@ fn only_validation_data_after(pdf: &[u8], end: usize) -> bool {
                 None => return Ok(false),
             }
         }
-        let last_eof = find_last(pdf, b"%%EOF").ok_or_else(|| malformed("%%EOF"))?;
-        if pdf[last_eof + 5..].iter().any(|b| !is_ws(*b)) {
+        let last_eof = find_last(pdf, pdf.size(), b"%%EOF")?.ok_or_else(|| malformed("%%EOF"))?;
+        if (pdf.read(last_eof + 5..pdf.size())?.iter()).any(|b| !is_ws(*b)) {
             return Ok(false);
         }
         let (root, catalog) = new.catalog()?;

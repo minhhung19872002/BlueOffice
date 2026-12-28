@@ -9,7 +9,7 @@
 //! `application/timestamp-query`) in [`crate::http`], an in-process TSA in
 //! [`crate::testing`].
 
-use crate::cms_sig::verify_signed_data;
+use crate::cms_sig::{verify_signed_data, HashOf};
 use crate::{iso_utc, sha256, HashAlg, Result, SignError};
 use const_oid::db::{rfc5280, rfc5912};
 use const_oid::ObjectIdentifier;
@@ -149,12 +149,17 @@ fn positive_int(n: u64) -> Result<Uint> {
 impl TimestampRequest {
     /// Request for the SHA-256 imprint of `message` with the given `nonce`.
     pub fn new(message: &[u8], nonce: u64) -> Result<Self> {
+        Self::of_hash(&sha256(message), nonce)
+    }
+
+    /// Request for a message whose SHA-256 is `hash`.
+    pub fn of_hash(hash: &[u8; 32], nonce: u64) -> Result<Self> {
         Ok(Self {
             req: TimeStampReq {
                 version: 1,
                 message_imprint: MessageImprint {
                     hash_algorithm: sha256_alg(),
-                    hashed_message: OctetString::new(sha256(message).to_vec())?,
+                    hashed_message: OctetString::new(hash.to_vec())?,
                 },
                 req_policy: None,
                 nonce: Some(positive_int(nonce)?),
@@ -209,7 +214,16 @@ impl TimestampRequest {
 
 /// Requests a token over `message` (SHA-256 imprint) and validates it.
 pub fn timestamp(client: &dyn TimestampClient, message: &[u8], nonce: u64) -> Result<Vec<u8>> {
-    let req = TimestampRequest::new(message, nonce)?;
+    timestamp_hash(client, &sha256(message), nonce)
+}
+
+/// [`timestamp`] for a message whose SHA-256 is `hash`.
+pub fn timestamp_hash(
+    client: &dyn TimestampClient,
+    hash: &[u8; 32],
+    nonce: u64,
+) -> Result<Vec<u8>> {
+    let req = TimestampRequest::of_hash(hash, nonce)?;
     let resp = client.exchange(&req.to_der()?)?;
     req.accept_response(&resp)
 }
@@ -344,9 +358,14 @@ fn verify_token_parts(token_der: &[u8]) -> Result<(TstInfo, TimestampInfo)> {
 /// Verifies a DER token (`ContentInfo(SignedData(TSTInfo))`) over `message`:
 /// token signature, `id-kp-timeStamping` and the message imprint.
 pub fn verify_token(token_der: &[u8], message: &[u8]) -> Result<TimestampInfo> {
+    verify_token_hashed(token_der, &|alg| Ok(alg.digest(message)))
+}
+
+/// [`verify_token`] over a message known by its hash.
+pub(crate) fn verify_token_hashed(token_der: &[u8], hash: &HashOf<'_>) -> Result<TimestampInfo> {
     let (tst, info) = verify_token_parts(token_der)?;
     let alg = HashAlg::from_digest_oid(tst.message_imprint.hash_algorithm.oid)?;
-    if tst.message_imprint.hashed_message.as_bytes() != alg.digest(message).as_slice() {
+    if tst.message_imprint.hashed_message.as_bytes() != hash(alg)?.as_slice() {
         return Err(SignError::Invalid(
             "time-stamp imprint does not match the signature".into(),
         ));

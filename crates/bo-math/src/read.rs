@@ -10,14 +10,20 @@ use bo_model::slide::{XmlElement, XmlNode};
 #[must_use]
 pub fn from_omml(xml: &str) -> Option<Vec<Node>> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
-    Some(crate::unicode_math::merge(children(&el)))
+    Some(zone(&el))
+}
+
+/// The equation of a parsed `m:oMath` element.
+pub(crate) fn zone(el: &XmlElement) -> Vec<Node> {
+    crate::unicode_math::merge(children(el))
 }
 
 /// Whether two Office Math zones are the same markup (CORE-MATH-010, ADR-0015 addendum): equal after
 /// a canonical form that only removes what carries no information — attribute order, `xmlns`
 /// declarations, whitespace between elements, `xml:space` on §22.1.2.116 t, empty property
 /// elements (`m:…Pr` without content) and the split of text into adjacent §22.1.2.98 r runs with
-/// the same properties. Anything else (an element, attribute or property the other lacks) differs.
+/// the same properties, and the control properties of an argument (`m:ctrlPr` straight in `m:num`,
+/// `m:e`, …: the formatting of its invisible end mark). Anything else (an element, attribute or property the other lacks) differs.
 /// `false` when either does not parse.
 #[must_use]
 pub fn same_omml(a: &str, b: &str) -> bool {
@@ -100,7 +106,8 @@ fn prep(el: &XmlElement) -> XmlElement {
                 XmlNode::Text(t) => t.trim().is_empty(),
                 XmlNode::Element(_) => false,
             });
-        if empty && e.local().ends_with("Pr") {
+        let end_mark = e.local() == "ctrlPr" && !el.local().ends_with("Pr");
+        if end_mark || (empty && e.local().ends_with("Pr")) {
             continue;
         }
         // Adjacent runs with the same properties are one run; a run's text is one `t`.
@@ -352,6 +359,12 @@ fn node(el: &XmlElement) -> Vec<Node> {
         },
         "box" => Node::Boxed {
             base: arg(el, "e"),
+            // §22.1.2.6 argSz of the base.
+            size: kid(el, "e")
+                .and_then(|e| prop(e, "argPr", "argSz"))
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|v| (-2..=2).contains(v))
+                .unwrap_or(0),
             pr: pr_of(el, "boxPr"),
         },
         "borderBox" => Node::BorderBox {

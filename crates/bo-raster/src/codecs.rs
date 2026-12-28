@@ -10,6 +10,7 @@
 //! input (`None`).
 
 /// Decoded picture: width, height and straight RGBA pixels, row by row.
+#[derive(Debug, Clone)]
 pub struct Rgba {
     /// Width in pixels.
     pub width: u32,

@@ -70,10 +70,13 @@ impl crate::Engine {
             .get("width")
             .and_then(serde_json::Value::as_f64)
             .map_or(DEFAULT_WIDTH, |w| (w as f32).clamp(32.0, 1024.0));
-        let Ok(src) = crate::slide_compare::read_deck(&bytes) else {
+        let Ok(mut src) = crate::slide_compare::read_deck(&bytes) else {
             self.slide_reuse = None;
             return Ok(serde_json::json!({ "error": "reuseRead" }).to_string());
         };
+        if !bo_pptx::is_pptx(&bytes) {
+            super::fit::store_missing(&mut src, &mut self.fonts);
+        }
         let mut images = BTreeMap::new();
         let mut slides = Vec::with_capacity(src.slides.len());
         for (i, s) in src.slides.iter().enumerate() {

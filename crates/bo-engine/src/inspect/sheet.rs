@@ -42,6 +42,12 @@ pub fn report(wb: &Workbook, pending: &Scrub) -> Report {
     )
 }
 
+/// The accessibility issues of [`report`], without its other two parts.
+pub fn accessibility_report(wb: &Workbook) -> Report {
+    let issues = accessibility(wb, &scan(wb));
+    Report::new(Vec::new(), issues, Vec::new(), &Scrub::default())
+}
+
 fn comment_cells(ws: &Worksheet) -> BTreeSet<(u32, u32)> {
     ws.comments
         .iter()
@@ -251,6 +257,11 @@ fn drawing_alt_text(wb: &Workbook, ws: &Worksheet) -> Vec<String> {
 
 fn accessibility(wb: &Workbook, pkg: &PackageScan) -> Vec<Issue> {
     let mut out = Vec::new();
+    // Most workbooks have no format that is hard to read: then no cell is looked at.
+    let formats = 0..u32::try_from(wb.styles.cell_xfs.len()).unwrap_or(u32::MAX);
+    let low: BTreeMap<u32, f64> = formats
+        .filter_map(|xf| Some((xf, style_contrast(wb, xf)?)))
+        .collect();
     for (si, ws) in wb.sheets.iter().enumerate() {
         if ws.state != SheetState::Visible {
             continue;
@@ -310,20 +321,15 @@ fn accessibility(wb: &Workbook, pkg: &PackageScan) -> Vec<Issue> {
             }
         }
         // One contrast issue per cell format, at its first cell.
-        let mut cache: BTreeMap<u32, Option<f64>> = BTreeMap::new();
-        let mut seen = BTreeSet::new();
+        let mut left = low.clone();
         for (&(r, c), cell) in &ws.cells {
-            if seen.len() >= CONTRAST_PER_SHEET {
+            if left.is_empty() || low.len() - left.len() >= CONTRAST_PER_SHEET {
                 break;
             }
-            if matches!(cell.value, CellValue::Empty) || seen.contains(&cell.style) {
+            if matches!(cell.value, CellValue::Empty) {
                 continue;
             }
-            let ratio = *cache
-                .entry(cell.style)
-                .or_insert_with(|| style_contrast(wb, cell.style));
-            if let Some(ratio) = ratio {
-                seen.insert(cell.style);
+            if let Some(ratio) = left.remove(&cell.style) {
                 let at = bo_model::sheet::CellRef::new(r, c);
                 let mut i = Issue::new(
                     Rule::Contrast,
@@ -345,6 +351,11 @@ fn accessibility(wb: &Workbook, pkg: &PackageScan) -> Vec<Issue> {
         ));
     }
     out
+}
+
+/// The compatibility rows of `wb` alone.
+pub(crate) fn features(wb: &Workbook) -> Vec<super::CompatItem> {
+    compatibility(wb, &scan(wb))
 }
 
 fn compatibility(wb: &Workbook, pkg: &PackageScan) -> Vec<super::CompatItem> {
@@ -429,6 +440,30 @@ fn compatibility(wb: &Workbook, pkg: &PackageScan) -> Vec<super::CompatItem> {
             if xfs > LEGACY_XFS { xfs } else { 0 },
             LEGACY,
         ),
+        compat::item(
+            Feature::SmartArt,
+            wb.sheets.iter().map(|ws| ws.diagrams.len()).sum(),
+            BOTH,
+        ),
+        compat::item(
+            Feature::FormControls,
+            wb.sheets.iter().map(|ws| ws.form_controls.len()).sum(),
+            ODF,
+        ),
+        compat::item(
+            Feature::Queries,
+            crate::sheet::query_cmd::count_queries(wb),
+            BOTH,
+        ),
+        compat::item(
+            Feature::Scenarios,
+            (wb.sheets.iter())
+                .filter_map(|ws| ws.scenarios.as_ref())
+                .map(|s| s.items.len())
+                .sum(),
+            ODF,
+        ),
+        compat::item(Feature::Macros, pkg.macros, ODF),
     ]
 }
 

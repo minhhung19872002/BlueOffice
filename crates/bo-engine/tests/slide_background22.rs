@@ -26,6 +26,7 @@ fn open() -> Engine {
                 ..SlideSpec::default()
             },
         ],
+        ..DeckSpec::default()
     })
     .unwrap();
     let mut e = Engine::with_bundled_fonts();

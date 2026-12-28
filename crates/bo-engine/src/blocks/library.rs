@@ -157,6 +157,14 @@ fn page_of_pages(size: u32) -> Vec<Run> {
 fn headers() -> Vec<(&'static str, &'static str, Vec<Block>)> {
     vec![
         (
+            "Đầu trang – Trống",
+            "Một ô giữ chỗ bên trái",
+            vec![block(para(
+                vec![run("[Nhập nội dung]", 20, false, false)],
+                Alignment::Left,
+            ))],
+        ),
+        (
             "Đầu trang – Ba cột",
             "Ba ô giữ chỗ: trái, giữa, phải",
             vec![block(three_parts(
@@ -211,6 +219,14 @@ fn headers() -> Vec<(&'static str, &'static str, Vec<Block>)> {
 
 fn footers() -> Vec<(&'static str, &'static str, Vec<Block>)> {
     vec![
+        (
+            "Chân trang – Trống",
+            "Một ô giữ chỗ bên trái",
+            vec![block(para(
+                vec![run("[Nhập nội dung]", 20, false, false)],
+                Alignment::Left,
+            ))],
+        ),
         (
             "Chân trang – Ba cột",
             "Ba ô giữ chỗ: trái, giữa, phải",
@@ -327,6 +343,69 @@ fn page_numbers() -> Vec<(&'static str, &'static str, &'static str, Vec<Block>)>
             vec![block(para(page_of_pages(20), Alignment::Right))],
         ),
     ]
+}
+
+/// Page numbers added to the library later (at its end: the ids follow the order).
+fn more_page_numbers() -> Vec<(&'static str, &'static str, &'static str, Vec<Block>)> {
+    let plain = |align| vec![block(para(vec![field("PAGE", "1", 22)], align))];
+    vec![
+        (
+            "Số trang – Dưới trái",
+            "Số trang bên trái chân trang",
+            "pgNumB",
+            plain(Alignment::Left),
+        ),
+        (
+            "Số trang – Trên trái",
+            "Số trang bên trái đầu trang",
+            "pgNumT",
+            plain(Alignment::Left),
+        ),
+        (
+            "Số trang – Lề trái",
+            "Số trang giữa chiều cao trang, ở lề trái",
+            "pgNumMargins",
+            vec![margin_number("leftMargin")],
+        ),
+        (
+            "Số trang – Lề phải",
+            "Số trang giữa chiều cao trang, ở lề phải",
+            "pgNumMargins",
+            vec![margin_number("rightMargin")],
+        ),
+    ]
+}
+
+/// The page number between two rules in a margin, half way down the page (§20.4.3.4
+/// `ST_RelFromH`, §20.4.3.5 `ST_RelFromV`).
+fn margin_number(margin: &str) -> Block {
+    let mut ruled = para(
+        vec![tinted(field("PAGE", "1", 24), ACCENT)],
+        Alignment::Center,
+    );
+    ruled.props.borders = Some(Borders {
+        top: Some(line(8, ACCENT)),
+        bottom: Some(line(8, ACCENT)),
+        ..Borders::default()
+    });
+    let mut b = text_box(640_080, 411_480, "center", None, None, vec![block(ruled)]);
+    if let Block::Paragraph(p) = &mut b {
+        for c in p.runs.iter_mut().flat_map(|r| &mut r.content) {
+            let RunContent::Image(img) = c else { continue };
+            img.description = "Số trang".into();
+            if let Some(s) = &mut img.shape {
+                s.insets = [Emu(0); 4];
+            }
+            if let Some(a) = &mut img.anchor {
+                a.h_relative = margin.into();
+                a.v_relative = "page".into();
+                a.v_align = Some("center".into());
+                a.wrap = Wrap::None;
+                a.dist = [Emu(0); 4];
+            }
+        }
+    }
+    b
 }
 
 // ---- cover pages --------------------------------------------------------------------
@@ -1143,6 +1222,9 @@ pub fn parts() -> Vec<DocPart> {
     for (n, d, behavior, b) in admin_snippets() {
         add(n, "autoTxt", CATEGORY_ADMIN, d, behavior, b);
     }
+    for (n, d, g, b) in more_page_numbers() {
+        add(n, g, CATEGORY, d, "p", b);
+    }
     v
 }
 
@@ -1181,9 +1263,10 @@ mod tests {
         let parts = parts();
         let count = |g: &str| parts.iter().filter(|p| p.props.gallery == g).count();
         assert_eq!(count("coverPg"), 3);
-        assert_eq!(count("hdrs"), 4);
-        assert_eq!(count("ftrs"), 4);
-        assert_eq!(count("pgNumB") + count("pgNumT"), 6);
+        assert_eq!(count("hdrs"), 5);
+        assert_eq!(count("ftrs"), 5);
+        assert_eq!(count("pgNumB") + count("pgNumT"), 8);
+        assert_eq!(count("pgNumMargins"), 2);
         assert_eq!(count("txtBox"), 3);
         assert_eq!(count("tbls"), 6);
         assert!(count("autoTxt") >= 4);

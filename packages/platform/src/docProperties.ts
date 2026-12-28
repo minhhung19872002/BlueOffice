@@ -23,6 +23,10 @@ export interface DocProperties {
   modified: string;
   /** Read only. */
   revision: string;
+  /** When it was printed (W3CDTF date); set by printing. */
+  lastPrinted: string;
+  /** Bytes of the file as it was opened; 0 for a new document. Read only. */
+  size: number;
 }
 
 /** Editable fields, in the order the Info page shows them. */
@@ -40,11 +44,13 @@ export const EDITABLE_DOC_PROPERTIES = [
 
 export type EditableDocProperty = (typeof EDITABLE_DOC_PROPERTIES)[number];
 
+/** What `setDocProperties` changes. */
+export type DocPropertiesChange = Partial<Pick<DocProperties, EditableDocProperty | 'lastPrinted'>>;
+
 /**
  * Read (`docProperties`) or change (`setDocProperties`, written on the next
  * save; fields left out stay, an empty string removes one) the properties. BlueDoc / BlueSlide answer in `docProperties`; BlueSheet
  * returns the `DocProperties` object.
  */
 export type DocPropertiesCommand =
-  | { cmd: 'docProperties' }
-  | { cmd: 'setDocProperties'; props: Partial<Pick<DocProperties, EditableDocProperty>> };
+  { cmd: 'docProperties' } | { cmd: 'setDocProperties'; props: DocPropertiesChange };

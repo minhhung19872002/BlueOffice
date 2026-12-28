@@ -29,10 +29,12 @@ mod cellstore;
 pub mod criteria;
 pub mod date;
 mod eval;
+mod filled;
 mod format;
 mod functions;
 mod fxhash;
 mod input;
+mod intersect;
 mod lexer;
 mod lookupindex;
 mod numfmt;
@@ -40,6 +42,7 @@ mod parser;
 pub mod provider;
 mod rangeindex;
 pub mod reference;
+mod relocate;
 mod shift;
 mod simple;
 pub mod stat;
@@ -51,14 +54,16 @@ mod workbook;
 /// Version of the results this engine calculates, written into the files BlueSheet saves: a
 /// file with the current number opens with its saved results, an older one is calculated
 /// again. **Raise it with every change after which some formula gives another result.**
-pub const RESULTS_VERSION: u16 = 1;
+pub const RESULTS_VERSION: u16 = 3;
 
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
 pub use eval::{evaluate, evaluate_area, evaluate_areas, EvalConfig, FormatInput, TextFormatter};
+pub use filled::FilledFormula;
 pub use format::{format, format_reference, format_with};
 pub use functions::{calls_volatile, function_names, is_volatile_function, linear_fit};
 pub use input::localized_input;
+pub use intersect::{Ranges, Saved};
 pub use lookupindex::ExactIndex;
 pub use numfmt::{format_number, format_text};
 pub use parser::{
@@ -70,13 +75,14 @@ pub use provider::{
     TableInfo, WebError, WebProvider,
 };
 pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
+pub use relocate::{adjust_for_move, adjust_moved_formula, transpose_refs, MovedBlock, Transposed};
 pub use shift::{
-    adjust_for_band_change, adjust_for_change, adjust_for_move, adjust_for_row_set,
-    offset_relative, MovedBlock, RowSet, StructuralChange,
+    adjust_for_band_change, adjust_for_change, adjust_for_row_set, offset_relative, RowSet,
+    StructuralChange,
 };
 pub use storage::{from_storage, storage_prefix, to_storage};
 pub use trace::{trace_formula, FormulaTrace, TraceStep};
 pub use value::{Area, Array, ErrorKind, ImageValue, Lambda, Value};
 pub use workbook::{
-    round_decimals, CellId, IterativeConfig, LoadedValues, ParsedFormula, Workbook,
+    round_decimals, set_stop_check, CellId, IterativeConfig, LoadedValues, ParsedFormula, Workbook,
 };

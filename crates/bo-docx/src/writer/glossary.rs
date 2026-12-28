@@ -218,11 +218,13 @@ impl Writer<'_> {
             drawing_id: self.drawing_id,
             in_endnote: false,
             sdt_depth: 0,
+            sdt_rich: std::collections::VecDeque::new(),
             form_depth: 0,
             diagram_parts: std::collections::BTreeMap::new(),
             picture_media: std::collections::BTreeSet::new(),
             chart_media: std::collections::BTreeSet::new(),
             ink_parts: std::collections::BTreeMap::new(),
+            as_read: false,
         };
         let res = sub.write_glossary_parts(g, &part, &dir, src.is_some());
         // Hand the package back whatever happened.

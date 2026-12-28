@@ -42,6 +42,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | zune-jpeg / zune-core | 0.4.21 / 0.4.12 | MIT OR Apache-2.0 OR Zlib | Giải mã ảnh JPEG khi raster hoá |
 | libm | 0.2.16 | MIT | Hàm toán học thuần Rust (sin/cos/tan/pow) cho `bo-model3d` và khối 3D của `bo-pptx`: ảnh và mô hình sinh ra giống hệt nhau trên mọi nền tảng (thư viện C của hệ điều hành có thể khác bit cuối) |
 | subsetter | 0.2.6 | MIT OR Apache-2.0 | Subset font nhúng PDF |
+| skrifa | 0.42.1 | MIT OR Apache-2.0 | Bề rộng chữ theo pixel trên trang tính (hint TrueType) |
 | regex | 1.13.1 | MIT OR Apache-2.0 | Tìm/thay thế bằng biểu thức chính quy (`bo-edit`) |
 | serde / serde_json | 1.0.229 / 1.0.154 | MIT OR Apache-2.0 | Tuần tự hoá display list / DocInfo |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | Kiểu lỗi |
@@ -59,9 +60,11 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | tauri-plugin-deep-link | 2.6.3 | Apache-2.0 OR MIT | Deep link `bluedoc://` · `bluesheet://` · `blueslide://` |
 | tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT | Chuyển file/deep link sang tiến trình đang chạy |
 | tauri-plugin-updater (feature `updater`) | 2.14.1 | Apache-2.0 OR MIT | Tự cập nhật bản desktop |
+| chrono (bo-desktop, bo-cli) | 0.4.45 | MIT OR Apache-2.0 | Giờ địa phương của máy cho NOW(), TODAY() và trường ngày giờ |
 | windows-sys (bo-winchrome, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | Binding Win32 (microsoft/windows-rs): vùng bấm snap layouts trên nút phóng to, menu hệ thống của thanh tiêu đề tự vẽ (ADR-0016) |
 | windows (thử nghiệm DirectWrite, chỉ Windows) | 0.62.2 | MIT OR Apache-2.0 | Binding Win32 của microsoft/windows-rs, dùng trong `tools/dwrite-spike`; chưa được nối vào ứng dụng. |
 | windows-sys (bo-savefile, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | `ReplaceFileW`: thay tệp đã lưu bằng tệp tạm, giữ quyền và thuộc tính |
+| windows-sys (bo-clipboard, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | Khay nhớ tạm hệ thống: ghi và đọc mọi định dạng một lần |
 | windows-version (bo-winchrome, chỉ Windows) | 0.1.7 | MIT OR Apache-2.0 | Số build Windows: Mica chỉ từ Windows 11 (build 22000), Windows 10 dùng màu đặc (ADR-0016) |
 | window-vibrancy (qua tauri, `set_effects`) | 0.8.1 | Apache-2.0 OR MIT | Nền Mica sau thanh tiêu đề và ribbon trên Windows 11 (ADR-0016) |
 | rsa, sha2, x509-cert, cms, der, spki, const-oid (bo-sign) | 0.9.10, 0.10.9, 0.2.5, 0.2.3, 0.7.10, 0.7.3, 0.9.6 | Apache-2.0 OR MIT | Ký số PAdES / OOXML (RustCrypto) |
@@ -161,6 +164,19 @@ xem `assets/icons/library/README.md`.
   857, 860, 861, 863, 865, 866, 874, 1250, 1251, 1253–1257) để đọc bảng dBASE (CORE-FMT-004). Ánh xạ byte →
   ký tự là của các tệp `MAPPINGS/VENDORS/MICSFT/{PC,WINDOWS}/CPnnn.TXT` — © Unicode, Inc., **Unicode License v3**;
   bảng được xuất một lần bằng các codec `cpNNN` của CPython (vốn sinh từ chính các tệp ánh xạ đó), không chép mã nguồn.
+
+## Nhận dạng chữ trong ảnh quét (OCR)
+
+Chương trình phụ `blueocr.exe` (`crates/bo-ocr`, dựng khi có feature `helper`; BlueEditor gọi như một tiến trình riêng)
+liên kết tĩnh hai thư viện và nhúng hai mô hình. `crates/bo-ocr/build.rs` tải mã nguồn và mô hình từ nơi phát hành chính
+thức, kiểm SHA-256 trước khi dùng; toàn văn giấy phép ở `crates/bo-ocr/licenses/`.
+
+| Thành phần | Phiên bản, nguồn | Giấy phép | SHA-256 |
+|---|---|---|---|
+| Tesseract | 5.5.6 (commit `fd17c671c51d6f752f5497345b8cd789297042a6`), https://github.com/tesseract-ocr/tesseract | Apache-2.0 | `0344a7f4dee60cb59aa3898537db71e704657e7ed5d1ab3d4abf21f15c8a6cdd` |
+| Leptonica (không kèm thư viện đọc ảnh nào) | 1.87.0, https://github.com/DanBloomberg/leptonica | BSD-2-Clause | `c73363397f96eb1295602bf44d708a994ad42046c791bf03ea0505d829bdb6a7` |
+| `vie.traineddata` (531.275 byte) | tessdata_fast, commit `87416418657359cb625c412a48b6e1d6d41c29bd`, https://github.com/tesseract-ocr/tessdata_fast | Apache-2.0 | `79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1` |
+| `eng.traineddata` (4.113.088 byte) | như trên | Apache-2.0 | `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2` |
 
 ## Từ điển chính tả
 

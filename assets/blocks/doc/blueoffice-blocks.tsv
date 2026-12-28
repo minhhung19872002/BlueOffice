@@ -2,10 +2,12 @@ name	gallery	category	behavior	description
 Bìa – Đường kẻ đậm	coverPg	BlueOffice	pg	Tiêu đề lớn canh trái trên một đường kẻ đậm
 Bìa – Khung giữa	coverPg	BlueOffice	pg	Tiêu đề trong khung ở giữa trang
 Bìa – Tối giản	coverPg	BlueOffice	pg	Tiêu đề canh phải với đường kẻ mảnh
+Đầu trang – Trống	hdrs	BlueOffice	p	Một ô giữ chỗ bên trái
 Đầu trang – Ba cột	hdrs	BlueOffice	p	Ba ô giữ chỗ: trái, giữa, phải
 Đầu trang – Tên tài liệu	hdrs	BlueOffice	p	Tên tài liệu bên trái, đường kẻ bên dưới
 Đầu trang – Cơ quan và ngày	hdrs	BlueOffice	p	Tên cơ quan bên trái, ngày bên phải, đường kẻ bên dưới
 Đầu trang – Dải nền	hdrs	BlueOffice	p	Tên tài liệu trên dải nền nhạt, số trang bên phải
+Chân trang – Trống	ftrs	BlueOffice	p	Một ô giữ chỗ bên trái
 Chân trang – Ba cột	ftrs	BlueOffice	p	Ba ô giữ chỗ: trái, giữa, phải
 Chân trang – Tên tài liệu và số trang	ftrs	BlueOffice	p	Tên tài liệu bên trái, "Trang X / Y" bên phải, đường kẻ bên trên
 Chân trang – Lưu hành nội bộ	ftrs	BlueOffice	p	Dòng "Tài liệu lưu hành nội bộ" và số trang ở giữa
@@ -31,3 +33,7 @@ Nơi nhận và chữ ký	autoTxt	Văn bản hành chính	p	Nơi nhận bên tr�
 Quốc hiệu	autoTxt	Văn bản hành chính	p	Tên cơ quan, số ký hiệu bên trái; Quốc hiệu, Tiêu ngữ, địa danh và ngày bên phải
 Kính gửi	autoTxt	Văn bản hành chính	content	Dòng "Kính gửi:" cỡ 14
 Căn cứ	autoTxt	Văn bản hành chính	p	Đoạn căn cứ ban hành văn bản, chữ nghiêng
+Số trang – Dưới trái	pgNumB	BlueOffice	p	Số trang bên trái chân trang
+Số trang – Trên trái	pgNumT	BlueOffice	p	Số trang bên trái đầu trang
+Số trang – Lề trái	pgNumMargins	BlueOffice	p	Số trang giữa chiều cao trang, ở lề trái
+Số trang – Lề phải	pgNumMargins	BlueOffice	p	Số trang giữa chiều cao trang, ở lề phải

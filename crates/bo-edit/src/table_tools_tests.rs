@@ -530,3 +530,167 @@ fn cell_align_looks_and_select() {
     );
     round_trip(&mut s, &original);
 }
+
+/// A selection that leaves a table takes whole rows of it (measured on the reference).
+#[test]
+fn deleting_past_the_end_of_a_table_removes_its_rows() {
+    // before | a b / c d / e f | after
+    let start = || {
+        let mut s = Session::new(doc(&["before", "a\tb", "c\td", "e\tf", "after"]));
+        select(&mut s, (1, 0), (4, 0));
+        s.edit_table(&TableEdit::FromText {
+            separator: "\t".into(),
+            cols: None,
+        })
+        .unwrap();
+        s
+    };
+    let texts = |s: &Session| -> Vec<String> {
+        s.doc().sections[0]
+            .blocks
+            .iter()
+            .map(|b| match b {
+                Block::Paragraph(p) => bo_model::index::para_index_text(p),
+                Block::Table(t) => format!("{} rows", t.rows.len()),
+                Block::Opaque(_) => String::new(),
+            })
+            .collect()
+    };
+    for (a, b, want, caret) in [
+        ((1, 0), (7, 2), vec!["before", "ter"], (1, 0)),
+        ((3, 1), (7, 2), vec!["before", "1 rows", "ter"], (3, 0)),
+        ((6, 1), (7, 0), vec!["before", "2 rows", "after"], (5, 0)),
+        ((0, 2), (3, 1), vec!["be", "1 rows", "after"], (0, 2)),
+        ((0, 2), (7, 2), vec!["beter"], (0, 2)),
+    ] {
+        let mut s = start();
+        let original = s.doc().clone();
+        select(&mut s, a, b);
+        s.delete_forward().unwrap();
+        assert_eq!(texts(&s), want, "{a:?}..{b:?}");
+        assert_eq!(s.selection().focus, Pos::new(caret.0, caret.1));
+        s.undo();
+        assert_eq!(s.doc(), &original);
+    }
+    // Inside the table only the text goes.
+    let mut s = start();
+    select(&mut s, (1, 0), (6, 1));
+    s.delete_forward().unwrap();
+    assert_eq!(texts(&s), ["before", "3 rows", "after"]);
+    // Typing over it.
+    let mut s = start();
+    select(&mut s, (1, 0), (7, 2));
+    s.insert_text("Z").unwrap();
+    assert_eq!(texts(&s), ["before", "Zter"]);
+}
+
+/// The same with changes tracked: the rows are marked, not their text alone.
+#[test]
+fn tracked_deletion_past_a_table_marks_its_rows() {
+    // before | a b / c d / e f | after
+    let start = || {
+        let mut s = Session::new(doc(&["before", "a\tb", "c\td", "e\tf", "after"]));
+        select(&mut s, (1, 0), (4, 0));
+        s.edit_table(&TableEdit::FromText {
+            separator: "\t".into(),
+            cols: None,
+        })
+        .unwrap();
+        s.set_author("Reviewer");
+        s
+    };
+    let marked = |s: &Session| -> Vec<bool> {
+        let rows = &table(s).rows;
+        rows.iter().map(|r| r.props.del.is_some()).collect()
+    };
+    for (a, b, want, left) in [
+        ((1, 0), (7, 2), [true; 3], 0),
+        ((3, 1), (7, 2), [false, true, true], 1),
+        ((0, 2), (3, 1), [true, true, false], 1),
+        ((0, 2), (7, 2), [true; 3], 0),
+    ] {
+        let mut s = start();
+        let original = s.doc().clone();
+        s.set_track_changes(true);
+        select(&mut s, a, b);
+        s.delete_forward().unwrap();
+        assert_eq!(marked(&s), want, "{a:?}..{b:?}");
+        let mut no = Session::new(s.doc().clone());
+        no.resolve_revisions(None, false).unwrap();
+        assert!(!marked(&no).contains(&true));
+        assert_eq!(no.revisions().len(), 0);
+        let mut yes = Session::new(s.doc().clone());
+        yes.resolve_revisions(None, true).unwrap();
+        let kept = yes.doc().sections[0].blocks.iter().find_map(|b| match b {
+            Block::Table(t) => Some(t.rows.len()),
+            _ => None,
+        });
+        assert_eq!(kept.unwrap_or(0), left, "{a:?}..{b:?}");
+        s.undo();
+        assert_eq!(s.doc(), &original);
+    }
+    // Inside the table only text is marked.
+    let mut s = start();
+    s.set_track_changes(true);
+    select(&mut s, (1, 0), (6, 1));
+    s.delete_forward().unwrap();
+    assert_eq!(marked(&s), [false; 3]);
+    // Rows of the same author go at once.
+    let mut s = start();
+    s.set_track_changes(true);
+    select(&mut s, (5, 0), (5, 0));
+    s.edit_table(&TableEdit::InsertRow { below: true }).unwrap();
+    assert_eq!(table(&s).rows.len(), 4);
+    select(&mut s, (5, 0), (9, 1));
+    s.delete_forward().unwrap();
+    assert_eq!(marked(&s), [false, false, true]);
+}
+
+/// Borders ▾ with the caret in a cell or on some cells: their lines, and the facing ones of the
+/// cells beside them.
+#[test]
+fn the_borders_menu_changes_the_selected_cells() {
+    use crate::BorderPreset as P;
+    let mut s = Session::new(doc(&[""]));
+    let original = s.doc().clone();
+    s.insert_table(3, 3).unwrap();
+    // Paragraphs of the cells: 0–8, row by row.
+    let set = |s: &mut Session, preset| {
+        s.edit_table(&TableEdit::Borders { preset, pen: None })
+            .unwrap();
+    };
+    let seen = |s: &Session, r: usize, c: usize| {
+        let b = table(s).rows[r].cells[c].props.borders.clone();
+        let b = b.unwrap_or_default();
+        [b.top, b.left, b.bottom, b.right].map(|l| l.map(|l| l.is_visible()))
+    };
+    select(&mut s, (4, 0), (4, 0));
+    set(&mut s, P::None);
+    let none = Some(false);
+    assert_eq!(seen(&s, 1, 1), [none; 4]);
+    assert_eq!(seen(&s, 0, 1), [None, None, none, None]);
+    assert_eq!(seen(&s, 1, 0), [None, None, None, none]);
+    assert_eq!(seen(&s, 1, 2), [None, none, None, None]);
+    assert_eq!(seen(&s, 2, 1), [none, None, None, None]);
+    assert_eq!(seen(&s, 0, 0), [None; 4]);
+    round_trip(&mut s, &original);
+    select(&mut s, (4, 0), (4, 0));
+
+    // Outside: on, then off again.
+    set(&mut s, P::Outside);
+    assert_eq!(seen(&s, 1, 1), [Some(true); 4]);
+    set(&mut s, P::Outside);
+    assert_eq!(seen(&s, 1, 1), [none; 4]);
+    // One line of a block of cells: only its outer edge.
+    select(&mut s, (0, 0), (4, 0));
+    set(&mut s, P::All);
+    set(&mut s, P::Bottom);
+    assert_eq!(seen(&s, 1, 0)[2], none);
+    assert_eq!(seen(&s, 1, 1)[2], none);
+    assert_eq!(seen(&s, 0, 0)[2], Some(true));
+    assert_eq!(seen(&s, 2, 0)[0], none);
+    set(&mut s, P::InsideV);
+    assert_eq!(seen(&s, 0, 0)[3], none);
+    assert_eq!(seen(&s, 0, 1)[1], none);
+    assert_eq!(seen(&s, 0, 1)[3], Some(true));
+}

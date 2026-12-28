@@ -309,6 +309,24 @@ pub enum Command {
         #[serde(default)]
         mode: Option<PasteMode>,
     },
+    /// Other forms of a copy, for the system clipboard (→ `clip`): of `internal` its Rich Text
+    /// Format; of `rtf` (base64) from another program the content in the internal form, or
+    /// `html` of the same copy with the pictures it only names; the `document` of a copy in the
+    /// internal form. Nothing changes.
+    ClipForms {
+        /// BlueOffice internal clipboard payload.
+        #[serde(default)]
+        internal: Option<String>,
+        /// Rich Text Format, base64.
+        #[serde(default)]
+        rtf: Option<String>,
+        /// HTML clipboard content.
+        #[serde(default)]
+        html: Option<String>,
+        /// Compound file with the document a word processor made of its copy, base64.
+        #[serde(default)]
+        document: Option<String>,
+    },
     /// Review state only (track changes, revisions, comments).
     Review,
     /// Convert text in legacy Vietnamese fonts (TCVN3 `.Vn*`, VNI-*) to Unicode
@@ -357,6 +375,15 @@ pub enum Command {
         name: String,
         /// File bytes, base64-encoded.
         base64: String,
+        /// Author of the changes (absent: the person).
+        #[serde(default)]
+        author: Option<String>,
+        /// Differences left alone (absent: none).
+        #[serde(default)]
+        ignore: Vec<bo_edit::compare::Ignored>,
+        /// Marks changed characters instead of whole words.
+        #[serde(default)]
+        characters: bool,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -630,6 +657,16 @@ pub enum Command {
         /// Text columns of the table (> 1: its own continuous section).
         #[serde(default)]
         columns: u16,
+        /// Look put on its styles (`bo_edit::toc::FORMATS`); absent: they stay.
+        #[serde(default)]
+        format: Option<String>,
+    },
+    /// Mark index entries by a list: a document with a table of texts and their entries.
+    AutoMarkIndex {
+        /// File name (its ending tells the format).
+        name: String,
+        /// The file.
+        base64: String,
     },
     /// Mark the selection as an index entry (§17.16.5.72 XE); `all`: the first
     /// occurrence of the selected text in every paragraph too.
@@ -673,14 +710,8 @@ pub enum Command {
     NoteSetup,
     /// List the cross-reference targets (bookmarks and captions).
     CrossReferenceTargets,
-    /// Insert a cross-reference to a target: its text or (`page`) its page number.
-    InsertCrossReference {
-        /// Target id from `crossReferenceTargets`.
-        target: String,
-        /// Insert the target's page number instead of its text.
-        #[serde(default)]
-        page: bool,
-    },
+    /// Insert a cross-reference: the text, number, page or position of a target.
+    InsertCrossReference(bo_edit::CrossRef),
     /// Mail-merge data source (CSV or XLSX bytes, base64).
     MergeData {
         /// File name (its extension picks CSV or XLSX).
@@ -701,6 +732,22 @@ pub enum Command {
     },
     /// Replace the open document by the merged one (one section per record).
     MergeToDocument,
+    /// What the document is in a mail merge: letters, e-mail, envelopes, labels, a directory;
+    /// `None` a normal document, which has no recipients (§17.14.22 mainDocumentType).
+    MergeSetKind {
+        /// The kind.
+        #[serde(default)]
+        kind: Option<bo_model::MergeKind>,
+    },
+    /// The merged document as a file (`mergeOut.file`, base64); the open document stays.
+    MergeToFile {
+        /// Records of the recipient list, 1-based and inclusive (default all).
+        #[serde(default)]
+        range: Option<(usize, usize)>,
+        /// A PDF instead of a `.docx`.
+        #[serde(default)]
+        pdf: bool,
+    },
     /// Mail-merge data handed over by a host data provider (e.g. a SQL query the
     /// server ran): field names and rows of display text.
     MergeTable {
@@ -837,6 +884,13 @@ pub enum Command {
         #[serde(default)]
         scope: SetupScope,
     },
+    /// Remove Header / Remove Footer: what `page` shows there, on every page that has the same.
+    RemoveHeaderFooter {
+        /// Page that shows it.
+        page: usize,
+        /// Header, or footer.
+        header: bool,
+    },
     /// "Different first page" (§17.10.6 titlePg) / "different odd & even" (§17.15.1.35).
     SetHeaderOptions {
         /// Different first page; `None` keeps the current value.
@@ -918,6 +972,14 @@ pub enum Command {
         /// `<gallery>/<section>/<index>`.
         id: String,
     },
+    /// A new equation at the caret, showing `prompt` until something is typed; selected text becomes
+    /// its content. In an equation: leave it.
+    MathNew {
+        /// The text of the empty equation.
+        prompt: String,
+    },
+    /// Select the whole equation the caret is in.
+    MathSelect,
     /// What is typed next in the equation: ordinary text (`on`) or math.
     MathText {
         /// Ordinary text.
@@ -928,6 +990,16 @@ pub enum Command {
     MathLatex {
         /// LaTeX.
         on: bool,
+    },
+    /// Report the equation settings of the document (`mathOptions` of the result).
+    MathOptions,
+    /// Change them (Equation Options); `autoBuild`: typed equations are built up at a space.
+    SetMathOptions {
+        /// The settings of the document.
+        settings: Box<bo_model::MathSettings>,
+        /// Kept by the program, not the document.
+        #[serde(rename = "autoBuild")]
+        auto_build: bool,
     },
     /// Report the selected equation (`equation` of the result; every result carries it).
     Equation,
@@ -1273,6 +1345,11 @@ pub enum Command {
         /// Style set id (`standard`, `capital`, `lotus`, `river`, `harbor`, `quiet`, `bold`).
         id: String,
     },
+    /// Apply an own document style set: the looks of Title, Heading 1 and Heading 2.
+    ApplyHeadLooks {
+        /// In that order.
+        heads: [bo_edit::design::HeadLook; 3],
+    },
     /// Apply theme effects (Design › Effects): BlueOffice's own effect sets written as the
     /// theme's §20.1.4.1.14 fmtScheme effect styles (§20.1.4.1.12 effectStyleLst), keeping
     /// its colours and fonts.
@@ -1300,8 +1377,21 @@ pub enum Command {
     },
     /// Apply a paragraph-spacing style set.
     ApplyStyleSet {
-        /// Style set id (`compact`, `balanced`, `airy`, `double`).
+        /// Id of one of `bo_edit::design::STYLE_SETS`.
         id: String,
+    },
+    /// Paragraph Spacing › Custom: the spacing of the default paragraph style (§17.3.1.33);
+    /// nothing given: what the document defaults say.
+    SetDefaultSpacing {
+        /// Before a paragraph, twips.
+        #[serde(default)]
+        before: Option<i32>,
+        /// After a paragraph, twips.
+        #[serde(default)]
+        after: Option<i32>,
+        /// Lines in 240ths.
+        #[serde(default)]
+        line: Option<u32>,
     },
     /// View layout: print pages, web (text reflows to `width` points) or draft.
     SetViewLayout {
@@ -1431,6 +1521,17 @@ pub enum Command {
         #[serde(default)]
         scope: SetupScope,
     },
+    /// Format and first number of the pages of the caret's section (§17.6.12 pgNumType).
+    SetPageNumbers {
+        /// `decimal`, `lowerRoman` …
+        #[serde(default)]
+        format: bo_model::PageNumberFormat,
+        /// First page number; `None`: on from the section before.
+        #[serde(default)]
+        start: Option<u32>,
+    },
+    /// Take the page numbers out of the headers and footers of the caret's section.
+    RemovePageNumbers,
     /// Text direction of sections (§17.6.20 textDirection: `tbRl`, `btLr`; `None`:
     /// horizontal).
     SetSectionTextDirection {
@@ -1568,6 +1669,26 @@ pub struct ClipOut {
     /// pasting as a picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png: Option<String>,
+    /// Rich Text Format (`clipForms`), base64.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtf: Option<String>,
+}
+
+/// See [`EditResult::left_out`].
+pub(crate) fn left_out(s: &bo_edit::Session) -> Option<usize> {
+    Some(s.take_left_out()).filter(|n| *n > 0)
+}
+
+impl From<bo_edit::Clip> for ClipOut {
+    fn from(c: bo_edit::Clip) -> Self {
+        Self {
+            text: c.text,
+            html: c.html,
+            internal: c.internal,
+            png: None,
+            rtf: None,
+        }
+    }
 }
 
 /// Result of a command.
@@ -1600,12 +1721,21 @@ pub struct EditResult {
     /// Where the table asked for lies on its page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_frame: Option<Box<crate::table_frame::TableFrame>>,
+    /// The line `tableLineAt` found, as a pen (Border Sampler).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border_pen: Option<bo_edit::BorderPen>,
     /// Highlight rectangles of every match (`find` with `highlight`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlights: Option<Vec<SelRect>>,
     /// Clipboard payload of `copy` / `cut`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipOut>,
+    /// `paste` brought content copied in another document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pasted_other: bool,
+    /// Objects `paste` left out, because what they show did not come along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     /// Error message of a command that could not be applied (state is unchanged).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -1621,6 +1751,9 @@ pub struct EditResult {
     /// Mail-merge state (after merge commands and `state`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge: Option<crate::merge::MergeState>,
+    /// What the document is in a mail merge (absent: a normal document).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_kind: Option<bo_model::MergeKind>,
     /// Mail-merge results (records, prompts, output files and e-mails, presets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge_out: Option<Box<crate::merge_cmd::MergeOut>>,
@@ -1672,6 +1805,9 @@ pub struct EditResult {
     /// The gallery of `mathStructures`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structures: Option<Vec<MathSection>>,
+    /// The equation settings of the document (`mathOptions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math_options: Option<crate::math_options::MathOptions>,
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
@@ -1790,6 +1926,10 @@ impl crate::Engine {
             .as_object_mut()
             .and_then(|o| o.remove("now"))
             .and_then(|n| n.as_f64());
+        // Pictures and shapes of the header or footer that is open.
+        if let Some(r) = self.story_object_json(&v, now)? {
+            return Ok(r);
+        }
         // Macro source, read-only (CORE-VBA-002).
         if crate::vba_view::is_command(&v) {
             self.session
@@ -1861,10 +2001,16 @@ impl crate::Engine {
         if let Some(r) = self.doc_patterns_query(&v) {
             return Ok(r);
         }
+        if let Some(r) = self.source_document_query(&v) {
+            return Ok(r);
+        }
         if let Some(r) = self.doc_points_command(&v)? {
             return Ok(r);
         }
         if let Some(r) = self.doc_preview_command(&v) {
+            return Ok(r);
+        }
+        if let Some(r) = self.manual_hyphen_command(&v) {
             return Ok(r);
         }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
@@ -1999,12 +2145,58 @@ impl crate::Engine {
         }
     }
 
+    /// See [`Command::ClipForms`].
+    pub(crate) fn clip_forms(
+        &mut self,
+        internal: Option<&str>,
+        rtf: Option<&str>,
+        html: Option<&str>,
+        document: Option<&str>,
+    ) -> crate::Result<EditResult> {
+        use base64::Engine as _;
+        let base64 = base64::engine::general_purpose::STANDARD;
+        let mut r = self.query_result()?;
+        let mut out = ClipOut::from(bo_edit::Clip::default());
+        out.rtf = internal
+            .and_then(|i| bo_edit::rtf::from_clip(i, &mut |doc, o| self.drawn(doc, o)))
+            .map(|b| base64.encode(b));
+        if let Some(d) = document.and_then(|t| base64.decode(t).ok()) {
+            let clip = crate::clip_document::read(&d)
+                .and_then(|d| bo_edit::Session::clip_of_file(d, html.unwrap_or("")));
+            out.internal = clip.unwrap_or_default();
+        }
+        if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
+            if let Some(h) = html.filter(|h| !h.is_empty()) {
+                out.html = bo_edit::rtf::fill_pictures(h, &rtf).unwrap_or_default();
+            } else {
+                let clip = self.session.as_ref().and_then(|s| s.clip_of_rtf(&rtf));
+                out.internal = clip.unwrap_or_default();
+            }
+        }
+        r.clip = Some(out);
+        Ok(r)
+    }
+
     /// Run a command at host time `now` (Unix ms; the system clock when absent).
     pub(crate) fn command_at(
         &mut self,
         cmd: Command,
         now: Option<i64>,
     ) -> crate::Result<EditResult> {
+        if let Command::ClipForms {
+            internal,
+            rtf,
+            html,
+            document,
+        } = &cmd
+        {
+            return self.clip_forms(
+                internal.as_deref(),
+                rtf.as_deref(),
+                html.as_deref(),
+                document.as_deref(),
+            );
+        }
         let click = match &cmd {
             Command::Click { page, x, y, .. } => Some((*page, *x, *y)),
             _ => None,
@@ -2013,6 +2205,9 @@ impl crate::Engine {
         let picture = matches!(cmd, Command::Copy | Command::Cut)
             .then(|| self.selection_picture())
             .flatten();
+        if matches!(cmd, Command::Copy | Command::Cut) {
+            self.draw_selection();
+        }
         // Editing inside an equation (CORE-MATH-010); its tracked changes are dated by the host
         // clock like other edits.
         if self.math.is_some() {
@@ -2041,11 +2236,12 @@ impl crate::Engine {
             c.png = picture;
         }
         // A click on a shape reports it so the host can show its frame and handles.
-        if let Some((page, x, y)) = click.filter(|_| r.drawing.is_none()) {
+        let main = self.hf.is_none();
+        if let Some((page, x, y)) = click.filter(|_| main && r.drawing.is_none()) {
             r.drawing = self.drawing_hit(page, x, y);
         }
         // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
-        if r.drawing.is_none() {
+        if main && r.drawing.is_none() {
             r.drawing = self.selected_drawing();
         }
         Ok(r)
@@ -2108,6 +2304,7 @@ impl crate::Engine {
             && matches!(
                 cmd,
                 Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::EditNote { .. }
                     | Command::EditTextBox { .. }
                     | Command::InsertShape { .. }
@@ -2371,6 +2568,7 @@ impl crate::Engine {
                     | Command::MoveText { .. }
                     | Command::ExportFile { .. }
                     | Command::AutoCorrect { .. }
+                    | Command::ClipForms { .. }
                     | Command::Review
                     | Command::SetRevisionView { .. }
                     | Command::SetMarkup(_)
@@ -2378,6 +2576,8 @@ impl crate::Engine {
                     | Command::MergeData { .. }
                     | Command::MergePreview { .. }
                     | Command::MergeToDocument
+                    | Command::MergeSetKind { .. }
+                    | Command::MergeToFile { .. }
                     | Command::MergeTable { .. }
                     | Command::MergeSetRecipients { .. }
                     | Command::MergeRecords { .. }
@@ -2397,8 +2597,12 @@ impl crate::Engine {
                     | Command::EquationTemplates
                     | Command::MathStructures { .. }
                     | Command::MathStructure { .. }
+                    | Command::MathNew { .. }
+                    | Command::MathSelect
                     | Command::MathText { .. }
                     | Command::MathLatex { .. }
+                    | Command::MathOptions
+                    | Command::SetMathOptions { .. }
                     // Outside an equation (handled by `math_command` inside one).
                     | Command::MathEnter { .. }
                     | Command::MathMove { .. }
@@ -2417,6 +2621,7 @@ impl crate::Engine {
                     | Command::ProofCheck
                     | Command::ProofOptions { .. }
                     | Command::EditHeaderFooter { .. }
+                    | Command::RemoveHeaderFooter { .. }
                     | Command::CloseHeaderFooter
                     | Command::SetHeaderLink { .. }
                     | Command::EditNote { .. }
@@ -2443,7 +2648,9 @@ impl crate::Engine {
                     | Command::ApplyThemeParts { .. }
                     | Command::SaveThemeFile
                     | Command::ApplyStyleSet { .. }
+                    | Command::SetDefaultSpacing { .. }
                     | Command::ApplyDocumentStyleSet { .. }
+                    | Command::ApplyHeadLooks { .. }
                     | Command::InsertSignatureLine { .. }
                     | Command::SignatureLines
                     | Command::SignatureLineImages { .. }
@@ -2473,6 +2680,8 @@ impl crate::Engine {
                     | Command::PageLayout
                     | Command::SetColumns { .. }
                     | Command::SetLineNumbering { .. }
+                    | Command::SetPageNumbers { .. }
+                    | Command::RemovePageNumbers
                     | Command::SetSectionTextDirection { .. }
                     | Command::SetHyphenation { .. }
                     | Command::SetDefaultTabStop { .. }
@@ -2957,22 +3166,10 @@ impl crate::Engine {
                         });
                     }
                     Command::Copy => {
-                        let c = s.copy();
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.copy().into());
                     }
                     Command::Cut => {
-                        let c = s.cut()?;
-                        extra.2 = Some(ClipOut {
-                            text: c.text,
-                            html: c.html,
-                            internal: c.internal,
-                            png: None,
-                        });
+                        extra.2 = Some(s.cut()?.into());
                     }
                     Command::Paste {
                         internal,
@@ -3021,7 +3218,13 @@ impl crate::Engine {
                             extra.1 = Some(s.resolve_revisions(Some(&ids), accept)?);
                         }
                     }
-                    Command::CompareWith { name, base64 } => {
+                    Command::CompareWith {
+                        name,
+                        base64,
+                        author,
+                        ignore,
+                        characters,
+                    } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
                             .ok_or_else(|| "base64".to_owned())
@@ -3029,7 +3232,16 @@ impl crate::Engine {
                                 crate::word_document(&b, &name).map_err(|e| e.to_string())
                             })
                             .map_err(bo_edit::EditError::Unsupported)?;
-                        extra.1 = Some(s.compare_with_original(&original)?);
+                        let own = s.author().to_owned();
+                        if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
+                            s.set_author(&a);
+                        }
+                        let made = s.compare_with_original(
+                            &original,
+                            &bo_edit::compare::CompareOptions { ignore, characters },
+                        );
+                        s.set_author(&own);
+                        extra.1 = Some(made?);
                     }
                     Command::CombineWith { name, base64 } => {
                         let other = crate::merge::base64_decode(&base64)
@@ -3169,6 +3381,7 @@ impl crate::Engine {
                         instr,
                         leader,
                         columns,
+                        format,
                     } => {
                         let leader = leader.as_deref().map(|l| match l {
                             "none" => bo_model::TabLeader::None,
@@ -3180,8 +3393,17 @@ impl crate::Engine {
                             &instr,
                             leader,
                             columns,
+                            format.as_deref(),
                             &mut pages_of,
                         )?);
+                    }
+                    Command::AutoMarkIndex { name, base64 } => {
+                        let list = crate::merge::base64_decode(&base64)
+                            .and_then(|b| crate::word_document(&b, &name).ok())
+                            .ok_or_else(|| {
+                                bo_edit::EditError::Unsupported("noMarkList".into())
+                            })?;
+                        extra.1 = Some(s.auto_mark_index(&list)?);
                     }
                     Command::MarkIndexEntry { mark, all } => {
                         extra.1 = Some(s.mark_index_entry(&mark, all)?);
@@ -3199,8 +3421,8 @@ impl crate::Engine {
                         s.insert_caption_with(&spec)?;
                     }
                     Command::CrossReferenceTargets => targets = Some(s.ref_targets()),
-                    Command::InsertCrossReference { target, page } => {
-                        s.insert_cross_reference(&target, page, &mut pages_of)?;
+                    Command::InsertCrossReference(spec) => {
+                        s.insert_cross_reference(&spec, &mut pages_of)?;
                     }
                     Command::MergeInsertField { name } => {
                         let n = name.trim();
@@ -3402,6 +3624,9 @@ impl crate::Engine {
                 return Ok(r);
             }
         }
+        if self.hf.is_some() {
+            return self.insert_story_image(bytes, name);
+        }
         // Beside a selected object, never in its place.
         if let Some(s) = self.session.as_mut() {
             if let Some(sel) = s.selected_object() {
@@ -3538,6 +3763,7 @@ impl crate::Engine {
         let sel = s.selection();
         Ok(EditResult {
             table_frame: None,
+            border_pen: None,
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
@@ -3550,10 +3776,13 @@ impl crate::Engine {
             count: extra.1,
             highlights: None,
             clip: extra.2,
+            pasted_other: (self.session.as_ref()).is_some_and(bo_edit::Session::take_pasted_other),
+            left_out: self.session.as_ref().and_then(left_out),
             error,
             review: None,
             targets: None,
             merge: None,
+            merge_kind: s.doc().design.merge_kind,
             merge_out: None,
             spelling: None,
             spelling_held: false,
@@ -3562,11 +3791,14 @@ impl crate::Engine {
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
             structures: None,
+            math_options: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())
+                // An empty equation has its own frame.
+                .filter(|c| !(c.temporary && c.kind == bo_model::ControlKind::Other))
                 .map(|c| {
                     let mut i = ControlInfo::of(&c);
                     i.bound = s.control_binding_status();
@@ -3879,7 +4111,8 @@ pub struct ControlInfo {
     pub temporary: bool,
     /// Language of a date control's display (§17.5.2 lid).
     pub lid: Option<String>,
-    /// Gallery and category of a building block gallery control (§17.5.2 docPartList).
+    /// Gallery of a building block gallery control (§17.5.2 docPartList) or of a table of
+    /// contents.
     pub gallery: Option<String>,
     /// Category of a building block gallery control.
     pub category: Option<String>,
@@ -3928,6 +4161,10 @@ impl ControlInfo {
         };
         let (gallery, category) = match &c.kind {
             K::Gallery { gallery, category } => (Some(gallery.clone()), category.clone()),
+            // §17.5.2.11 docPartObj: a table of contents has Update Table on its frame.
+            _ if bo_edit::toc::is_toc_control(c) => {
+                (Some(bo_edit::toc::TOC_GALLERY.to_owned()), None)
+            }
             _ => (None, None),
         };
         ControlInfo {

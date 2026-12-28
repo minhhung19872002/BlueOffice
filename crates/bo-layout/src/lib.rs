@@ -22,6 +22,7 @@
 mod bidi;
 mod blocks;
 mod breaks;
+mod cellwrap;
 mod charfx;
 mod drawing;
 mod enclose;
@@ -38,6 +39,7 @@ pub fn hyphenation_points(word: &str) -> Vec<usize> {
 mod incremental;
 mod markup;
 mod math;
+mod math_break;
 mod page;
 mod page_fill;
 mod paragraph;
@@ -54,14 +56,17 @@ mod warpfx;
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};
 pub use charfx::{Fx3d, FxPaint, FxReflection, FxRgba, FxShadow, TextFx};
 pub use hidden15::{hidden_blocks, set_hidden_blocks};
-pub use incremental::{measure_table, IncrementalLayout, UpdateKind};
+pub use incremental::{measure_table, story_page, IncrementalLayout, UpdateKind};
 pub use linefmt::{end_size, ArrowDeco, LineDeco, ARROW_MIN_LINE};
 pub use markup::{
     balloon_height, change_bar_x, page_markup, page_markup_doc, page_markup_with, stack_balloons,
     text_edges, Balloon, ChangeBar, Mark, MarkFilter, MarkKind, MarkupStyle, PageMarkup,
     BALLOON_GAP, MAX_HIDDEN_REVIEWERS,
 };
-pub use math::{layout_equation, EquationGeometry, EquationGlyphs, EquationRun, MathSlotBox};
+pub use math::{
+    layout_equation, layout_equation_slots, EquationGeometry, EquationGlyphs, EquationRun,
+    MathLine, MathSlotBox,
+};
 pub use page::{
     border_items, border_items_around, border_lines, border_lines_around, border_width, ArtMotif,
     Surround,
@@ -71,7 +76,8 @@ pub use paragraph::equation_geometry;
 pub use paragraph::{FieldContext, LayoutCache};
 pub use sigline::signature_line_page;
 pub use style::{
-    author_color, auto_text_on, para_props, para_style_run, run_props, slot_families, ListCounters,
+    author_color, auto_text_on, next_label, para_props, para_style_run, run_props, slot_families,
+    ListCounters,
 };
 pub use types::{
     stacked, Carets, Fragment, GlyphPos, Layer, LayoutDocument, Line, LineRotation, LineSource,

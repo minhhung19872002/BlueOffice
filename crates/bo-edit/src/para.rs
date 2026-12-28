@@ -396,6 +396,7 @@ pub fn text_atoms(text: &str, props: &RunProps) -> Vec<Atom> {
             '\u{2028}' | '\u{000B}' => Some(RunContent::LineBreak),
             '\u{000C}' => Some(RunContent::PageBreak),
             '\u{2011}' => Some(RunContent::NoBreakHyphen),
+            '\u{00AD}' => Some(RunContent::SoftHyphen),
             '\r' | '\n' => None,
             _ => {
                 buf.push(c);
@@ -419,6 +420,34 @@ fn is_perm_start(xml: &str) -> bool {
         .next()
         .unwrap_or_default();
     name.rsplit(':').next() == Some("permStart")
+}
+
+/// The atom of the equation (§22.1.2.77 oMath) that starts at `offset`.
+pub(crate) fn equation_atom(atoms: &[Atom], offset: usize) -> Option<usize> {
+    let mut off = 0;
+    for (i, a) in atoms.iter().enumerate() {
+        if off == offset
+            && matches!(&a.1, RunContent::Markup(r) if bo_model::index::is_math_xml(&r.xml))
+        {
+            return Some(i);
+        }
+        off += atom_len(&a.1);
+    }
+    None
+}
+
+/// Remove the content control that holds only the equation at atom `i` and shows it as its
+/// placeholder (§17.5.2.39 showingPlcHdr); the equation's new place.
+pub(crate) fn drop_prompt_control(atoms: &mut Vec<Atom>, i: usize) -> Option<usize> {
+    let start = i.checked_sub(1)?;
+    let shows =
+        matches!(&atoms[start].1, RunContent::ControlStart(cc) if !cc.block && cc.placeholder);
+    if !shows || !matches!(atoms.get(i + 1), Some((_, RunContent::ControlEnd(false)))) {
+        return None;
+    }
+    atoms.remove(i + 1);
+    atoms.remove(start);
+    Some(start)
 }
 
 #[cfg(test)]

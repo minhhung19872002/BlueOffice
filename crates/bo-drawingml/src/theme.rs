@@ -5,7 +5,9 @@ use crate::color::{find_color, write_color};
 use crate::dom::{self, walk, AttrBag, El, Kids};
 use crate::props::{parse_fill, parse_line, write_fill, write_line};
 use crate::text::{parse_font, write_font};
-use bo_model::slide::{Extra, FontCollection, FormatScheme, TextFont, Theme, XmlElement, XmlNode};
+use bo_model::slide::{
+    Color, ColorScheme, Extra, FontCollection, FormatScheme, TextFont, Theme, XmlElement, XmlNode,
+};
 
 const THEME: &[&str] = &[
     "a:themeElements",
@@ -30,6 +32,58 @@ pub fn object_default<'a>(t: &'a Theme, kind: &str) -> Option<&'a XmlElement> {
         .find(|x| x.xml.name == "a:objectDefaults")?
         .xml
         .child(kind)
+}
+
+/// Colour schemes kept beside the one of the theme (§20.1.6.5 extraClrSchemeLst): the
+/// `a:clrScheme` elements.
+pub fn extra_schemes(t: &Theme) -> impl Iterator<Item = &XmlElement> {
+    t.extra
+        .iter()
+        .filter(|x| x.xml.name == "a:extraClrSchemeLst")
+        .flat_map(|x| x.xml.elements())
+        .filter_map(|e| e.child("a:clrScheme"))
+}
+
+/// Keeps the colours of `scheme` in the theme (§20.1.6.5 extraClrSchemeLst), instead of an
+/// earlier scheme of the same name.
+pub fn keep_scheme(t: &mut Theme, scheme: &bo_model::slide::ColorScheme) {
+    let mut colors = El::new("a:clrScheme").a("name", &scheme.name);
+    for (slot, c) in &scheme.colors {
+        colors = colors.child(El::new(&format!("a:{slot}")).child(write_color(c)).done());
+    }
+    let mut kept: Vec<XmlElement> = extra_schemes(t)
+        .filter(|e| e.attr("name") != Some(scheme.name.as_str()))
+        .cloned()
+        .collect();
+    kept.push(colors.done());
+    put_schemes(t, kept);
+}
+
+/// Takes the scheme `name` out of the kept ones.
+pub fn forget_scheme(t: &mut Theme, name: &str) {
+    let kept: Vec<XmlElement> = extra_schemes(t)
+        .filter(|e| e.attr("name") != Some(name))
+        .cloned()
+        .collect();
+    put_schemes(t, kept);
+}
+
+/// Writes §20.1.6.5 extraClrSchemeLst.
+fn put_schemes(t: &mut Theme, kept: Vec<XmlElement>) {
+    let mut list = El::new("a:extraClrSchemeLst");
+    for c in kept {
+        list = list.child(El::new("a:extraClrScheme").child(c).done());
+    }
+    t.extra.retain(|x| x.xml.name != "a:extraClrSchemeLst");
+    let key = dom::key_for(THEME, "a:extraClrSchemeLst", 0);
+    let at = t.extra.iter().take_while(|x| x.key <= key).count();
+    t.extra.insert(
+        at,
+        Extra {
+            key,
+            xml: list.done(),
+        },
+    );
 }
 
 /// Set the default of the kind `def` is named after.
@@ -115,6 +169,34 @@ pub fn scheme_rgb(t: &Theme) -> Vec<(String, bo_model::Color)> {
             )
         })
         .collect()
+}
+
+/// The accents of drawings in documents without a theme part, as the reference word processor
+/// draws them (read off its PDF export).
+pub const PLAIN_ACCENTS: [u32; 6] = [
+    0x44_72C4, 0xED_7D31, 0xA5_A5A5, 0xFF_C000, 0x5B_9BD5, 0x70_AD47,
+];
+
+/// The theme of a document without a theme part.
+#[must_use]
+pub fn plain_theme() -> Theme {
+    let mut colors: Vec<(String, Color)> = vec![
+        ("dk1".into(), Color::srgb(0x00_0000)),
+        ("lt1".into(), Color::srgb(0xFF_FFFF)),
+        ("dk2".into(), Color::srgb(0x44_546A)),
+        ("lt2".into(), Color::srgb(0xE7_E6E6)),
+    ];
+    for (i, v) in PLAIN_ACCENTS.iter().enumerate() {
+        colors.push((format!("accent{}", i + 1), Color::srgb(*v)));
+    }
+    Theme {
+        colors: ColorScheme {
+            name: "BlueOffice".into(),
+            colors,
+            extra: Vec::new(),
+        },
+        ..Theme::default()
+    }
 }
 
 /// Parse a theme part (`/ppt/theme/themeN.xml`).

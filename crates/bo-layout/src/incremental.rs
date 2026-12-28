@@ -29,7 +29,7 @@
 //! document (property-tested in `tests/incremental.rs`).
 
 use crate::blocks::{stack_header_footer, Ctx, Stack};
-use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, Flow};
+use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, FloatRoom, Flow};
 use crate::style::ListCounters;
 use crate::types::{LayoutDocument, NoteKey, Page};
 use crate::{content_width, number_notes, FieldContext, LayoutCache, LayoutError, LayoutOptions};
@@ -123,6 +123,8 @@ pub struct IncrementalLayout {
     no_resync: bool,
     /// This is the probe layout: body fields show no total, no headers/footers.
     probe_mode: bool,
+    /// Shown instead of an own layout ([`IncrementalLayout::fixed`]).
+    fixed: Option<LayoutDocument>,
     /// Probe layout counting the pages when the body shows the total.
     probe: Option<Box<IncrementalLayout>>,
 }
@@ -185,7 +187,10 @@ fn blocks_have_fields(blocks: &[Block]) -> bool {
 fn variant(doc: &Document, pages: &[Page], section_start: &[Option<usize>], pi: usize) -> u8 {
     let page = &pages[pi];
     let sec = &doc.sections[page.section.min(doc.sections.len() - 1)];
-    if sec.title_page && section_start.get(page.section).copied().flatten() == Some(pi) {
+    let start = section_start.get(page.section).copied().flatten();
+    if start.is_some_and(|s| pi < s) {
+        BLANK
+    } else if sec.title_page && start == Some(pi) {
         1
     } else if doc.even_and_odd_headers && page.number & 1 == 0 {
         2
@@ -193,6 +198,10 @@ fn variant(doc: &Document, pages: &[Page], section_start: &[Option<usize>], pi: 
         0
     }
 }
+
+/// Variant of the page left blank before a section starting on an odd or even page (§17.18.77
+/// oddPage, evenPage): it shows no header or footer (reference, layout round 18).
+const BLANK: u8 = 3;
 
 /// Remove the header/footer content described by `m`.
 fn strip(page: &mut Page, m: &PageMeta) {
@@ -232,54 +241,17 @@ fn decorate(
     // and footer move with the body.
     let (setup, dx) = crate::page::page_frame(doc, sec);
     ctx.fields = fields;
-    let left = setup.margin_left.to_pt()
-        + if page.number.is_multiple_of(2) {
-            dx
-        } else {
-            0.0
-        };
-    let w =
-        (setup.width.to_pt() - setup.margin_left.to_pt() - setup.margin_right.to_pt()).max(36.0);
+    let (left, w) = story_place(&setup, dx, page.number);
     let (mut head, mut foot) = (0, 0);
     let items0 = page.items.len();
     for header in [true, false] {
-        let Some(blocks) = hf_blocks(doc, si, header, variant) else {
+        let blocks = hf_blocks(doc, si, header, variant).filter(|_| variant != BLANK);
+        let Some(blocks) = blocks else {
             continue;
         };
-        let st = stack_header_footer(ctx, blocks, w)?;
-        let y0 = if header {
-            setup.header.to_pt()
-        } else {
-            setup.height.to_pt() - setup.footer.to_pt() - st.h
-        };
-        let shifts = placed_shifts(&st, &setup, page.number, (left, y0));
-        let mut lines = Vec::new();
-        for (i, (top, band)) in st.bands.iter().enumerate() {
-            let (sx, sy) = shifts.get(i).copied().unwrap_or((0.0, 0.0));
-            let b = band.translated(left + sx, y0 + top + sy);
-            lines.extend(b.lines);
-            page.items.extend(b.items);
-        }
-        for (top, img) in &st.floats {
-            let (mut items, flines, _) = float_item(img, &setup, left, y0 + top);
-            // The header story lies under the body: a picture of it that reaches into the text
-            // area never covers the text, `behindDoc` or not (§20.4.2.3; reference).
-            let body = (
-                setup.margin_top.to_pt().abs(),
-                setup.height.to_pt() - setup.margin_bottom.to_pt().abs(),
-            );
-            for it in &mut items {
-                if let crate::PageItem::Image { y, h, layer, .. }
-                | crate::PageItem::Shape { y, h, layer, .. } = it
-                {
-                    if *y < body.1 && *y + *h > body.0 {
-                        *layer = crate::Layer::Back;
-                    }
-                }
-            }
-            page.items.extend(items);
-            lines.extend(flines);
-        }
+        let (lines, items) =
+            place_story(ctx, blocks, &setup, (left, w), page.number, header, false)?;
+        page.items.extend(items);
         // Keep reading order: header lines first, footer lines last.
         if header {
             head = lines.len();
@@ -290,6 +262,115 @@ fn decorate(
         }
     }
     Ok((head, foot, page.items.len() - items0))
+}
+
+/// Lay the header or footer `blocks` out where they stand on a page: `left` and `w` are its
+/// left edge and width. With `body` its lines and objects carry paragraph ids counted from the
+/// start of the story, as the body's do.
+#[allow(clippy::too_many_arguments)]
+fn place_story(
+    ctx: &mut Ctx<'_>,
+    blocks: &[bo_model::Block],
+    setup: &bo_model::PageSetup,
+    (left, w): (f32, f32),
+    number: u32,
+    header: bool,
+    body: bool,
+) -> Result<(Vec<crate::Line>, Vec<crate::PageItem>), LayoutError> {
+    let st = stack_header_footer(ctx, blocks, w, setup, header, body)?;
+    let y0 = if header {
+        setup.header.to_pt()
+    } else {
+        setup.height.to_pt() - setup.footer.to_pt() - st.h
+    };
+    let shifts = placed_shifts(&st, setup, number, (left, y0));
+    let mut lines = Vec::new();
+    let mut all = Vec::new();
+    for (i, (top, band)) in st.bands.iter().enumerate() {
+        let (sx, sy) = shifts.get(i).copied().unwrap_or((0.0, 0.0));
+        let b = band.translated(left + sx, y0 + top + sy);
+        lines.extend(b.lines);
+        all.extend(b.items);
+    }
+    for (top, img) in &st.floats {
+        let (mut items, flines, _) = float_item(img, setup, left, y0 + top, FloatRoom::default());
+        // The header story lies under the body: a picture of it that reaches into the text
+        // area never covers the text, `behindDoc` or not (§20.4.2.3; reference).
+        let area = (
+            setup.margin_top.to_pt().abs(),
+            setup.height.to_pt() - setup.margin_bottom.to_pt().abs(),
+        );
+        for it in &mut items {
+            if let crate::PageItem::Image { y, h, layer, .. }
+            | crate::PageItem::Shape { y, h, layer, .. } = it
+            {
+                if body {
+                    // Whatever is behind the text can be picked while the story is edited.
+                    *layer = crate::Layer::Front;
+                } else if *y < area.1 && *y + *h > area.0 {
+                    *layer = crate::Layer::Back;
+                }
+            }
+        }
+        all.extend(items);
+        lines.extend(flines);
+    }
+    Ok((lines, all))
+}
+
+/// Page `pi` of `pages` with nothing but its header or footer `blocks`, where the page shows
+/// them. Lines and objects carry the paragraph ids of `story`, the document that holds only
+/// those blocks: the editor of headers and footers finds text and objects by them.
+#[allow(clippy::too_many_arguments)]
+pub fn story_page(
+    main: &Document,
+    story: &Document,
+    pages: &[Page],
+    pi: usize,
+    header: bool,
+    fonts: &mut FontManager,
+    cache: &mut LayoutCache,
+    opts: LayoutOptions,
+) -> Result<Option<Page>, LayoutError> {
+    if fonts.is_empty() {
+        return Err(LayoutError::NoFonts);
+    }
+    let Some(page) = pages.get(pi) else {
+        return Ok(None);
+    };
+    let Some(sec) = main.sections.get(page.section) else {
+        return Ok(None);
+    };
+    let sc = scan(story);
+    let mut ctx = new_ctx(story, fonts, cache, opts, &sc);
+    ctx.fields = FieldContext {
+        page: page.number,
+        pages: pages.len() as u32,
+        section_pages: pages.iter().filter(|p| p.section == page.section).count() as u32,
+        codes: ctx.fields.codes,
+        page_format: sec.layout.page_number_format,
+    };
+    let (setup, dx) = crate::page::page_frame(main, sec);
+    let place = story_place(&setup, dx, page.number);
+    let blocks: &[bo_model::Block] = story.sections.first().map_or(&[], |s| &s.blocks);
+    let (lines, items) = place_story(&mut ctx, blocks, &setup, place, page.number, header, true)?;
+    Ok(Some(Page {
+        width: page.width,
+        height: page.height,
+        lines,
+        items,
+        number: page.number,
+        section: page.section,
+        decor: page.decor.clone(),
+    }))
+}
+
+/// Left edge and width of the headers and footers of a page: `dx` is its gutter shift.
+fn story_place(setup: &bo_model::PageSetup, dx: f32, number: u32) -> (f32, f32) {
+    let left = setup.margin_left.to_pt() + if number.is_multiple_of(2) { dx } else { 0.0 };
+    let w =
+        (setup.width.to_pt() - setup.margin_left.to_pt() - setup.margin_right.to_pt()).max(36.0);
+    (left, w)
 }
 
 /// Moves of the bands of header / footer frames anchored to the page or the margins
@@ -425,8 +506,10 @@ fn new_ctx<'a>(
         note: None,
         textbox: None,
         story_zones: None,
+        cell_wrap: None,
         background: None,
         in_cell: false,
+        vertical: false,
         line_grid: None,
         char_grid: crate::paragraph::CharGrid::None,
     }
@@ -473,6 +556,9 @@ impl IncrementalLayout {
     /// The current layout (empty before the first [`IncrementalLayout::update`]).
     pub fn document(&self) -> &LayoutDocument {
         static EMPTY: LayoutDocument = LayoutDocument { pages: Vec::new() };
+        if let Some(d) = &self.fixed {
+            return d;
+        }
         self.st.as_ref().map_or(&EMPTY, |s| &s.layout)
     }
 
@@ -490,6 +576,14 @@ impl IncrementalLayout {
     /// How the last update was done.
     pub fn last_update(&self) -> UpdateKind {
         self.last
+    }
+
+    /// Pages laid out elsewhere (an open header or footer): [`Self::document`] shows them.
+    pub fn fixed(pages: LayoutDocument) -> Self {
+        IncrementalLayout {
+            fixed: Some(pages),
+            ..Self::default()
+        }
     }
 
     /// Allow (default) or forbid re-synchronising with the previous layout; when
@@ -783,7 +877,9 @@ impl IncrementalLayout {
                     let Some(Some(cp)) = v.get(b) else {
                         continue;
                     };
-                    if crate::flow::moved_since(&st.moved, si, cp) {
+                    if crate::flow::moved_since(&st.moved, si, cp)
+                        || !cp.keeps_notes(&st.foot_cache)
+                    {
                         continue;
                     }
                     restart = Some((si, b, cp.clone()));
@@ -846,6 +942,7 @@ impl IncrementalLayout {
             .filter_map(|k| st.foot_cache.get(k).map(|s| (*k, s.clone())))
             .collect();
         flow.old_foot_order = std::mem::take(&mut st.foot_order);
+        flow.changed_notes = changes.footnotes().iter().map(|&n| (false, n)).collect();
         flow.old_moved = std::mem::take(&mut st.moved);
         flow.moved = flow
             .old_moved
@@ -973,6 +1070,11 @@ impl IncrementalLayout {
                 }
             }
             st.foot_order = std::mem::take(&mut flow.old_foot_order);
+            for key in &flow.changed_notes {
+                if let Some(stack) = flow.foot_cache.remove(key) {
+                    st.foot_cache.insert(*key, stack);
+                }
+            }
             end_other_lists = st.end_other_lists.clone();
         } else {
             st.foot_cache = std::mem::take(&mut flow.foot_cache);
@@ -1038,22 +1140,29 @@ fn hf_heights(
     let mut hf_fields = false;
     for (si, s) in doc.sections.iter().enumerate() {
         let w = content_width(doc, s);
-        let mut heights = [(0.0f32, 0.0f32); 3];
+        let setup = crate::page::page_frame(doc, s).0;
+        let mut room = crate::flow::HfHeights::default();
         for header in [true, false] {
             for v in 0..3u8 {
                 if let Some(blocks) = hf_blocks(doc, si, header, v) {
                     hf_fields |= blocks_have_fields(blocks);
-                    let h = stack_header_footer(ctx, blocks, w)?.h;
-                    let slot = &mut heights[usize::from(v)];
-                    if header {
-                        slot.0 = h;
+                    let st = stack_header_footer(ctx, blocks, w, &setup, header, false)?;
+                    let slot = &mut room.heights[usize::from(v)];
+                    let y0 = if header {
+                        slot.0 = st.h;
+                        setup.header.to_pt()
                     } else {
-                        slot.1 = h;
-                    }
+                        slot.1 = st.h;
+                        setup.height.to_pt() - setup.footer.to_pt() - st.h
+                    };
+                    let left = setup.margin_left.to_pt();
+                    room.zones[usize::from(v)].extend(st.floats.iter().filter_map(|(top, f)| {
+                        float_item(f, &setup, left, y0 + top, FloatRoom::default()).2
+                    }));
                 }
             }
         }
-        hf.push(heights);
+        hf.push(room);
     }
     Ok((hf, hf_fields))
 }

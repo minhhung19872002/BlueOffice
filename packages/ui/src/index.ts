@@ -238,10 +238,22 @@ export {
   type ContextMenuProps,
   type MenuEntry,
   type MenuLine,
+  type MenuSearch,
 } from './ContextMenu';
 export {
+  menuSearch,
+  pasteOptionLines,
+  withAccessKeys,
+  type MenuKeys,
+  type PasteWay,
+} from './menuKeys';
+export {
   CONTEXT_MENUS,
+  DOC_FIELD_LINES,
   DOC_MENUS,
+  DOC_SUBMENUS,
+  SLIDE_MENU_OPTIONAL,
+  SLIDE_SUBMENUS,
   SHEET_MENUS,
   SLIDE_MENUS,
   registryMenuLookup,
@@ -292,8 +304,11 @@ export {
   CROP_RATIOS,
   CROP_SHAPES,
   DUOTONES,
+  hasPreset,
+  TONE_PRESETS,
   LUM_PRESETS,
   RECOLOR_PRESETS,
+  RECOLOR_RESET,
   SATURATION_PRESETS,
   SHARPNESS_PRESETS,
   TRANSPARENCY_PRESETS,
@@ -362,6 +377,7 @@ export {
   WARP_PRESETS,
   allEffectIds,
   effectIds,
+  rotationThumb,
   effectOpOf,
   type EffectLabel,
   type EffectOp,
@@ -402,20 +418,30 @@ export {
 export {
   Backstage,
   BackstageCommands,
-  BackstageFiles,
   BackstageFormats,
-  BackstageProperties,
   backstagePage,
   navTarget,
   type BackstageCommand,
-  type BackstageField,
   type BackstageFile,
   type BackstageFormat,
   type BackstageLabels,
   type BackstageProps,
   type BackstageSection,
 } from './Backstage';
-export { BackstageBlank, BackstageColumns, BackstageTiles } from './BackstageTiles';
+export {
+  BackstageRecent,
+  type FolderList,
+  type RecentLabels,
+  type RecentRow,
+} from './BackstageRecent';
+export { BackstageMore, BackstageTemplates, type TemplateCard } from './BackstageTemplates';
+export { BackstageColumns, BackstageTiles, type BackstageTile } from './BackstageTiles';
+export {
+  BackstageProperties,
+  initials,
+  type BackstageField,
+  type BackstageFieldGroup,
+} from './BackstageProperties';
 export {
   loadPinned,
   pinnedKey,
@@ -440,3 +466,4 @@ export const TitleBar = stableMemo(TitleBarView);
 export const QuickAccessBar = stableMemo(QuickAccessBarView);
 export * from './color';
 export { PRESET_SHAPES, SHAPE_GROUPS, shapeIconPath } from './shapeCatalog';
+export { darkRecolor, lightRecolor, themeRecolors, type RecolorTint } from './pictureRecolor';

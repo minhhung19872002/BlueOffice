@@ -12,6 +12,7 @@ import type {
   CalcMode,
   CalcSettings,
   CalcState,
+  ErrorCheckPart,
   ErrorFinding,
   ErrorRule,
   ErrorRules,
@@ -605,6 +606,31 @@ export function EvaluateFormulaDialog({
 
 // ------------------------------------------------------------------ error checking
 
+/**
+ * Every finding of a sheet, asked for part by part: the workbook answers other calls between
+ * two parts, also when it has a million cells.
+ */
+async function findErrors(
+  host: SheetHost,
+  sheet: number,
+  rules: ErrorRules,
+  stopped: () => boolean = () => false,
+): Promise<ErrorFinding[]> {
+  const found: ErrorFinding[] = [];
+  let from: [number, number] | null = [0, 0];
+  while (from && !stopped()) {
+    const part: ErrorCheckPart | null = await host.exec<ErrorCheckPart>({
+      cmd: 'errorCheck',
+      sheet,
+      rules,
+      from,
+    });
+    for (const f of part?.found ?? []) found.push(f);
+    from = part?.next ?? null;
+  }
+  return found;
+}
+
 /** Walks the findings of a sheet one at a time; ignore, fix, rules. */
 export function ErrorCheckDialog({
   host,
@@ -636,7 +662,7 @@ export function ErrorCheckDialog({
 
   const reload = useCallback(
     async (keep: number) => {
-      const l = (await host.exec<ErrorFinding[]>({ cmd: 'errorCheck', sheet, rules })) ?? [];
+      const l = await findErrors(host, sheet, rules);
       setList(l);
       setIndex(Math.max(0, Math.min(keep, l.length - 1)));
     },
@@ -644,11 +670,10 @@ export function ErrorCheckDialog({
   );
   useEffect(() => {
     let cancelled = false;
-    void host
-      .exec<ErrorFinding[]>({ cmd: 'errorCheck', sheet, rules })
+    void findErrors(host, sheet, rules, () => cancelled)
       .then((l) => {
         if (cancelled) return;
-        setList(l ?? []);
+        setList(l);
         setIndex(0);
       })
       .catch(fail);
@@ -1131,6 +1156,11 @@ export function CalcStatus({
           })}
         </span>
       )}
+      {state.cutShort && (
+        <span data-testid="status-cut-short" className={css.circular}>
+          {t('sheetAudit.status.cutShort')}
+        </span>
+      )}
       {state.needsCalc && (
         <button
           type="button"
@@ -1229,7 +1259,9 @@ export function ErrorMarks({
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const list = (await host.exec<ErrorFinding[]>({ cmd: 'errorCheck', sheet, rules })) ?? [];
+      // The cells on the screen only: this runs after every change and every scroll.
+      const list =
+        (await host.exec<ErrorFinding[]>({ cmd: 'errorCheck', sheet, rules, view })) ?? [];
       // One mark per cell (the first rule that flags it).
       const seen = new Set<string>();
       const cells = list.filter((f) => {

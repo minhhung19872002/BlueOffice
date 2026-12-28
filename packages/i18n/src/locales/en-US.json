@@ -56,7 +56,10 @@
       "blueGoldGlow": "Blue with a gold glow",
       "greyReflection": "Gray, shadow, reflection",
       "sunsetGradient": "Orange to gold",
-      "seaGradient": "Blue to green, shadow"
+      "seaGradient": "Blue to green, shadow",
+      "greenReflection": "Green with a reflection",
+      "greyWhiteLine": "Gray, white outline, shadow",
+      "navyBlueGlow": "Navy with a blue glow"
     },
     "textShadow": {
       "offsetBottomRight": "Bottom right",
@@ -362,6 +365,10 @@
     "comingLater": "Coming in a later release"
   },
   "commands": {
+    "anim": {
+      "copy": "Copy Animation",
+      "paste": "Paste Animation"
+    },
     "hf": {
       "showText": "Show Document Text"
     },
@@ -690,13 +697,15 @@
       "watermark": "Watermark",
       "customWatermark": "Custom watermark…",
       "removeWatermark": "Remove watermark",
+      "saveWatermark": "Save Selection to Watermark Gallery…",
       "themes": "Themes",
       "styleSets": "Paragraph spacing",
       "documentStyleSets": "Style set",
       "ideas": "Design suggestions",
       "colors": "Colors",
       "fonts": "Fonts",
-      "effects": "Effects"
+      "effects": "Effects",
+      "fillEffects": "Fill Effects…"
     },
     "file": {
       "recoverUnsaved": "Recover unsaved documents",
@@ -718,6 +727,7 @@
       "exportPdfOptions": "Export PDF/A, tagged PDF…"
     },
     "edit": {
+      "findNext": "Find Next",
       "blockSelect": "Block selection",
       "paste": "Paste",
       "copy": "Copy",
@@ -779,6 +789,7 @@
       "numbering": "Numbering",
       "multilevel": "Multilevel list",
       "defineList": "Define new multilevel list…",
+      "newListStyle": "Define New List Style…",
       "setNumberingValue": "Set numbering value…",
       "restartNumbering": "Restart at 1",
       "continueNumbering": "Continue numbering",
@@ -795,6 +806,8 @@
       "lineSpacing1": "Single line spacing",
       "lineSpacing15": "1.5 line spacing",
       "lineSpacing2": "Double line spacing",
+      "horizontalLine": "Horizontal line",
+      "bordersDialog": "Borders and shading…",
       "spaceBefore12": "Add / remove 12 pt before the paragraph",
       "indentKey": "Move the left indent one step in",
       "outdentKey": "Move the left indent one step out",
@@ -812,7 +825,7 @@
         "sentence": "Sentence case",
         "lower": "lowercase",
         "upper": "UPPERCASE",
-        "title": "Capitalise Each Word",
+        "title": "Capitalize Each Word",
         "toggle": "sWAP cASE"
       },
       "painter": "Format Painter",
@@ -858,7 +871,7 @@
       "formDropDown": "Drop-down form field",
       "formProperties": "Form field options…",
       "formShading": "Shade form fields",
-      "dropCap": "Large Initial",
+      "dropCap": "Drop Cap",
       "signatureLine": "Signature Line…",
       "smartart": "Smart Diagram",
       "chart": "Chart",
@@ -873,10 +886,21 @@
       "actionButtons": "Action buttons",
       "buildingBlocks": "Building Blocks",
       "coverPage": "Cover Page",
+      "pageNumberHere": "Page Number Here",
+      "pageNumberFormat": "Format Page Numbers…",
+      "removePageNumbers": "Remove Page Numbers",
       "removeCoverPage": "Remove Current Cover Page",
       "saveBlock": "Save Selection as Building Block…",
+      "removeHeader": "Remove Header",
+      "removeFooter": "Remove Footer",
+      "saveHeader": "Save Selection to Header Gallery…",
+      "saveFooter": "Save Selection to Footer Gallery…",
+      "saveCoverPage": "Save Selection to Cover Page Gallery…",
+      "saveTextBox": "Save Selection to Text Box Gallery…",
+      "saveAutoText": "Save Selection to AutoText Gallery…",
       "blocksOrganizer": "Building Blocks Organizer…",
       "autoText": "Insert the block named before the caret",
+      "pivotRecommended": "Recommended PivotTables",
       "chartRecommended": "Recommended charts",
       "headerFooter": "Header and footer",
       "picture": "Pictures",
@@ -898,6 +922,7 @@
       "pageSetup": "Page setup…",
       "lineNumbers": "Line numbers",
       "hyphenation": "Hyphenation",
+      "manualHyphen": "Manual Hyphenation",
       "textDirection": "Page text direction",
       "breaks": "Breaks"
     },
@@ -977,10 +1002,10 @@
       "spelling": "Check spelling as you type",
       "grammar": "Check grammar and style as you type",
       "spellingDialog": "Check spelling and grammar…",
-      "language": "Proofing language…",
+      "language": "Set Proofing Language…",
       "autoCorrect": "AutoCorrect options…",
-      "compare": "Compare with original…",
-      "combine": "Combine revisions…",
+      "compare": "Compare…",
+      "combine": "Combine…",
       "markupMode": "How changes appear",
       "markupSimple": "Simple",
       "markupAll": "All changes",
@@ -1010,10 +1035,19 @@
       "translateDeck": "Translate presentation",
       "translateShapes": "Translate selected shapes",
       "wordCount": "Word Count",
-      "deleteSlideComments": "Delete all comments on this slide"
+      "deleteSlideComments": "Delete all comments on this slide",
+      "sources": {
+        "none": "Hide Source Documents",
+        "original": "Show Original",
+        "revised": "Show Revised",
+        "both": "Show Both"
+      }
     },
     "references": {
       "removeToc": "Remove table of contents",
+      "saveToc": "Save Selection to Table of Contents Gallery…",
+      "saveBibliography": "Save Selection to Bibliography Gallery…",
+      "newPlaceholder": "Add New Placeholder…",
       "updateFigures": "Update table",
       "updateIndex": "Update index",
       "insertToc": "Table of contents",
@@ -1038,6 +1072,16 @@
       "noteDialog": "Footnote and Endnote…"
     },
     "mailings": {
+      "kind": {
+        "letters": "Letters",
+        "email": "E-mail Messages",
+        "envelopes": "Envelopes",
+        "labels": "Labels",
+        "directory": "Directory",
+        "normal": "Normal Document"
+      },
+      "newList": "Type a New List…",
+      "finishPrint": "Print Documents…",
       "highlightFields": "Highlight Merge Fields",
       "checkErrors": "Check for errors",
       "wizard": "Step-by-step merge wizard",
@@ -1072,13 +1116,14 @@
       "gridlines": "View Gridlines",
       "bordersDialog": "Borders and Shading (table)",
       "borderPainter": "Border painter",
+      "borderSampler": "Border Sampler",
       "insertRowAbove": "Insert row above",
       "insertRowBelow": "Insert row below",
       "insertColumnLeft": "Insert column left",
       "insertColumnRight": "Insert column right",
-      "deleteRow": "Delete row",
-      "deleteColumn": "Delete column",
-      "deleteTable": "Delete table",
+      "deleteRow": "Delete Rows",
+      "deleteColumn": "Delete Columns",
+      "deleteTable": "Delete Table",
       "mergeCells": "Merge cells",
       "splitCell": "Split cell",
       "bordersAll": "All borders",
@@ -1090,11 +1135,15 @@
       "properties": "Table properties…",
       "insertCell": "Insert cell (shift right)",
       "deleteCell": "Delete cell (shift left)",
-      "distributeRows": "Even row heights",
-      "distributeColumns": "Even column widths",
-      "autoFitContents": "Fit columns to text",
-      "autoFitWindow": "Stretch to page width",
-      "autoFitFixed": "Lock column widths",
+      "deleteCells": "Delete Cells…",
+      "insertCells": "Insert Cells…",
+      "deleteCellUp": "Delete Cells (Shift Up)",
+      "insertCellDown": "Insert Cells (Shift Down)",
+      "distributeRows": "Distribute Rows",
+      "distributeColumns": "Distribute Columns",
+      "autoFitContents": "AutoFit Contents",
+      "autoFitWindow": "AutoFit Window",
+      "autoFitFixed": "Fixed Column Width",
       "sort": "Sort rows…",
       "formula": "Formula…",
       "toText": "Table to text…",
@@ -1137,6 +1186,8 @@
       "linear": "Linear format",
       "professional": "Professional format",
       "editInPlace": "Edit equation in place",
+      "dialog": "Equation from Text…",
+      "save": "Save Selection to Equation Gallery…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Text",
@@ -1151,6 +1202,7 @@
       "next": "Next field (F11)",
       "previous": "Previous field (Shift+F11)",
       "insertBraces": "Insert field braces (Ctrl+F9)",
+      "edit": "Edit Field…",
       "toggleOne": "Toggle this field's code (Shift+F9)"
     },
     "outline": {
@@ -1164,7 +1216,8 @@
       "insert": "Workbook Object",
       "edit": "Edit embedded object",
       "updateLinks": "Update links",
-      "saveCopy": "Save a copy of the embedded workbook"
+      "saveCopy": "Save a copy of the embedded workbook",
+      "newSheet": "Spreadsheet"
     },
     "options": {
       "shortcuts": "Customize shortcuts…",
@@ -1201,6 +1254,7 @@
       "createLink": "Create or Break Text Box Link",
       "editText": "Edit Text",
       "styleMore": "More Shape Styles",
+      "formatPane": "Format Shape…",
       "savePicture": "Save as Picture…",
       "setDefault": "Set as Default",
       "editPoints": "Edit Points"
@@ -1263,7 +1317,7 @@
     "back": "Back to BlueDoc"
   },
   "sheetLinks": {
-    "title": "Edit links",
+    "title": "Edit Links",
     "source": "Source",
     "type": "Type",
     "update": "Update",
@@ -1282,17 +1336,17 @@
     "updateValues": "Update values",
     "changeSource": "Change source…",
     "breakLink": "Break link",
-    "breakTitle": "Break link",
+    "breakTitle": "Break Link",
     "breakWarning": "Breaking a link replaces every formula that uses it with its current value; the link can no longer be updated. Undo is still available right after. Break the link?",
     "command": "Edit links"
   },
   "sheetNames": {
     "group": "Defined names",
-    "manager": "Name manager",
+    "manager": "Name Manager",
     "define": "Define name",
     "createFromSelection": "Create from selection",
-    "newTitle": "New name",
-    "editTitle": "Edit name",
+    "newTitle": "New Name",
+    "editTitle": "Edit Name",
     "name": "Name",
     "scope": "Scope",
     "workbook": "Workbook",
@@ -1306,7 +1360,7 @@
     "invalidName": "Invalid name: a name starts with a letter or an underscore, has no spaces and is not a cell reference (like A1).",
     "exists": "This name already exists in the same scope.",
     "invalidRef": "\"Refers to\" is not a valid formula.",
-    "createTitle": "Create names from selection",
+    "createTitle": "Create Names from Selection",
     "createHint": "Create names from values in the:",
     "side": {
       "top": "Top row",
@@ -1321,7 +1375,20 @@
     "delete": "Delete",
     "nameLabel": "Name:",
     "refersToLabel": "Refers to:",
-    "invalid": "The name is not valid."
+    "invalid": "The name is not valid.",
+    "apply": {
+      "title": "Apply Names",
+      "names": "Names:",
+      "ignoreAbsolute": "Whether a reference has $ does not matter",
+      "useRowColumn": "Combine the names of a row and a column",
+      "omitColumn": "In the same column the row's name is enough",
+      "omitRow": "In the same row the column's name is enough",
+      "order": "Order of the two names",
+      "rowColumn": "Row, then column",
+      "columnRow": "Column, then row",
+      "none": "No formula refers to the cells of the chosen names.",
+      "done": "Formulas changed: {{count}}"
+    }
   },
   "sheetEditor": {
     "separators": {
@@ -1354,7 +1421,7 @@
       "more": "Alignment options…"
     },
     "createTable": {
-      "title": "Create table",
+      "title": "Create Table",
       "range": "Data of the table",
       "headers": "First row holds the column names",
       "column": "Column{{n}}"
@@ -1376,16 +1443,16 @@
     "mergeCells": "Merge without centring",
     "insertCells": "Insert cells…",
     "deleteCells": "Delete cells…",
-    "colWidthTitle": "Column width…",
-    "rowHeightTitle": "Row height…",
+    "colWidthTitle": "Column Width…",
+    "rowHeightTitle": "Row Height…",
     "colWidthLabel": "Column width (characters)",
     "rowHeightLabel": "Row height (pt)",
     "sizeRange": "Enter a number from 0 to {{max}}.",
     "clearMenu": "More clear commands",
     "clearAll": "Clear everything",
     "cellsDialog": {
-      "insertTitle": "Insert cells",
-      "deleteTitle": "Delete cells",
+      "insertTitle": "Insert Cells",
+      "deleteTitle": "Delete Cells",
       "right": "Move cells to the right",
       "down": "Move cells down",
       "left": "Move cells to the left",
@@ -1394,7 +1461,7 @@
       "col": "Whole column"
     },
     "mergeWarn": {
-      "title": "Merge cells",
+      "title": "Merge Cells",
       "message": "Only the upper-left value is kept when cells are merged; the other values are removed."
     },
     "tabs": "Sheets",
@@ -1521,27 +1588,27 @@
       "values": "Fill without formatting"
     },
     "sortWarning": {
-      "title": "Sort warning",
+      "title": "Sort Warning",
       "message": "There is data next to your selection. Sorting only the selected cells would mix up the rows of the list.",
       "expand": "Expand the selection",
       "current": "Continue with the current selection",
       "sort": "Sort"
     },
     "arrayFormula": {
-      "title": "Array formula",
+      "title": "Array Formula",
       "partRefused": "This cell belongs to an array formula, which changes only as a whole. Select every cell of the array to clear it, or edit the formula and press Ctrl+Shift+Enter. Press Esc to discard the entry."
     },
     "tablePart": {
-      "title": "Cells of a table",
-      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead."
+      "title": "Cells of a Table",
+      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead. The header row of a table is deleted only together with the whole table."
     },
     "mergedCells": {
-      "title": "Merged cells",
+      "title": "Merged Cells",
       "part": "That can't be done to part of a merged cell. Select the whole merged cell, or unmerge it first.",
       "size": "The merged cells here would all need to be the same size. Unmerge them first."
     },
     "formulaError": {
-      "title": "Formula error",
+      "title": "Formula Error",
       "message": "The formula you typed has a syntax error and was not entered. Correct it, or press Esc to discard it. If you did not mean a formula, type an apostrophe (') before the equal sign."
     },
     "freezePanes": "Freeze panes",
@@ -1566,7 +1633,8 @@
     "groupFreeze": "Freeze",
     "dlg": {
       "ok": "OK",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "close": "Close"
     },
     "fmt": {
       "title": "Format Cells",
@@ -1675,7 +1743,7 @@
       "endsWith": "ends with"
     },
     "sort": {
-      "title": "Custom sort",
+      "title": "Sort",
       "header": "My data has headers",
       "by": "Sort by",
       "thenBy": "Then by",
@@ -1746,7 +1814,7 @@
       }
     },
     "adv": {
-      "title": "Advanced filter",
+      "title": "Advanced Filter",
       "hint": "The first row of the criteria range holds column names; cells on one row must all hold, separate rows are alternatives.",
       "inPlace": "Filter the data where it is",
       "copy": "Copy the results elsewhere",
@@ -1758,7 +1826,7 @@
       "showAll": "Show every row again"
     },
     "cf": {
-      "title": "New formatting rule",
+      "title": "New Formatting Rule",
       "kind": "Rule type",
       "kinds": {
         "cellIs": "Cell value",
@@ -1866,12 +1934,12 @@
     },
     "dv": {
       "choose": "Pick from list",
-      "invalidTitle": "Invalid value",
+      "invalidTitle": "Invalid Value",
       "invalidMessage": "This value does not match the data validation rule of the cell."
     },
     "chart": {
       "insert": "Insert chart",
-      "editTitle": "Edit chart",
+      "editTitle": "Edit Chart",
       "delete": "Delete chart",
       "none": "This sheet has no charts.",
       "which": "Chart",
@@ -1883,7 +1951,7 @@
       "yTitle": "Vertical axis title",
       "selected": "Chart selected — drag to move, drag the corner to resize, Delete to remove",
       "map": {
-        "title": "Map options",
+        "title": "Map Options",
         "projection": "Projection",
         "projections": {
           "auto": "Automatic",
@@ -1994,12 +2062,17 @@
       "reference": "Reference",
       "invalid": "Invalid reference"
     },
+    "copiedPart": "Copied. It is too much to paste whole into another window: large pictures, or everything but the text, stay behind.",
+    "cutLeft": "The cut cells are in the other workbook now.",
+    "cutCopied": "Pasted a copy: the window these cells were cut in did not answer, so they stay there as well.",
+    "cutKept": "Pasted, but the cells stay in the window they were cut in as well: they were changed there, are protected, or other cells read their table.",
+    "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
-      "title": "Paste special",
+      "title": "Paste Special",
       "empty": "Copy cells in BlueSheet first"
     },
     "page": {
-      "title": "Page setup",
+      "title": "Page Setup",
       "orientation": "Orientation",
       "portrait": "Portrait",
       "landscape": "Landscape",
@@ -2104,7 +2177,7 @@
     "groupTables": "Tables",
     "pivot": {
       "insert": "Pivot table",
-      "insertTitle": "Create pivot table",
+      "insertTitle": "Create Pivot Table",
       "source": "Source range",
       "fieldsFound": "{{n}} fields, {{records}} records",
       "noFields": "The selection has no header row.",
@@ -2114,7 +2187,7 @@
       "sheet": "Sheet",
       "location": "Top-left cell",
       "badRef": "Invalid cell or range reference.",
-      "panelTitle": "Pivot table fields",
+      "panelTitle": "Pivot Table Fields",
       "modelMeasure": "Measure",
       "modelSource": "Data model",
       "chooseFields": "Choose fields to add to the report:",
@@ -2357,7 +2430,9 @@
         "M10": "October",
         "M11": "November",
         "M12": "December"
-      }
+      },
+      "nameTaken": "Another PivotTable has this name.",
+      "pagesOf": "Make a sheet for every item of:"
     },
     "comments": {
       "title": "Comments",
@@ -2380,8 +2455,8 @@
       "protectWorkbook": "Protect workbook",
       "unprotectWorkbook": "Unprotect workbook",
       "lockCell": "Lock cell",
-      "sheetTitle": "Protect sheet and contents of locked cells",
-      "workbookTitle": "Protect workbook structure",
+      "sheetTitle": "Protect Sheet",
+      "workbookTitle": "Protect Workbook Structure",
       "password": "Password (optional)",
       "confirm": "Re-enter password",
       "allow": "Allow all users of this sheet to:",
@@ -2426,13 +2501,13 @@
         "varp": "Variance (population)"
       },
       "split": {
-        "stepTitle": "Split text into columns — step {{step}} of 3",
+        "stepTitle": "Text to Columns — step {{step}} of 3",
         "back": "< Back",
         "next": "Next >",
         "finish": "Finish",
         "dateKind": "Date",
         "dateOrder": "Date order",
-        "title": "Split text into columns",
+        "title": "Text to Columns",
         "kind": "How the text is divided",
         "delimited": "By separator characters",
         "fixed": "By fixed character positions",
@@ -2462,7 +2537,7 @@
         "rulerHint": "Click the text to add a break line, drag a line to move it, drag it out of the text or double-click it to remove it."
       },
       "dedupe": {
-        "title": "Delete repeated rows",
+        "title": "Remove Duplicates",
         "columns": "Compare these columns",
         "selectAll": "All columns",
         "selectNone": "No columns",
@@ -2472,7 +2547,7 @@
         "none": "No repeated rows were found; {{remaining}} rows kept."
       },
       "consolidate": {
-        "title": "Combine ranges",
+        "title": "Consolidate",
         "reference": "Range",
         "add": "Add to list",
         "sources": "Ranges to combine",
@@ -2492,7 +2567,7 @@
         }
       },
       "subtotal": {
-        "title": "Subtotals by group",
+        "title": "Subtotal",
         "groupBy": "New group when this column changes",
         "addTo": "Add a subtotal to",
         "replace": "Replace the existing subtotals",
@@ -2533,7 +2608,7 @@
       "none": "Flash Fill found no pattern. Type one or two more examples, then try again."
     },
     "analysis": {
-      "title": "Statistical analysis",
+      "title": "Data Analysis",
       "tool": "Analysis tool",
       "tools": {
         "anovaSingle": "One-way ANOVA",
@@ -2651,8 +2726,8 @@
       "active": "applied",
       "close": "Close",
       "details": "Inputs: {{cells}} · by {{user}}",
-      "addTitle": "New scenario",
-      "editTitle": "Change scenario",
+      "addTitle": "New Scenario",
+      "editTitle": "Change Scenario",
       "name": "Name",
       "cells": "Input cells",
       "cellsHint": "Cells or ranges separated by commas, up to {{max}} cells. Enter the value each cell takes below.",
@@ -2855,13 +2930,15 @@
       "altTitle": "Alternative text for the picture in this cell",
       "altLabel": "Describe the picture for screen reader users",
       "altHint": "For example: Company logo",
-      "decorative": "Decorative only (no description needed)"
+      "decorative": "Decorative only (no description needed)",
+      "altObjectTitle": "Alternative Text",
+      "altObjectLabel": "Describe the object for people who cannot see it"
     },
     "smartArt": {
       "delete": "Delete smart diagram"
     },
     "replaceWarn": {
-      "title": "Replace cell contents",
+      "title": "Replace Cell Contents",
       "message": "The cells where the data goes are not empty. Replace their contents?"
     },
     "shapeTools": {
@@ -2909,7 +2986,21 @@
         "columns": "All columns on one page",
         "rows": "All rows on one page"
       }
+    },
+    "groupTitle": "{{name}}  –  Group",
+    "equationText": "Equation being typed",
+    "themeFont": {
+      "major": "{{font}} (Headings)",
+      "minor": "{{font}} (Body)",
+      "theme": "Theme Fonts",
+      "all": "All Fonts"
     }
+  },
+  "odfLost": {
+    "prompt": "The OpenDocument copy cannot keep everything in this workbook. It will be without:",
+    "detail": "The open workbook stays as it is. Save the copy anyway?",
+    "save": "&Save",
+    "cancel": "Cancel"
   },
   "recovery": {
     "pane": "Document Recovery",
@@ -2919,7 +3010,11 @@
     "saveTitle": "Save changes",
     "savePrompt": "Do you want to save the changes to “{{name}}” before “{{copy}}” is opened?",
     "save": "Save",
-    "dontSave": "Don't Save"
+    "dontSave": "Don't Save",
+    "full": "There is no room on the disk for a recovery copy of your changes. Free some space or save the file somewhere else.",
+    "failed": "No recovery copy of your changes could be stored. Save the file to be safe.",
+    "last": "The copy from {{time}} is still there.",
+    "noLast": "There is no copy of these changes yet."
   },
   "find": {
     "title": "Find",
@@ -3041,7 +3136,7 @@
     "rulerAngle": "Ruler angle",
     "rulerLeft": "Turn ruler left 15°",
     "rulerRight": "Turn ruler right 15°",
-    "replay": "Replay ink",
+    "replay": "Replay Ink",
     "replayAgain": "Replay from start",
     "replayProgress": "Replay progress",
     "stopReplay": "Stop replay",
@@ -3087,6 +3182,57 @@
       "fine": "Fine",
       "medium": "Medium",
       "bold": "Bold"
+    }
+  },
+  "showMenu": {
+    "label": "Slide show menu",
+    "next": "Next",
+    "previous": "Previous",
+    "lastViewed": "Last Viewed",
+    "allSlides": "See All Slides",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "customShow": "Custom Show",
+    "presenter": "Show Presenter View",
+    "screen": "Screen",
+    "black": "Black Screen",
+    "white": "White Screen",
+    "ink": "Show Ink",
+    "pointerOptions": "Pointer Options",
+    "clearInk": "Erase All Ink on Slide",
+    "keys": "Slide show keys",
+    "pause": "Pause",
+    "resume": "Resume",
+    "end": "End Show",
+    "key": {
+      "next": "Next effect or slide",
+      "previous": "Previous effect or slide",
+      "goTo": "Go to the slide with this number",
+      "firstLast": "First, last slide",
+      "nextHidden": "Next slide, if it is hidden",
+      "allSlides": "See all slides",
+      "black": "Black screen on or off",
+      "white": "White screen on or off",
+      "pause": "Stop or restart the automatic show",
+      "pen": "Pen",
+      "highlighter": "Highlighter",
+      "laser": "Laser dot",
+      "eraser": "Ink eraser",
+      "pointer": "Mouse pointer",
+      "clearInk": "Erase the ink on this slide",
+      "ink": "Show or hide the ink",
+      "pointerShown": "Show or hide the pointer",
+      "zoomIn": "Zoom in or out",
+      "captions": "Subtitles on or off",
+      "media": "Play or pause the clip",
+      "mediaStop": "Stop the clip",
+      "mediaMark": "Previous, next bookmark of the clip",
+      "mediaVolume": "Louder, quieter",
+      "mediaMute": "Sound of the clip on or off",
+      "mediaSkip": "3 seconds back, forward",
+      "mediaStep": "A quarter of a second back, forward, then pause",
+      "menu": "Open the menu",
+      "end": "End the show"
     }
   },
   "showTools": {
@@ -3835,6 +3981,88 @@
     },
     "commentsStatus": "Comments"
   },
+  "designMenus": {
+    "style": "Style {{n}}",
+    "applyAll": "Apply to All Slides",
+    "applySelected": "Apply to Selected Slides"
+  },
+  "themeSets": {
+    "thisPresentation": "This Presentation",
+    "builtin": "BlueOffice",
+    "inDeck": "{{name}} (this presentation)",
+    "customizeColors": "Customize Colors...",
+    "customizeFonts": "Customize Fonts...",
+    "colorsTitle": "New Theme Colors",
+    "fontsTitle": "New Theme Fonts",
+    "themeColors": "Theme colors",
+    "sample": "Sample",
+    "text": "Text",
+    "name": "Name:",
+    "save": "Save",
+    "reset": "Reset",
+    "custom": "Custom {{n}}",
+    "heading": "Heading font:",
+    "body": "Body font:",
+    "headingSample": "Heading",
+    "bodySample": "Body text looks like this in the presentation.",
+    "edit": "Edit...",
+    "delete": "Delete",
+    "options": "Options for {{name}}",
+    "slot": {
+      "dk1": "Dark 1 (text)",
+      "lt1": "Light 1 (background)",
+      "dk2": "Dark 2 (text)",
+      "lt2": "Light 2 (background)",
+      "accent1": "Accent 1",
+      "accent2": "Accent 2",
+      "accent3": "Accent 3",
+      "accent4": "Accent 4",
+      "accent5": "Accent 5",
+      "accent6": "Accent 6",
+      "hlink": "Hyperlink",
+      "folHlink": "Followed Hyperlink"
+    },
+    "customHead": "Custom"
+  },
+  "slideSize": {
+    "standard": "Standard (4:3)",
+    "widescreen": "Widescreen (16:9)",
+    "custom": "Custom Slide Size...",
+    "fitTitle": "Slide Size",
+    "ask": "The new slide is smaller. What should happen to the content?",
+    "scale": "Maximize",
+    "scaleHint": "Fills the slide; parts at the edges may go past it.",
+    "fit": "Ensure Fit",
+    "fitHint": "Made smaller so that everything stays on the slide.",
+    "sizedFor": "Slides sized for",
+    "width": "Width",
+    "height": "Height",
+    "first": "Number slides from",
+    "orientation": "Orientation",
+    "slides": "Slides",
+    "notes": "Notes, Handouts & Outline",
+    "portrait": "Portrait",
+    "landscape": "Landscape",
+    "kind": {
+      "screen4x3": "On-screen Show (4:3)",
+      "letter": "Letter Paper (8.5x11 in)",
+      "ledger": "Ledger Paper (11x17 in)",
+      "A3": "A3 Paper (297x420 mm)",
+      "A4": "A4 Paper (210x297 mm)",
+      "B4ISO": "B4 (ISO) Paper (250x353 mm)",
+      "B5ISO": "B5 (ISO) Paper (176x250 mm)",
+      "B4JIS": "B4 (JIS) Paper (257x364 mm)",
+      "B5JIS": "B5 (JIS) Paper (182x257 mm)",
+      "hagakiCard": "Hagaki Card (100x148 mm)",
+      "35mm": "35mm Slides",
+      "overhead": "Overhead",
+      "banner": "Banner",
+      "screen16x9": "On-screen Show (16:9)",
+      "screen16x10": "On-screen Show (16:10)",
+      "widescreen": "Widescreen",
+      "custom": "Custom"
+    }
+  },
   "slideEditor": {
     "open": "Open",
     "save": "Save .pptx",
@@ -3907,10 +4135,10 @@
     "triangle": "Triangle",
     "picture": "Pictures",
     "table": "Table",
-    "bringToFront": "Bring to front",
-    "sendToBack": "Send to back",
-    "bringForward": "Bring forward",
-    "sendBackward": "Send backward",
+    "bringToFront": "Bring to Front",
+    "sendToBack": "Send to Back",
+    "bringForward": "Bring Forward",
+    "sendBackward": "Send Backward",
     "group": "Group",
     "ungroup": "Ungroup",
     "objLeft": "Align left edges",
@@ -3950,11 +4178,11 @@
     "adjustHandle": "Shape adjust handle",
     "shapeTools": {
       "tab": "Shape Format",
-      "group": "Outline & merge",
-      "editShape": "Edit shape",
-      "editPoints": "Edit points",
+      "group": "Insert Shapes",
+      "editShape": "Edit Shape",
+      "editPoints": "Edit Points",
       "exitEditPoints": "Stop editing points",
-      "mergeShapes": "Merge shapes",
+      "mergeShapes": "Merge Shapes",
       "union": "Union",
       "combine": "Exclude overlap",
       "fragment": "Split into pieces",
@@ -4044,7 +4272,7 @@
       "pull": "Pull",
       "split": "Split",
       "random": "Random",
-      "randomBar": "Random bars",
+      "randomBar": "Random Bars",
       "blinds": "Blinds",
       "checker": "Checkerboard",
       "comb": "Comb",
@@ -4121,7 +4349,7 @@
       "dissolve": "Dissolve",
       "peek": "Peek",
       "plus": "Plus",
-      "randomBars": "Random bars",
+      "randomBars": "Random Bars",
       "split": "Split",
       "strips": "Strips",
       "swivel": "Swivel",
@@ -4129,7 +4357,7 @@
       "wheel": "Wheel",
       "zoom": "Zoom",
       "bounce": "Bounce",
-      "float": "Float",
+      "float": "Float In",
       "growTurn": "Grow and turn",
       "spinner": "Spinner",
       "expand": "Expand",
@@ -4374,6 +4602,14 @@
       "resolved": "resolved"
     },
     "smartart": {
+      "looks": {
+        "dark": "Text colors of the theme",
+        "accents": "Several colors",
+        "accent": "Accent {{n}}",
+        "own": "BlueOffice",
+        "flat": "Flat",
+        "solid": "3-D"
+      },
       "pictures": "Nodes with a picture",
       "pictureHint": "A node’s picture shows in the layouts of the Picture group.",
       "nodeEditor": "Edit the node text",
@@ -4385,33 +4621,42 @@
       "insert": "Insert",
       "apply": "Apply",
       "layout": "Layout",
-      "textPane": "Text pane",
+      "textPane": "Text Pane",
       "toShapes": "Convert to shapes",
       "hint": "One item per line; Tab to demote, Shift+Tab to promote.",
       "sampleItem": "Item {{n}}",
       "design": {
-        "create": "Create diagram",
+        "addBullet": "Add Bullet",
+        "convert": "Convert",
+        "create": "Create Diagram",
         "layouts": "Layouts",
-        "styles": "Diagram styles",
+        "styles": "Diagram Styles",
         "reset": "Reset",
-        "addShape": "Add shape",
+        "addShape": "Add Shape",
         "action": {
-          "addAfter": "Add shape after",
-          "addBefore": "Add shape before",
-          "addAbove": "Add shape above",
-          "addBelow": "Add shape below",
-          "addAssistant": "Add assistant",
+          "addAfter": "Add Shape After",
+          "addBefore": "Add Shape Before",
+          "addAbove": "Add Shape Above",
+          "addBelow": "Add Shape Below",
+          "addAssistant": "Add Assistant",
           "promote": "Promote",
           "demote": "Demote",
-          "up": "Move up",
-          "down": "Move down",
+          "up": "Move Up",
+          "down": "Move Down",
           "remove": "Delete shape"
         },
-        "rtl": "Right to left",
+        "rtl": "Right to Left",
+        "branch": {
+          "menu": "Layout",
+          "standard": "Standard",
+          "both": "Both Sides",
+          "left": "Left Side",
+          "right": "Right Side"
+        },
         "layoutGallery": "Layouts",
-        "colors": "Change colors",
+        "colors": "Change Colors",
         "styleGallery": "Styles",
-        "resetGraphic": "Reset diagram",
+        "resetGraphic": "Reset Diagram",
         "edit": "Edit diagram…",
         "toText": "Convert to text"
       },
@@ -4420,7 +4665,7 @@
         "close": "Close the text pane",
         "node": "Shape {{n}}",
         "placeholder": "[Text]",
-        "toggle": "Text pane"
+        "toggle": "Text Pane"
       },
       "categories": {
         "list": "List",
@@ -4449,7 +4694,17 @@
         "relationship": "Overlapping circles",
         "relationshipTarget": "Target rings",
         "picture": "Picture cards",
-        "pictureStrip": "Picture strip"
+        "pictureStrip": "Picture strip",
+        "listColumns": "Columns with details",
+        "processSteps": "Rising steps",
+        "processTimeline": "Timeline",
+        "cycleBlocks": "Blocks on a ring",
+        "hierarchyTable": "Hierarchy table",
+        "matrixTitled": "Matrix with title",
+        "pyramidList": "Pyramid list",
+        "relationshipResult": "Parts to a result",
+        "pictureCaption": "Pictures with caption bands",
+        "pictureCircles": "Round pictures"
       },
       "nodeTools": "Node tools",
       "node": {
@@ -4457,8 +4712,8 @@
         "remove": "Remove node",
         "promote": "Promote",
         "demote": "Demote",
-        "up": "Move up",
-        "down": "Move down",
+        "up": "Move Up",
+        "down": "Move Down",
         "picture": "Picture…",
         "replacePicture": "Replace picture…",
         "removePicture": "Remove picture"
@@ -4466,6 +4721,16 @@
       "colors": "Colors",
       "style": "Style",
       "palette": {
+        "dark1Lines": "Frames in the text color",
+        "dark2Lines": "Frames in the dark color",
+        "dark2": "Filled with the dark color",
+        "accents": "Accents 2 to 6 in turn",
+        "accentsBetween": "From accent {{a}} to accent {{b}}",
+        "accentLines": "Frames in accent {{n}}",
+        "accentPlain": "Filled with accent {{n}}",
+        "accentRange": "Accent {{n}}, dark to light",
+        "accentCycle": "Accent {{n}}, dark to light and back",
+        "accentClear": "Accent {{n}}, fading",
         "colorful": "Colorful",
         "blue": "Blue",
         "green": "Green",
@@ -4475,6 +4740,19 @@
         "file": "From the file"
       },
       "styles": {
+        "flat": "Without lines",
+        "soft": "Soft",
+        "gradient": "Gradient",
+        "deep": "Gradient with shadow",
+        "bevel": "Round edge",
+        "sunken": "Sunken edge",
+        "ridge": "Ridge",
+        "matte": "Matte",
+        "block": "Block",
+        "slab": "Slab",
+        "metal": "Metal",
+        "well": "Hollow edge",
+        "tilt": "Lying plate",
         "fill": "Filled",
         "outline": "Outline",
         "file": "From the file"
@@ -4595,36 +4873,48 @@
       "firstSection": "First section"
     },
     "master": {
+      "groupTheme": "Edit Theme",
+      "layoutBox": "Master Layout",
+      "insertPlaceholder": "Insert Placeholder",
+      "placeholders": "Placeholders",
+      "ok": "OK",
+      "element": {
+        "title": "Title",
+        "body": "Text",
+        "date": "Date",
+        "number": "Slide number",
+        "footer": "Footer"
+      },
+      "phShort": {
+        "content": "Content",
+        "text": "Text",
+        "picture": "Picture",
+        "chart": "Chart",
+        "table": "Table",
+        "diagram": "Diagram",
+        "media": "Media",
+        "onlineImage": "Online Image"
+      },
       "tab": "Slide Master",
       "view": "Slide Master",
-      "groupEdit": "Edit master",
-      "groupLayout": "Master layout",
+      "groupEdit": "Edit Master",
+      "groupLayout": "Master Layout",
       "groupClose": "Close",
-      "insertMaster": "New master",
-      "insertLayout": "New layout",
-      "duplicateLayout": "Duplicate layout",
+      "insertMaster": "Insert Slide Master",
+      "insertLayout": "Insert Layout",
+      "duplicateLayout": "Duplicate Layout",
       "delete": "Delete",
       "rename": "Rename",
       "name": "Name",
-      "preserve": "Keep when unused",
+      "preserve": "Preserve",
       "title": "Title",
       "footers": "Footers",
-      "close": "Close master view",
+      "close": "Close Master View",
       "newLayout": "My layout",
       "newMaster": "New master",
       "unnamed": "(no name)",
       "thumbMaster": "Master “{{name}}” — used by {{count}} slide(s)",
-      "thumbLayout": "Layout “{{name}}” — used by {{count}} slide(s)",
-      "ph": {
-        "content": "Content placeholder",
-        "text": "Text placeholder",
-        "picture": "Picture placeholder",
-        "chart": "Chart placeholder",
-        "table": "Table placeholder",
-        "diagram": "Diagram placeholder",
-        "media": "Media placeholder",
-        "onlineImage": "Web picture placeholder"
-      }
+      "thumbLayout": "Layout “{{name}}” — used by {{count}} slide(s)"
     },
     "design": {
       "tab": "Design",
@@ -4634,31 +4924,12 @@
       "groupBackground": "Background",
       "groupLayouts": "Layout of this slide",
       "themeFile": "Theme from a file…",
-      "colorsOf": "Colors: {{name}}",
       "fontsOf": "Fonts: {{major}} / {{minor}}",
       "background": "Background color",
-      "resetBackground": "Reset background",
-      "hideGraphics": "Hide background graphics",
+      "resetBackground": "Reset Slide Background",
+      "hideGraphics": "Hide Background Graphics",
       "slideSize": "Slide Size",
-      "size": "Size",
-      "size_standard": "Standard 4:3 (25.4 × 19.05 cm)",
-      "size_widescreen": "Widescreen 16:9 (33.867 × 19.05 cm)",
-      "size_custom": "Custom",
-      "widthCm": "Width (cm)",
-      "heightCm": "Height (cm)",
-      "sizeRange": "Each side must be between 2.54 cm and 142.24 cm.",
-      "content": "Content",
-      "mode_scale": "Scale up: fill the new size (content may go past the edges)",
-      "mode_fit": "Fit: keep all content on the slide",
-      "apply": "Apply",
-      "theme": {
-        "harbor": "Harbour",
-        "lotus": "Lotus",
-        "bamboo": "Bamboo",
-        "ember": "Ember",
-        "slate": "Slate",
-        "mono": "Greyscale"
-      }
+      "size": "Size"
     },
     "zoom": {
       "group": "Zoom",
@@ -4948,6 +5219,7 @@
     "delete": "Delete",
     "resolved": "Resolved",
     "none": "No comments",
+    "countOne": "1 comment",
     "count": "{{count}} comments",
     "cancel": "Cancel",
     "assignTo": "Assign to",
@@ -4965,11 +5237,6 @@
     "captionText": "Caption text",
     "insert": "Insert",
     "cancel": "Cancel",
-    "crossRefTitle": "Cross-reference",
-    "target": "Refer to",
-    "refText": "Text",
-    "refPage": "Page number",
-    "noTargets": "No bookmarks or captions to refer to",
     "fieldsUpdated": "Updated {{count}} fields"
   },
   "merge": {
@@ -5177,6 +5444,8 @@
       "narrow": "Narrow (0.5 in)",
       "moderate": "Moderate (1 in top and bottom, 0.75 in sides)",
       "wide": "Wide",
+      "mirrored": "Mirrored (1.25 in inside, 1 in outside)",
+      "last": "Last Custom Setting (top {{top}}, bottom {{bottom}}, left {{left}}, right {{right}})",
       "custom": "Custom"
     },
     "nd30Hint": "Decree 30/2020/NĐ-CP: top 20–25 mm, bottom 20–25 mm, left 30–35 mm, right 15–20 mm.",
@@ -5193,7 +5462,8 @@
     "wholeDocument": "Whole document"
   },
   "docLink": {
-    "title": "Insert link",
+    "ofObject": "The selected object",
+    "title": "Insert Hyperlink",
     "edit": "Edit link…",
     "displayPlaceholder": "(the selection)",
     "displayText": "&Text to display:",
@@ -5221,7 +5491,8 @@
       "top": "Whole page"
     },
     "tipTitle": "Set Hyperlink ScreenTip",
-    "tipText": "Screen&Tip text:"
+    "tipText": "Screen&Tip text:",
+    "editTitle": "Edit Hyperlink"
   },
   "paste": {
     "title": "Paste Special",
@@ -5323,7 +5594,7 @@
       "colorfulAlt": "Colorful, alternate (theme)",
       "monoAccent1": "Monochrome, accent 1",
       "monoAccent2": "Monochrome, accent 2",
-      "grey": "Greys",
+      "grey": "Grays",
       "bluestar": "Bluestar",
       "lotus": "Lotus",
       "terrace": "Terraces"
@@ -5875,10 +6146,18 @@
       "pivotTables": "pivot tables",
       "tables": "tables",
       "notes": "notes",
-      "macroSheets": "macro sheets"
+      "macroSheets": "macro sheets",
+      "docNotice": "This document has parts BlueDoc cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .docx file without them.",
+      "pptNotice": "This presentation has parts BlueSlide cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .pptx file without them.",
+      "pptRecovered": "This file is damaged. Its slides were found by searching the file: some content can be missing, the order can differ, and slides that had been deleted can be among them. Check them before you share the file.",
+      "media": "sound and video files",
+      "animations": "animations of old versions",
+      "objects": "embedded objects (only their picture stays)"
     }
   },
   "sign": {
+    "signedFile": "This file is digitally signed. Saving it after a change removes the signatures.",
+    "changeRemoves": "Saving after a change removes the signatures.",
     "title": "Digitally sign the document",
     "titlePdf": "Export a digitally signed PDF",
     "signer": "Signer",
@@ -6079,6 +6358,7 @@
     "which": "Equation of this box:",
     "frame": {
       "select": "Select the equation",
+      "save": "Save as New Equation…",
       "options": "Equation options",
       "professional": "Professional",
       "linear": "Linear",
@@ -6172,6 +6452,7 @@
       "stacked": "Stacked fraction",
       "skewed": "Skewed fraction",
       "linearFraction": "Linear fraction",
+      "smallFraction": "Small fraction",
       "noBar": "Stack without a bar",
       "superscript": "Superscript",
       "subscript": "Subscript",
@@ -6207,6 +6488,36 @@
       "identityBlank": "{{what}} identity matrix, zeros left blank",
       "bracketMatrix": "2×2 matrix in {{what}}",
       "sparse": "Sparse matrix in {{what}}"
+    },
+    "prompt": "Type equation here.",
+    "optionsDialog": {
+      "setDefault": "Set As Default",
+      "setDefaultHint": "New documents get these settings too",
+      "title": "Equation Options",
+      "general": "General",
+      "font": "Default font for math regions:",
+      "autoBuild": "Automatically convert expressions to professional format",
+      "smallFrac": "Reduce size of nested fractions in display equations",
+      "subtraction": "Duplicate operators for subtraction as:",
+      "before": "Before",
+      "after": "After",
+      "duplicate": "Duplicate",
+      "display": "Display Math",
+      "integrals": "When building up integrals,",
+      "integralsSide": "Place integral limits to the side",
+      "integralsAbove": "Place integral limits centered above and below",
+      "nary": "When building up other n-ary operators,",
+      "narySide": "Place n-ary limits to the side",
+      "naryAbove": "Place n-ary limits directly above and below",
+      "ownLine": "Use the following settings for math on its own line.",
+      "left": "Left Margin:",
+      "right": "Right Margin:",
+      "justify": "Justification:",
+      "wrap": "For math that wraps to a new line:",
+      "wrapIndent": "Indent wrapped lines",
+      "wrapRight": "Right align wrapped lines",
+      "indentBy": "Indent by:",
+      "break": "Break lines with binary and relational operators:"
     },
     "title": "Insert equation",
     "editTitle": "Edit equation",
@@ -6346,6 +6657,8 @@
     "basedOn": "Starts from: {{name}}"
   },
   "fieldDialog": {
+    "edit": "Edit Field",
+    "apply": "OK",
     "title": "Insert field",
     "insert": "Insert",
     "kind": "Field",
@@ -6514,6 +6827,15 @@
     "ok": "OK",
     "cancel": "Cancel"
   },
+  "mathAutoCorrect": {
+    "open": "Math AutoCorrect…",
+    "title": "Math AutoCorrect",
+    "outside": "Use Math AutoCorrect rules outside of math regions",
+    "replace": "Replace text as you type",
+    "change": "Change",
+    "functions": "Recognized functions (not italicized)",
+    "function": "Function name"
+  },
   "iconLibrary": {
     "title": "Insert icons",
     "search": "Search by name or keyword",
@@ -6642,12 +6964,34 @@
       "ocean": "Ocean",
       "bamboo": "Bamboo",
       "sunset": "Sunset",
-      "slate": "Slate"
+      "slate": "Slate",
+      "harbor": "Harbor",
+      "lotus": "Lotus",
+      "ember": "Ember",
+      "tide": "Tide",
+      "lantern": "Lantern",
+      "granite": "Granite",
+      "meadow": "Meadow",
+      "saffron": "Saffron",
+      "orchid": "Orchid",
+      "coral": "Coral",
+      "indigo": "Indigo",
+      "terracotta": "Terracotta",
+      "frost": "Frost",
+      "cacao": "Cacao",
+      "lagoon": "Lagoon",
+      "dusk": "Dusk",
+      "citrus": "Citrus",
+      "mono": "Grayscale",
+      "blueslide": "BlueSlide"
     },
     "themeFonts": "Headings: {{major}} · Body: {{minor}}",
     "styleSets": {
+      "default": "Default",
       "compact": "Compact",
+      "snug": "Snug",
       "balanced": "Balanced",
+      "roomy": "Roomy",
       "airy": "Airy",
       "double": "Double"
     },
@@ -6656,7 +7000,7 @@
       "capital": "Capitals",
       "lotus": "Lotus",
       "river": "River",
-      "harbor": "Harbour",
+      "harbor": "Harbor",
       "quiet": "Quiet",
       "bold": "Bold"
     },
@@ -6669,7 +7013,8 @@
       "confidential": "CONFIDENTIAL",
       "copy": "COPY",
       "sample": "SAMPLE",
-      "urgent": "URGENT"
+      "urgent": "URGENT",
+      "internal": "INTERNAL"
     },
     "watermark": {
       "title": "Watermark",
@@ -6757,6 +7102,50 @@
       "gloss": "Gloss",
       "outline": "Outline",
       "deep": "Deep"
+    },
+    "custom": {
+      "colors": "Customize Colors…",
+      "fonts": "Customize Fonts…",
+      "spacing": "Custom Paragraph Spacing…",
+      "colorsTitle": "New Theme Colors",
+      "fontsTitle": "New Theme Fonts",
+      "spacingTitle": "Custom Paragraph Spacing",
+      "own": "Custom",
+      "builtIn": "Built-in",
+      "name": "Name:",
+      "nextName": "Custom {{n}}",
+      "save": "Save",
+      "reset": "Reset",
+      "delete": "Delete {{name}}",
+      "heading": "Heading font:",
+      "body": "Body font:",
+      "sample": "Sample",
+      "before": "Before (pt):",
+      "after": "After (pt):",
+      "line": "Line spacing (lines):",
+      "slots": {
+        "dk1": "Text/Background – Dark 1",
+        "lt1": "Text/Background – Light 1",
+        "dk2": "Text/Background – Dark 2",
+        "lt2": "Text/Background – Light 2",
+        "accent1": "Accent 1",
+        "accent2": "Accent 2",
+        "accent3": "Accent 3",
+        "accent4": "Accent 4",
+        "accent5": "Accent 5",
+        "accent6": "Accent 6",
+        "hlink": "Hyperlink",
+        "folHlink": "Followed Hyperlink"
+      },
+      "resetStyleSet": "Reset to the Standard Style Set",
+      "saveStyleSet": "Save as a New Style Set…",
+      "styleSetTitle": "New Style Set",
+      "styleSetHint": "Keeps the size, bold, capitals and spacing of Title, Heading 1 and Heading 2."
+    },
+    "presetGroups": {
+      "confidential": "Confidential",
+      "drafts": "Drafts",
+      "notices": "Notices"
     }
   },
   "inspect": {
@@ -6911,7 +7300,11 @@
       "morph": "Morph transitions",
       "animations": "Animations",
       "sections": "Slide sections",
-      "models3d": "3D models"
+      "models3d": "3D models",
+      "formControls": "Form controls",
+      "queries": "Data queries",
+      "scenarios": "Scenarios",
+      "macros": "Macros"
     }
   },
   "sheetOutline": {
@@ -6929,7 +7322,14 @@
     },
     "showDetail": "Show detail",
     "hideDetail": "Hide detail",
-    "symbols": "Outline symbols"
+    "symbols": "Outline symbols",
+    "title": "Outline Settings",
+    "direction": "Where the summaries are",
+    "below": "Summary rows below the detail",
+    "right": "Summary columns to the right of the detail",
+    "styles": "Style new summaries automatically",
+    "create": "Create",
+    "apply": "Apply Styles"
   },
   "sheetAudit": {
     "tab": "Formulas",
@@ -6947,20 +7347,21 @@
     "calcFull": "Recalculate everything",
     "close": "Close",
     "noFormula": "The active cell does not contain a formula.",
-    "noPrecedents": "This formula does not read any cell.",
+    "noPrecedents": "The active cell has no formula that reads other cells.",
     "noDependents": "No formula reads this cell.",
     "otherSheet": "Link to another sheet",
     "status": {
       "calculate": "Calculate",
-      "circular": "Circular reference: {{cells}}"
+      "circular": "Circular reference: {{cells}}",
+      "cutShort": "Iteration cut short"
     },
     "circular": {
-      "title": "Circular reference",
+      "title": "Circular Reference",
       "body": "A formula uses its own result, directly or through other cells, so it cannot be calculated. Change the formula, or turn on iterative calculation in the calculation options.",
       "cells": "Cells involved: {{cells}}"
     },
     "eval": {
-      "title": "Evaluate formula",
+      "title": "Evaluate Formula",
       "evaluate": "Evaluate",
       "restart": "Start over",
       "stepIn": "Step in",
@@ -6970,7 +7371,7 @@
       "canStepIn": "{{cell}} holds a formula: step in to evaluate it."
     },
     "errors": {
-      "title": "Error checking",
+      "title": "Error Checking",
       "none": "No problems found on this sheet.",
       "count": "Finding {{index}} of {{count}}",
       "previous": "Previous",
@@ -6999,7 +7400,7 @@
       }
     },
     "watchWin": {
-      "title": "Watch window",
+      "title": "Watch Window",
       "add": "Add watch",
       "remove": "Delete watch",
       "empty": "Nothing is watched yet. Select cells and choose Add watch.",
@@ -7011,7 +7412,7 @@
       "formula": "Formula"
     },
     "opts": {
-      "title": "Calculation options",
+      "title": "Calculation Options",
       "mode": "When to calculate",
       "auto": "Automatically",
       "autoNoTable": "Automatically, except data tables",
@@ -7023,7 +7424,7 @@
       "maxChange": "Stop when values change by less than",
       "precision": "Calculate with the precision shown",
       "precisionWarn": "Numbers will permanently lose accuracy: stored numbers are rounded to the decimals their format shows (one undo step).",
-      "precisionConfirmTitle": "Precision as displayed",
+      "precisionConfirmTitle": "Precision as Displayed",
       "precisionConfirm": "Stored numbers will be rounded to the decimals their format shows. The lost digits cannot be recovered.",
       "invalid": "Enter a whole number of iterations from 1 to {{max}} and a change of 0 or more."
     },
@@ -7061,7 +7462,7 @@
       "center": "center",
       "right": "right"
     },
-    "customTitle": "Custom views",
+    "customTitle": "Custom Views",
     "saved": "Saved views",
     "none": "No saved views yet.",
     "name": "Name",
@@ -7077,7 +7478,7 @@
     "ownNotice": "You are in your own view: what you filter or hide here is seen only by you.",
     "ownLeave": "Leave own view",
     "ownSortRefused": "Sorting moves the cells, so everybody would see it. Leave your own view first.",
-    "tempTitle": "Temporary sheet views",
+    "tempTitle": "Temporary Sheet Views",
     "tempHint": "Kept on this device for this session only: zoom, scroll position and selection. The file and other co-authors are not affected.",
     "tempSave": "Keep current view",
     "tempDefault": "View {{n}}"
@@ -7150,6 +7551,7 @@
     "button": "Paste options",
     "menu": "Paste as",
     "keep": "Keep the original look",
+    "styles": "Use the styles of this document",
     "merge": "Match the surrounding text (keeps bold, italic, lists)",
     "text": "Plain text only",
     "picture": "As a picture",
@@ -7282,6 +7684,12 @@
       "suppress": "Skip the current paragraph"
     },
     "hyphenation": {
+      "manualTitle": "Manual Hyphenation",
+      "at": "Hyphenate at:",
+      "after": "Break after “{{part}}”",
+      "yes": "Yes",
+      "no": "No",
+      "done": "Hyphenation is complete.",
       "title": "Word breaking",
       "auto": "Break long words at line ends automatically",
       "noCaps": "Leave words in capitals whole",
@@ -7298,15 +7706,16 @@
       "btLr": "Upwards, lines from the left"
     },
     "dropCap": {
-      "title": "Large initial letter",
-      "position": "Placement",
+      "title": "Drop Cap",
+      "position": "Position",
       "none": "None",
-      "drop": "In the paragraph",
-      "margin": "In the margin",
-      "font": "Typeface",
+      "drop": "Dropped",
+      "margin": "In margin",
+      "options": "Drop Cap Options…",
+      "font": "Font",
       "sameFont": "As the paragraph",
-      "lines": "Height in lines",
-      "distance": "Gap from the text"
+      "lines": "Lines to drop",
+      "distance": "Distance from text"
     }
   },
   "adminFormat": {
@@ -7563,6 +7972,8 @@
     "newSource": "New source…",
     "editSource": "Edit source",
     "newPlaceholder": "New placeholder",
+    "placeholderTitle": "Placeholder Name",
+    "placeholderName": "Name of the source to add later:",
     "placeholderLine": "{{tag}} (placeholder)",
     "fromMaster": "master list",
     "cited": "cited",
@@ -7602,17 +8013,9 @@
   "refDialogs": {
     "ok": "OK",
     "cancel": "Cancel",
-    "figuresTitle": "Table of figures",
+    "figuresTitle": "Table of Figures",
     "captionLabel": "Caption label",
     "includeLabel": "Include label and number",
-    "pageNumbers": "Show page numbers",
-    "rightAlign": "Page numbers at the right margin",
-    "leader": "Leader",
-    "leaderDot": "Dots",
-    "leaderHyphen": "Dashes",
-    "leaderUnderscore": "Line",
-    "leaderNone": "None",
-    "hyperlinks": "Link entries to their captions",
     "markEntryTitle": "Mark index entry",
     "main": "Main entry",
     "sub": "Subentry",
@@ -7638,7 +8041,7 @@
     "long": "Full citation",
     "short": "Short citation",
     "category": "Category",
-    "toaTitle": "Table of authorities",
+    "toaTitle": "Table of Authorities",
     "allCategories": "All categories",
     "passim": "Write “passim” for five or more pages",
     "categoryHeadings": "Category headings",
@@ -7656,7 +8059,26 @@
     "cat5": "Commentaries and treatises",
     "cat6": "Regulations",
     "cat7": "Constitutional provisions",
-    "catN": "Category {{n}}"
+    "catN": "Category {{n}}",
+    "sampleCaption": "Text",
+    "figuresStyles": "Table of Figures Styles",
+    "indexStyles": "Index Styles",
+    "toaStyles": "Table of Authorities Styles",
+    "indexLevel": "Index, level {{n}}",
+    "indexHeading": "Index heading",
+    "toaHeading": "Heading of a category",
+    "sampleCase": "Decision No. {{n}}",
+    "markEntryButton": "Mar&k Entry…",
+    "markCitationButton": "Mar&k Citation…",
+    "autoMark": "A&utoMark…",
+    "sampleIndex": {
+      "letter": "C",
+      "first": "Cables",
+      "second": "Contracts",
+      "sub1": "signing",
+      "sub2": "renewal",
+      "third": "Costs"
+    }
   },
   "tableDesign": {
     "tab": "Table Design",
@@ -7729,6 +8151,18 @@
       "stdDev": "Standard deviation",
       "var": "Variance",
       "custom": "Other formula…"
+    },
+    "altTitle": "Alternative text of the table",
+    "altName": "Title",
+    "altText": "Description",
+    "altHint": "Screen readers read these texts to people who cannot see the table.",
+    "convertWarn": {
+      "title": "Convert to Range",
+      "message": "The table becomes plain cells; values and looks stay. Go on?"
+    },
+    "unlinkWarn": {
+      "title": "Unlink",
+      "message": "The table keeps its rows but can no longer be refreshed from its source. Go on?"
     }
   },
   "sheetSlicer": {
@@ -7787,8 +8221,8 @@
     "dragEnd": "Drag to move the end of the selection",
     "newStyle": {
       "button": "New style…",
-      "slicerTitle": "New slicer style",
-      "timelineTitle": "New timeline style",
+      "slicerTitle": "New Slicer Style",
+      "timelineTitle": "New Timeline Style",
       "name": "Name",
       "slicerName": "Slicer style {{n}}",
       "timelineName": "Timeline style {{n}}",
@@ -7819,6 +8253,7 @@
     }
   },
   "pictureTools": {
+    "tone": "Color Tone",
     "tab": "Picture tools",
     "groupAdjust": "Adjust",
     "groupSize": "Size",
@@ -7878,6 +8313,7 @@
     "kept": "{{percent}}% of the picture kept; the purple areas will be removed",
     "bgCanvas": "Preview: draw on the picture to mark areas; arrow keys move the cursor, Space marks at the cursor",
     "preset": {
+      "tone": "Temperature: {{n}} K",
       "sharp": {
         "soften50": "Soften 50%",
         "soften25": "Soften 25%",
@@ -8073,31 +8509,48 @@
     }
   },
   "slideMedia": {
+    "bar": "Player",
+    "pause": "Pause",
+    "stepBack": "Back 0.25 seconds",
+    "stepForward": "Forward 0.25 seconds",
+    "bookmarkNew": "Add Bookmark",
+    "bookmarkDelete": "Remove Bookmark",
+    "play": "Play",
+    "stop": "Stop",
+    "fadeDuration": "Fade Duration",
+    "videoOptions": "Video Options",
+    "audioOptions": "Audio Options",
+    "audioStyles": "Audio Styles",
+    "noStyle": "No Style",
+    "background": "Play in Background",
+    "groupSave": "Save",
+    "saveAs": "Save Media as…",
+    "audioFormatTab": "Audio Format",
     "tab": "Playback",
-    "formatTab": "Video format",
+    "formatTab": "Video Format",
     "groupBookmarks": "Bookmarks",
     "groupEditing": "Editing",
     "groupOptions": "Playback options",
-    "groupCaptions": "Captions",
-    "groupPoster": "Poster frame",
+    "groupCaptions": "Caption Options",
+    "groupPoster": "Poster Frame",
     "trim": "Trim…",
     "trimTitle": "Trim the clip",
     "trimStart": "Start (s)",
     "trimEnd": "End (s)",
-    "fadeIn": "Fade in (s)",
-    "fadeOut": "Fade out (s)",
+    "fadeIn": "Fade In:",
+    "fadeOut": "Fade Out:",
     "volume": "Volume",
     "volumeLevel": "{{n}} %",
-    "start": "Start",
+    "start": "Start:",
     "startNone": "With its controls",
     "startSeq": "With the click sequence",
     "startAuto": "Automatically",
     "startClick": "When the clip is clicked",
-    "acrossSlides": "Keep playing on the next slides",
-    "loop": "Repeat until stopped",
-    "rewind": "Back to the start when done",
+    "acrossSlides": "Play Across Slides",
+    "loop": "Loop until Stopped",
+    "rewind": "Rewind after Playing",
     "hide": "Hide when not playing",
-    "fullScreen": "Play full screen",
+    "fullScreen": "Play Full Screen",
     "mute": "Mute",
     "bookmarks": "Bookmarks…",
     "bookmarksTitle": "Clip bookmarks",
@@ -8107,7 +8560,7 @@
     "bookmarksEmpty": "No bookmarks yet.",
     "bookmarkTrigger": "Starts effect",
     "bookmarkTriggerNone": "(none)",
-    "captionsInsert": "Insert captions…",
+    "captionsInsert": "Insert Captions…",
     "captionsManage": "Manage captions…",
     "captionsTitle": "Clip captions",
     "captionsEmpty": "No caption tracks.",
@@ -8133,7 +8586,7 @@
   "shapeEffects": {
     "group": "Effects",
     "shapeEffects": "Shape effects",
-    "textEffects": "Text effects",
+    "textEffects": "Text Effects",
     "reflection": "Reflection",
     "softEdges": "Soft edges",
     "rotation3d": "3-D rotation",
@@ -8263,9 +8716,9 @@
     },
     "macroDropped": "The open file has macros. This file type cannot hold macros, so they will be left out when saving. Pick a type “with macros” to keep them.",
     "odfNote": {
-      "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, comments, links, bookmarks, fields (page numbers and counts, word counts, author, title, file name, date, time and cross-references), shapes, text boxes and grouped shapes, paragraph and page borders, drop caps, text columns (also for sections on the same page), page numbering of each section (start number and format), line numbers (one setting for the whole document: sections with other intervals take the first one), and tracked insertions and deletions of text with their author and date; other tracked changes (formatting, paragraph marks, table rows, pictures, headers and footers) are saved as accepted.",
-      "ods": "Your organization's default format. An .ods file keeps values, text with mixed formatting, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), conditional formats that compare values or test a formula, column widths, row heights, hidden rows and columns, row and column groups, merged cells, links, named ranges, tables (without the totals row and table style), data validation, filters, print areas, page setup, headers and footers, comments, frozen panes, zoom, gridlines, tab colors, right-to-left and hidden sheets, sheet, workbook and cell protection (with the password), pictures, shapes and groups of shapes with their text and colors, charts (column, bar, line, area, pie, doughnut, scatter, radar, bubble, stock and surface, with their titles, legend and series colors) and PivotTables (row, column, value and filter fields with the summary function and grand totals); newer chart types, PivotTable grouping, calculated fields and layout are not kept.",
-      "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, gradient and pattern fills, embedded video and audio, backgrounds, transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes; linked media files are not kept."
+      "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, comments, links, bookmarks, fields (page numbers and counts, word counts, author, title, file name, date, time and cross-references), shapes, text boxes and grouped shapes, paragraph and page borders, drop caps, text columns (also for sections on the same page), page numbering of each section (start number and format), line numbers (one setting for the whole document: sections with other intervals take the first one), and tracked insertions and deletions of text with their author and date; other tracked changes (formatting, paragraph marks, table rows, pictures, headers and footers) are saved as accepted. Equations, charts, SmartArt and ink are lost; phonetic guides and text effects are not kept.",
+      "ods": "Your organization's default format. An .ods file keeps values, text with mixed formatting, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), conditional formats that compare values or test a formula, column widths, row heights, hidden rows and columns, row and column groups, merged cells, links, named ranges, tables (without the totals row and table style), data validation, filters, print areas, page setup, headers and footers, comments, frozen panes, zoom, gridlines, tab colors, right-to-left and hidden sheets, sheet, workbook and cell protection (with the password), pictures, shapes and groups of shapes with their text and colors, charts (column, bar, line, area, pie, doughnut, scatter, radar, bubble, stock and surface, with their titles, legend and series colors) and PivotTables (row, column, value and filter fields with the summary function and grand totals); newer chart types, PivotTable grouping, calculated fields and layout are not kept. Slicers, timelines, form controls, queries, scenarios and SmartArt are lost.",
+      "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, transparent, gradient, pattern and picture fills, embedded video and audio, backgrounds, slide masters (each layout becomes a master page), transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes. Comments, alternative text, equations and links are kept too. Not kept: effects other than plain shadows, gradients that fade out and linked media files. Charts and SmartArt can no longer be edited as such; ink becomes a picture, and some animation effects (blinds, dissolve, random bars, …) play as a fade in other applications."
     },
     "fromTemplate": "A new document was created from the template “{{name}}”. Use “Edit template” to change the template file itself.",
     "editTemplate": "Edit template",
@@ -8300,6 +8753,36 @@
     "truncated": "The project is very large: part of it is not shown."
   },
   "mailMerge": {
+    "resultName": {
+      "letters": "Letters",
+      "email": "E-mail messages",
+      "envelopes": "Envelopes",
+      "labels": "Labels",
+      "directory": "Directory"
+    },
+    "list": {
+      "titleNew": "New Address List",
+      "titleEdit": "Edit Data Source",
+      "hint": "Type recipient information in the table. To add more entries, choose New Entry.",
+      "newEntry": "New Entry",
+      "deleteEntry": "Delete Entry",
+      "find": "Find…",
+      "findNext": "Find next",
+      "columns": "Customize Columns…",
+      "columnsTitle": "Customize Address List",
+      "fieldNames": "Field names",
+      "add": "Add…",
+      "rename": "Rename…",
+      "remove": "Delete",
+      "up": "Move Up",
+      "down": "Move Down",
+      "name": "Field name",
+      "fileName": "Recipients",
+      "cell": "{{field}}, entry {{n}}",
+      "notFound": "Nothing found",
+      "duplicateName": "There is already a field with this name.",
+      "defaults": "Title|First Name|Last Name|Company Name|Address Line 1|Address Line 2|City|State|ZIP Code|Country or Region|Home Phone|Work Phone|E-mail Address"
+    },
     "cancel": "Cancel",
     "ok": "OK",
     "field": "Field",
@@ -8313,6 +8796,8 @@
     "insertField": "Add a field…",
     "replacesDocument": "The open document is replaced; save it first if you need it.",
     "recipients": {
+      "edit": "Edit entries…",
+      "includeAll": "Use all records",
       "title": "Edit recipient list",
       "filter": "Keep records where",
       "join": "Join",
@@ -8373,6 +8858,15 @@
       "set": "Keeps a value in a bookmark that other rules can compare with."
     },
     "finish": {
+      "print": "Print documents",
+      "documentRecords": "Records to merge",
+      "printRecords": "Records to print",
+      "range": {
+        "all": "All",
+        "current": "Current record",
+        "range": "From",
+        "to": "To"
+      },
       "document": "Merge into one document",
       "pdfs": "One PDF per recipient",
       "email": "Send by e-mail",
@@ -8446,21 +8940,11 @@
     }
   },
   "print": {
-    "title": "Print",
     "print": "Print",
-    "cancel": "Cancel",
     "copies": "Copies",
-    "collate": "Collate copies",
+    "collate": "Order of the copies",
     "reverse": "Last page first",
-    "whatTitle": "What to print",
     "pages": "Pages",
-    "pageChoice": {
-      "all": "All",
-      "current": "Current page",
-      "selection": "Selection",
-      "range": "Custom range"
-    },
-    "range": "Page range",
     "rangeHint": "For example 1-3, 5, 8-",
     "rangeHintDoc": "For example 1-3, 5, 8- or p1s2",
     "rangeError": "The page range cannot be read. Use page numbers, dashes and commas, for example 1-3, 5.",
@@ -8470,9 +8954,8 @@
       "odd": "Odd pages only",
       "even": "Even pages only"
     },
-    "layoutTitle": "On the paper",
     "perSheet": "Pages per sheet",
-    "perSheetN": "{{n}} per sheet",
+    "perSheetN": "Pages per sheet: {{n}}",
     "order": "Order",
     "orders": {
       "across": "Across, then down",
@@ -8491,14 +8974,13 @@
     "color": "Color",
     "colors": {
       "color": "Color",
-      "grayscale": "Greyscale",
+      "grayscale": "Grayscale",
       "blackWhite": "Black and white"
     },
     "frame": "Thin border around each page",
-    "prev": "Previous",
-    "next": "Next",
+    "prev": "Previous page",
+    "next": "Next page",
     "nothing": "Nothing to print",
-    "sheetOf": "Sheet {{sheet}} of {{sheets}} · Copies: {{copies}}",
     "previewLabel": "Print preview",
     "doc": {
       "markup": "Print changes and comments",
@@ -8523,6 +9005,18 @@
       "balloon": {
         "deleted": "Deleted",
         "moved": "Moved"
+      },
+      "pages": {
+        "all": "All pages",
+        "selection": "Selection",
+        "current": "Current page",
+        "range": "Chosen pages"
+      },
+      "pagesDetail": {
+        "all": "The whole document",
+        "selection": "Only what is selected",
+        "current": "Only the page with the cursor",
+        "range": "Type pages or sections below"
       }
     },
     "slide": {
@@ -8535,7 +9029,27 @@
       },
       "perPage": "Slides per page",
       "hidden": "Include hidden slides",
-      "frame": "Frame slides"
+      "frame": "Frame slides",
+      "range": "Slides:",
+      "pages": {
+        "all": "All slides",
+        "selection": "Selected slides",
+        "current": "Current slide",
+        "range": "Chosen slides"
+      },
+      "pagesDetail": {
+        "all": "The whole presentation",
+        "selection": "Only the slides that are selected",
+        "current": "Only the slide shown",
+        "range": "Type slide numbers below"
+      },
+      "layoutsDetail": {
+        "slides": "One slide on each page",
+        "notes": "Each slide with its notes",
+        "outline": "The text of the slides",
+        "handouts": "Several slides on a page"
+      },
+      "headerFooter": "Edit Header & Footer"
     },
     "sheet": {
       "scope": "Print",
@@ -8544,7 +9058,6 @@
         "workbook": "Entire workbook",
         "selection": "Selected cells"
       },
-      "noSelection": "No cells selected: the sheet's print area is printed.",
       "gridlines": "Gridlines",
       "headings": "Row and column headings",
       "tri": {
@@ -8554,9 +9067,69 @@
       },
       "titleRows": "Rows to repeat",
       "titleCols": "Columns to repeat",
-      "ignorePrintArea": "Ignore print area"
+      "ignorePrintArea": "Ignore print area",
+      "scopesDetail": {
+        "active": "Only the sheet that is shown",
+        "workbook": "Every sheet that is not hidden",
+        "selection": "Only the cells that are selected"
+      }
     },
-    "setup": "Page Setup"
+    "settings": "Settings",
+    "collated": "Collated",
+    "grouped": "Uncollated",
+    "more": "More settings",
+    "pagesFrom": "Pages:",
+    "pagesTo": "to",
+    "of": "of {{sheets}}",
+    "go": "Page shown",
+    "whole": "Fit the page in the window",
+    "printer": {
+      "title": "Printer",
+      "default": "Default printer",
+      "offline": "Offline",
+      "system": "Other printer…",
+      "systemDetail": "Choose it in the print window",
+      "asked": "The printer is chosen in the next step.",
+      "properties": "Printer Properties"
+    },
+    "sides": {
+      "title": "Sides of the paper",
+      "one": "One side",
+      "oneDetail": "Leave the back empty",
+      "longEdge": "Both sides",
+      "longEdgeDetail": "Turn the paper over its long edge",
+      "shortEdge": "Both sides, short edge",
+      "shortEdgeDetail": "Turn the paper over its short edge"
+    },
+    "layout": {
+      "orientation": {
+        "portrait": "Portrait orientation",
+        "landscape": "Landscape orientation"
+      },
+      "fitDetail": {
+        "none": "Every sheet at its real size",
+        "sheet": "Shrink the sheet onto one page",
+        "columns": "Shrink until every column fits one page across",
+        "rows": "Shrink until every row fits one page down"
+      },
+      "marginsDetail": "Top {{top}}, bottom {{bottom}}, left {{left}}, right {{right}}",
+      "otherMargins": "Custom margins",
+      "moreMargins": "Other margins…",
+      "morePapers": "Other paper sizes…",
+      "moreScaling": "Other scaling…",
+      "otherScale": "Scaled to {{scale}}%",
+      "otherFit": "Fitted to {{wide}} × {{tall}} pages"
+    },
+    "copiesLabel": "Copies:",
+    "margins": {
+      "show": "Show margins",
+      "left": "Left margin",
+      "right": "Right margin",
+      "top": "Top margin",
+      "bottom": "Bottom margin",
+      "header": "Header margin",
+      "footer": "Footer margin"
+    }
   },
   "objectTools": {
     "insertTitle": "Insert workbook object",
@@ -9541,8 +10114,6 @@
     "resizePages": "Resize Pages",
     "pageNumbers": "Format Page Numbers",
     "pagesFlattened": "Flattened: {count}",
-    "tipOcr": "Text recognition (OCR) is not offered.",
-    "tipScanner": "Scanning is not offered.",
     "pagesField": "Pages",
     "beforePage": "Before page",
     "movePages": "Move Pages",
@@ -9739,6 +10310,12 @@
       "modifyNamed": "Modify {{name}}"
     },
     "selection": {
+      "showAll": "Show All",
+      "hideAll": "Hide All",
+      "show": "Show",
+      "hide": "Hide",
+      "rename": "Name of the object",
+      "isHidden": "{{name}} (hidden)",
       "title": "Selection",
       "empty": "This slide has no objects yet.",
       "hint": "The top object is listed first; Ctrl+click to add to the selection.",
@@ -9876,29 +10453,106 @@
     },
     "open": {
       "browse": "Browse",
-      "recent": "Pinned and recent",
       "noRecent": "No recent files yet.",
       "pin": "Pin",
-      "unpin": "Unpin"
+      "unpin": "Unpin",
+      "search": "Search files",
+      "recentTab": "Recent",
+      "pinnedTab": "Pinned",
+      "foldersTab": "Folders",
+      "name": "Name",
+      "opened": "Opened",
+      "modified": "Changed",
+      "more": "More files",
+      "noPinned": "Pin the files you use often: the pin is at the end of each row.",
+      "noMatch": "Nothing fits.",
+      "up": "Folder above",
+      "documents": "This PC",
+      "groups": {
+        "pinned": "Pinned",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "week": "The last seven days",
+        "older": "Earlier"
+      }
     },
     "info": {
       "properties": "Properties",
-      "manage": "Protect, check and versions"
+      "actions": "Protect, check and versions",
+      "add": "Click to add",
+      "notSaved": "Not saved yet",
+      "never": "Never",
+      "dates": "Related dates",
+      "people": "Related people",
+      "documents": "Related documents",
+      "showAll": "Show all properties",
+      "showFewer": "Show fewer properties",
+      "protect": {
+        "label": {
+          "doc": "Protect document",
+          "sheet": "Protect workbook",
+          "slide": "Protect presentation"
+        },
+        "heading": {
+          "doc": "Protect document",
+          "sheet": "Protect workbook",
+          "slide": "Protect presentation"
+        },
+        "text": "Decide who can open this file and what they can change in it."
+      },
+      "check": {
+        "label": "Check for issues",
+        "heading": {
+          "doc": "Inspect this document",
+          "sheet": "Inspect this workbook",
+          "slide": "Inspect this presentation"
+        },
+        "contains": "Before you publish this file, note that it contains:",
+        "none": "Nothing was found that you might not want to share.",
+        "hardToRead": "Content that is hard to read for people with disabilities",
+        "inspector": "Inspect content",
+        "accessibility": "Check accessibility",
+        "compatibility": "Check compatibility",
+        "about": {
+          "accessibility": "Find what a screen reader cannot read out or people find hard to see.",
+          "compatibility": "Find what other file formats do not keep."
+        }
+      },
+      "manage": {
+        "label": {
+          "doc": "Manage document",
+          "sheet": "Manage workbook",
+          "slide": "Manage presentation"
+        },
+        "heading": {
+          "doc": "Versions of the document",
+          "sheet": "Versions of the workbook",
+          "slide": "Versions of the presentation"
+        },
+        "kept": "Copies that were not saved:",
+        "none": "No unsaved copies are kept.",
+        "open": "Open the copy of “{{name}}”"
+      }
     },
     "props": {
       "title": "Title",
       "subject": "Subject",
       "author": "Author",
-      "keywords": "Keywords",
+      "keywords": "Tags",
       "comments": "Comments",
       "category": "Category",
       "status": "Status",
       "company": "Company",
       "manager": "Manager",
-      "lastModifiedBy": "Last saved by",
+      "lastModifiedBy": "Last modified by",
       "created": "Created",
-      "modified": "Modified",
-      "revision": "Revision"
+      "modified": "Last modified",
+      "revision": "Revision",
+      "lastPrinted": "Last printed",
+      "size": "Size",
+      "pages": "Pages",
+      "words": "Words",
+      "slides": "Slides"
     },
     "saveAs": {
       "types": "Document types",
@@ -9982,12 +10636,27 @@
       "file_print": "Choose pages, copies, printer and preview.",
       "file_exportPdf": "Save a PDF copy with the default settings.",
       "file_savePassword": "Nobody opens the file without the password.",
-      "review_savePassword": "Nobody opens the file without the password."
+      "review_savePassword": "Nobody opens the file without the password.",
+      "review_protectSheet": "Choose what others can change on this sheet.",
+      "review_protectWorkbook": "Sheets cannot be added, moved, renamed or deleted."
     },
     "blank": {
       "doc": "Blank document",
       "sheet": "Blank workbook",
       "slide": "Blank presentation"
+    },
+    "place": {
+      "title": "File location",
+      "copy": "Copy path",
+      "open": "Open file location",
+      "copied": "Path copied",
+      "notCopied": "The path could not be copied.",
+      "notOpened": "The file is not there any more."
+    },
+    "new": {
+      "search": "Search templates",
+      "noMatch": "No template fits.",
+      "more": "More templates"
     }
   },
   "ai": {
@@ -10170,9 +10839,51 @@
     }
   },
   "contextMenu": {
+    "review_newComment": "New Comment",
+    "fields_edit": "Edit Field…",
+    "shape_formatPane": "Format Shape…",
+    "shape_setDefault": "Set as Default Shape",
+    "pasteOptions": "Paste Options",
     "label": "Context menu",
     "tabColor": "Tab color…",
-    "spelling": "Spelling suggestions"
+    "spelling": "Spelling suggestions",
+    "menu_tableInsert": "Insert",
+    "menu_tableDelete": "Delete",
+    "menu_tableSelect": "Select",
+    "menu_autoFit": "AutoFit",
+    "menu_front": "Bring to Front",
+    "menu_back": "Send to Back",
+    "menu_group": "Group",
+    "menu_wrap": "Wrap Text",
+    "editLink": "Edit Link…",
+    "insert_link": "Link…",
+    "format_fontDialog": "Font…",
+    "format_paragraphDialog": "Paragraph…",
+    "table_insertColumnLeft": "Insert Columns to the Left",
+    "table_insertColumnRight": "Insert Columns to the Right",
+    "table_insertRowAbove": "Insert Rows Above",
+    "table_insertRowBelow": "Insert Rows Below",
+    "table_distributeRows": "Distribute Rows Evenly",
+    "table_distributeColumns": "Distribute Columns Evenly",
+    "table_splitCell": "Split Cells…",
+    "table_mergeCells": "Merge Cells",
+    "table_bordersDialog": "Borders and Shading…",
+    "table_properties": "Table Properties…",
+    "references_insertCaption": "Insert Caption…",
+    "picture_altText": "Edit Alt Text…",
+    "picture_sizeDialog": "Size and Position…",
+    "picture_adjust": "Format Picture…",
+    "picture_change": "Change Picture…",
+    "slide_cut": "Cut",
+    "slide_copy": "Copy",
+    "slide_paste": "Paste",
+    "slide_duplicate": "Duplicate Slide",
+    "slide_delete": "Delete Slide",
+    "section_add": "Add Section",
+    "show_fromCurrent": "Slide Show",
+    "references_updateFields": "Update Field",
+    "fields_toggleOne": "Toggle Field Codes",
+    "references_noteDialog": "Note Options…"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -10204,7 +10915,7 @@
     "importWrongApp": "This shortcut file is for another app."
   },
   "sheetQuery": {
-    "title": "Get & Transform data",
+    "title": "Get & Transform Data",
     "group": "Get & Transform",
     "ribbon": {
       "fromCsv": "From CSV/Text",
@@ -10254,7 +10965,7 @@
       "table": "Table"
     },
     "reload": {
-      "title": "Pick the data sources again",
+      "title": "Pick the Data Sources Again",
       "hint": "The browser cannot read files again by itself. Pick the (edited) source file again or use the copy read before.",
       "refresh": "Refresh",
       "picked": "Picked again",
@@ -10264,8 +10975,8 @@
       "pickFile": "Pick file…"
     },
     "editor": {
-      "title": "Query editor",
-      "editTitle": "Edit query",
+      "title": "Query Editor",
+      "editTitle": "Edit Query",
       "loadTo": "Load to:",
       "load": {
         "newSheet": "New sheet",
@@ -10570,6 +11281,19 @@
       "every": "Refresh every",
       "minutes": "minutes",
       "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
+    },
+    "status": {
+      "title": "Refresh Status",
+      "query": "Query",
+      "state": "Status",
+      "stop": "Stop Refresh",
+      "waiting": "Waiting",
+      "reading": "Reading the source…",
+      "calculating": "Loading into the sheet…",
+      "done": "Done – rows: {{count}}",
+      "failed": "Failed, the table is as before",
+      "stopped": "Stopped, the table is as before",
+      "time": "Time: {{seconds}} s"
     }
   },
   "showRecord": {
@@ -10667,7 +11391,7 @@
     "created": "Pivot table created from the data model.",
     "close": "Close",
     "tables": {
-      "title": "Data model tables",
+      "title": "Data Model Tables",
       "hint": "Choose the tables the model uses. Tables loaded by queries are listed too.",
       "none": "The workbook has no tables. Format a range as a table first.",
       "rows": "{{n}} rows",
@@ -10706,7 +11430,7 @@
       }
     },
     "measure": {
-      "title": "Measures and calculated columns",
+      "title": "Measures and Calculated Columns",
       "kind": "Kind",
       "kindMeasure": "Measure",
       "kindColumn": "Calculated column",
@@ -11041,7 +11765,11 @@
       "slide": "Slide number",
       "notes": "Notes",
       "comments": "Comments",
-      "fit": "Fit slide to window"
+      "fit": "Fit slide to window",
+      "selectionMode": "Selection mode",
+      "endMode": "End mode",
+      "numLock": "Num Lock",
+      "scrollLock": "Scroll Lock"
     },
     "wordsSelected": "{{selected}} of {{count}} words",
     "proofingErrors": "Proofing errors found",
@@ -11066,7 +11794,12 @@
     "notes": "Notes",
     "comments": "Comments",
     "fit": "Fit slide to window",
-    "edit": "Edit"
+    "edit": "Edit",
+    "point": "Point",
+    "select": {
+      "extend": "Extend Selection",
+      "add": "Add to Selection"
+    }
   },
   "wordCount": {
     "title": "Word Count",
@@ -11107,16 +11840,24 @@
         "description": "Large left-aligned title above a heavy rule"
       },
       "coverFrame": {
-        "name": "Cover – Centred frame",
+        "name": "Cover – Centered frame",
         "description": "Title in a frame in the middle of the page"
       },
       "coverPlain": {
         "name": "Cover – Minimal",
         "description": "Right-aligned title with a thin rule"
       },
+      "headerBlank": {
+        "name": "Header – Blank",
+        "description": "One placeholder on the left"
+      },
+      "footerBlank": {
+        "name": "Footer – Blank",
+        "description": "One placeholder on the left"
+      },
       "headerThree": {
         "name": "Header – Three columns",
-        "description": "Three placeholders: left, centre, right"
+        "description": "Three placeholders: left, center, right"
       },
       "headerTitle": {
         "name": "Header – Document title",
@@ -11132,7 +11873,7 @@
       },
       "footerThree": {
         "name": "Footer – Three columns",
-        "description": "Three placeholders: left, centre, right"
+        "description": "Three placeholders: left, center, right"
       },
       "footerTitlePage": {
         "name": "Footer – Title and page number",
@@ -11140,15 +11881,15 @@
       },
       "footerInternal": {
         "name": "Footer – Internal use only",
-        "description": "An internal-use notice and the page number in the centre"
+        "description": "An internal-use notice and the page number in the center"
       },
       "footerContact": {
         "name": "Footer – Contact details",
-        "description": "Name, address and phone of the organization in the centre, rule above"
+        "description": "Name, address and phone of the organization in the center, rule above"
       },
       "pageBottomCenter": {
-        "name": "Page number – Bottom centre",
-        "description": "Page number in the centre of the footer"
+        "name": "Page number – Bottom center",
+        "description": "Page number in the center of the footer"
       },
       "pageBottomRight": {
         "name": "Page number – Bottom right",
@@ -11156,15 +11897,31 @@
       },
       "pageOfPages": {
         "name": "Page number – Page X / Y",
-        "description": "Page X / Y in the centre of the footer"
+        "description": "Page X / Y in the center of the footer"
       },
       "pageDashes": {
         "name": "Page number – Between dashes",
-        "description": "– X – in the centre of the footer"
+        "description": "– X – in the center of the footer"
       },
       "pageTopCenter": {
-        "name": "Page number – Top centre",
-        "description": "Page number in the centre of the top margin (Vietnamese administrative layout)"
+        "name": "Page number – Top center",
+        "description": "Page number in the center of the top margin (Vietnamese administrative layout)"
+      },
+      "pageBottomLeft": {
+        "name": "Page number – Bottom left",
+        "description": "Page number on the left of the footer"
+      },
+      "pageTopLeft": {
+        "name": "Page number – Top left",
+        "description": "Page number on the left of the header"
+      },
+      "pageMarginLeft": {
+        "name": "Page number – Left margin",
+        "description": "Page number half way down the page, in the left margin"
+      },
+      "pageMarginRight": {
+        "name": "Page number – Right margin",
+        "description": "Page number half way down the page, in the right margin"
       },
       "pageTopRight": {
         "name": "Page number – Top right",
@@ -11180,7 +11937,7 @@
       },
       "quoteBand": {
         "name": "Quote – Wide band",
-        "description": "Wide centred quote box, rules above and below"
+        "description": "Wide centered quote box, rules above and below"
       },
       "tableCalendar": {
         "name": "Month calendar",
@@ -11232,11 +11989,15 @@
       }
     },
     "groups": {
+      "equation": "Equations",
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
       "footer": "Footers",
       "pageNumber": "Page numbers",
       "coverPage": "Cover pages",
+      "toc": "Tables of contents",
+      "bibliography": "Bibliographies",
+      "watermark": "Watermarks",
       "textBox": "Text boxes",
       "table": "Tables"
     },
@@ -11255,6 +12016,7 @@
       "eq": "Equations",
       "watermarks": "Watermarks",
       "bib": "Bibliographies",
+      "tblOfContents": "Tables of contents",
       "custom1": "Custom 1",
       "custom2": "Custom 2",
       "custom3": "Custom 3",
@@ -11280,11 +12042,21 @@
       "behavior": "Options",
       "store": "Save in"
     },
+    "pageNumber": {
+      "top": "Top of Page",
+      "bottom": "Bottom of Page",
+      "margins": "Page Margins",
+      "current": "Current Position",
+      "plain": "Plain Number",
+      "pageX": "Page X",
+      "pageXofY": "Page X / Y",
+      "word": "Page"
+    },
     "menu": {
       "empty": "No building blocks in this gallery.",
       "editHeader": "Edit Header",
       "editFooter": "Edit Footer",
-      "pageNumberHere": "Page Number at the Caret"
+      "documentProperty": "Document Property"
     },
     "save": {
       "title": "Save selection as building block",
@@ -11380,6 +12152,17 @@
       "composition": "Compares totals and what they are made of.",
       "geography": "Compares values across countries and regions on a map.",
       "default": "A general-purpose chart."
+    },
+    "pivots": {
+      "title": "Recommended PivotTables",
+      "hint": "Pick a report for your data. It is put on a new worksheet.",
+      "none": "There is nothing to group by here. Select a list with a header row and a column whose items repeat.",
+      "blank": "Blank PivotTable",
+      "sumBy": "Sum of {{value}} by {{row}}",
+      "countBy": "Count of {{value}} by {{row}}",
+      "total": "Grand Total",
+      "empty": "(blank)",
+      "chartTitle": "Create PivotChart"
     },
     "recommended": {
       "command": "Recommended charts",
@@ -12057,7 +12840,7 @@
     "settings": "Settings",
     "inputMessage": "Input message",
     "errorAlert": "Error alert",
-    "title": "Data validation",
+    "title": "Data Validation",
     "criteria": "What may be entered",
     "allow": "Allow:",
     "ignoreBlank": "Empty cells are fine",
@@ -12996,7 +13779,7 @@
     "fndTRIM": "Removes extra spaces from a text.",
     "fndUPPER": "Puts a text in capital letters.",
     "fndLOWER": "Puts a text in small letters.",
-    "fndPROPER": "Capitalises the first letter of each word.",
+    "fndPROPER": "Capitalizes the first letter of each word.",
     "fndCONCAT": "Joins texts and ranges into one text.",
     "fndCONCATENATE": "Joins texts into one text.",
     "fndTEXT": "Formats a number as text with a number format.",
@@ -13580,7 +14363,7 @@
     "preset4": "Red Text"
   },
   "sheetPaste": {
-    "title": "Paste special",
+    "title": "Paste Special",
     "paste": "What to paste",
     "all": "Everything",
     "formulas": "Formulas",
@@ -13610,6 +14393,7 @@
     "themeFiles": "Theme files (*.thmx)"
   },
   "pdfPanels": {
+    "options": "Options",
     "describe": "Edit Description",
     "delete": "Delete",
     "layers": "Layers",
@@ -13847,9 +14631,9 @@
     "tool.underline": "Underline",
     "menu.split": "Split",
     "share.files": "Shared Files: needs an online sharing service, not available in this build",
-    "share.sharedReview": "Manage Shared Review: needs a review server, not available in this build",
+    "share.sharedReview": "Shared review: comments collected in a folder every reviewer can reach",
     "share.emailReview": "Manage Email Review: needs a review server, not available in this build",
-    "share.tracker": "Tracker: follows shared reviews, not available in this build",
+    "share.tracker": "Tracker: the shared reviews you sent and joined",
     "comment.fdfMail": "FDF via Email: save the comments as FDF and start a message to attach them to",
     "nav.layers": "Layers",
     "nav.signatures": "Signatures"
@@ -13914,6 +14698,32 @@
     "minimize": "Minimize",
     "maximize": "Maximize",
     "close": "Close"
+  },
+  "drawGrid": {
+    "title": "Grid and Guides",
+    "guidesTitle": "Alignment Guides",
+    "guides": "Display alignment guides",
+    "pageGuides": "Page guides",
+    "marginGuides": "Margin guides",
+    "gridTitle": "Grid Settings",
+    "dx": "Horizontal spacing",
+    "dy": "Vertical spacing",
+    "originTitle": "Grid Origin",
+    "fromMargins": "Use margins",
+    "x": "Horizontal origin",
+    "y": "Vertical origin",
+    "showTitle": "Show Grid",
+    "show": "Display gridlines on screen",
+    "everyX": "Vertical every",
+    "everyY": "Horizontal every",
+    "snapTitle": "Object Snapping",
+    "snapObjects": "Snap objects to other objects",
+    "snapHidden": "Snap objects to grid when the gridlines are not displayed",
+    "toPage": "Align to Page",
+    "toMargin": "Align to Margin",
+    "toObjects": "Align Selected Objects",
+    "useGuides": "Use Alignment Guides",
+    "settings": "Grid Settings..."
   },
   "docR3": {
     "aboveBelow": "Include above/below",
@@ -14932,7 +15742,7 @@
     "appear": "Appear",
     "fade": "Fade",
     "flyIn": "Fly In",
-    "float": "Float",
+    "float": "Float In",
     "wipe": "Wipe",
     "randomBars": "Random Bars",
     "growTurn": "Grow & Turn",
@@ -17006,7 +17816,9 @@
     "valueFilterTitle": "Value Filter ({0})",
     "showLabel": "Show items for which the label",
     "showValue": "Show items for which",
-    "and": "and"
+    "and": "and",
+    "detailTitle": "Show Detail",
+    "detailOf": "Add this field below the items:"
   },
   "slideR22": {
     "bg": {
@@ -19322,8 +20134,14 @@
     "colStartNew": "Start new column"
   },
   "listLibrary": {
-    "bullets": "Bullet library",
-    "numbering": "Numbering library",
+    "bullets": "Bullet Library",
+    "numbering": "Numbering Library",
+    "multilevel": "List Library",
+    "none": "None",
+    "changeLevel": "Change List Level",
+    "level": "Level {{n}}",
+    "heading": "Heading {{n}}",
+    "chapter": "Chapter",
     "item": "List: {{sample}}"
   },
   "paragraphBorders": {
@@ -19336,7 +20154,7 @@
     "all": "All borders",
     "outside": "Outside borders",
     "inside": "Inside horizontal border",
-    "dialog": "Borders and shading…"
+    "dialog": "Borders and Shading…"
   },
   "paragraphDialog": {
     "inside": "Inside",
@@ -19403,10 +20221,13 @@
   "zoomDialog": {
     "title": "Zoom",
     "zoomTo": "Zoom to",
-    "pageWidth": "Page width",
-    "onePage": "Whole page",
-    "twoPages": "Two pages",
-    "percent": "Percent:"
+    "pageWidth": "&Page width",
+    "onePage": "&Whole page",
+    "percent": "Percent:",
+    "textWidth": "&Text width",
+    "manyPages": "&Many pages:",
+    "preview": "Preview",
+    "pagesOf": "{{down}} × {{across}} pages"
   },
   "dateTimeDialog": {
     "title": "Date and Time",
@@ -19448,6 +20269,7 @@
     "fill": "Fill"
   },
   "underlineMenu": {
+    "more": "More Underlines…",
     "color": "Underline color",
     "automatic": "Automatic",
     "label": "Underline style",
@@ -19466,10 +20288,6 @@
   "textEffects": {
     "label": "Text effects and typography",
     "none": "None",
-    "outer": "Outer",
-    "tight": "Tight",
-    "half": "Half",
-    "full": "Full",
     "outline": "Outline",
     "shadow": "Shadow",
     "reflection": "Reflection",
@@ -19477,18 +20295,13 @@
     "numberStyles": "Number styles",
     "ligatures": "Ligatures",
     "stylisticSets": "Stylistic sets",
-    "presets": {
-      "outlineBlue": "Blue outline, white fill",
-      "gradientSea": "Blue to teal gradient",
-      "shadowSoft": "Soft shadow",
-      "glowGold": "Gold glow",
-      "reflection": "Half reflection",
-      "clear": "Clear text effects"
-    },
+    "clear": "Clear Text Effects",
     "numForms": {
       "default": "Default",
       "lining": "Lining",
-      "oldStyle": "Old-style"
+      "oldStyle": "Old-style",
+      "proportional": "Proportional",
+      "tabular": "Tabular"
     },
     "ligatureKinds": {
       "none": "None",
@@ -19498,7 +20311,7 @@
   },
   "addText": {
     "label": "Add text",
-    "none": "Do not show in table of contents",
+    "none": "Do Not Show in Table of Contents",
     "level": "Level {{level}}"
   },
   "mergeBlock": {
@@ -19682,16 +20495,18 @@
     "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
-      "bottom": "Bottom border",
-      "top": "Top border",
-      "left": "Left border",
-      "right": "Right border",
-      "none": "No border",
-      "all": "All borders",
-      "outside": "Outside borders",
-      "inside": "Inside borders",
-      "insideH": "Inside horizontal border",
-      "insideV": "Inside vertical border"
+      "bottom": "Bottom Border",
+      "top": "Top Border",
+      "left": "Left Border",
+      "right": "Right Border",
+      "none": "No Border",
+      "all": "All Borders",
+      "outside": "Outside Borders",
+      "inside": "Inside Borders",
+      "insideH": "Inside Horizontal Border",
+      "insideV": "Inside Vertical Border",
+      "diagonalDown": "Diagonal Down Border",
+      "diagonalUp": "Diagonal Up Border"
     }
   },
   "screenClip": {
@@ -19900,15 +20715,24 @@
     "gradientSea": "Sea gradient",
     "shadowGray": "Gray with shadow",
     "glowGold": "Gold glow",
-    "reflectionTeal": "Teal with reflection"
+    "reflectionTeal": "Teal with reflection",
+    "fillPlum": "Plum with shadow",
+    "outlineEmber": "Ember outline",
+    "gradientDawn": "Dawn gradient",
+    "gradientForest": "Forest gradient",
+    "glowMint": "Mint glow",
+    "outlineInk": "Ink outline with shadow",
+    "reflectionSteel": "Steel with reflection",
+    "fillGold": "Gold fill",
+    "gradientNight": "Night gradient"
   },
   "textBoxes": {
     "placeholder": "Type your text here",
-    "simple": "Simple text box",
+    "simple": "Simple Text Box",
     "quote": "Quote",
     "sidebar": "Sidebar",
     "banner": "Banner",
-    "draw": "Draw text box"
+    "draw": "Draw Text Box"
   },
   "editRanges": {
     "title": "Allow Users to Edit Ranges",
@@ -19997,11 +20821,22 @@
       "arrange": "Arrange",
       "help": "Help",
       "insertShapes": "Insert Shapes",
-      "notes": "Notes"
+      "notes": "Notes",
+      "undo": "Undo",
+      "drawTools": "Drawing Tools",
+      "drawColors": "Ink Color",
+      "drawWidths": "Thickness",
+      "drawConvert": "Convert",
+      "ink": "Ink",
+      "drawRuler": "Ruler",
+      "drawReplay": "Replay",
+      "tableData": "Table Data",
+      "chartAccessibility": "Accessibility"
     },
     "cmd": {
       "insert": {
         "pivot": "PivotTable",
+        "pivotRecommended": "Recommended PivotTables",
         "table": "Table",
         "pictureInCell": "Pictures",
         "icon": "Icons",
@@ -20031,7 +20866,9 @@
         },
         "pictureOverCells": "Picture over Cells",
         "now": "Current time",
-        "today": "Today's date"
+        "today": "Today's date",
+        "screenshot": "Screenshot",
+        "equation": "Equation"
       },
       "cell": {
         "pictureAltText": "Alt Text",
@@ -20043,6 +20880,8 @@
         "options": "Options",
         "fieldSettings": "Field Settings",
         "showDetails": "Show Details",
+        "expandField": "Expand Field",
+        "collapseField": "Collapse Field",
         "groupSelection": "Group Selection",
         "ungroupSelection": "Ungroup",
         "refresh": "Refresh",
@@ -20053,11 +20892,8 @@
         "calculatedItem": "Calculated Item",
         "fieldList": "Field List",
         "subtotals": "Subtotals",
-        "subtotalsShow": "Show Subtotals",
         "subtotalsHide": "Do Not Show Subtotals",
         "grandTotals": "Grand Totals",
-        "grandTotalsRows": "Grand Total Row (totals of each column)",
-        "grandTotalsColumns": "Grand Total Column (totals of each row)",
         "reportLayout": "Report Layout",
         "layoutCompact": "Compact Form",
         "layoutOutline": "Outline Form",
@@ -20072,7 +20908,45 @@
           "rowStripes": "Banded Rows",
           "colStripes": "Banded Columns"
         },
-        "styles": "PivotTable Styles"
+        "styles": "PivotTable Styles",
+        "sortAsc": "Ascending",
+        "sortDesc": "Descending",
+        "moreSort": "More Sort Options…",
+        "moreFilters": "Label and Value Filters…",
+        "clearFilter": "Clear Filter of the Field",
+        "keepItem": "Keep Only This Item",
+        "hideItem": "Hide This Item",
+        "expand": "Expand",
+        "collapse": "Collapse",
+        "subtotalField": "Subtotal of the Field",
+        "moveFirst": "Field to the Beginning",
+        "moveBefore": "Field One Place Up",
+        "moveAfter": "Field One Place Down",
+        "moveLast": "Field to the End",
+        "moveToRows": "Field to the Rows",
+        "moveToColumns": "Field to the Columns",
+        "removeField": "Remove Field",
+        "valueFormat": "Number Format…",
+        "showPages": "Show Report Filter Pages…",
+        "groupField": "Group Field",
+        "clearMenu": "Clear",
+        "clearAll": "Clear All",
+        "clearFilters": "Clear Filters",
+        "selectMenu": "Select",
+        "selectLabelsValues": "Labels and Values",
+        "selectValues": "Values",
+        "selectLabels": "Labels",
+        "selectAll": "Entire PivotTable",
+        "drillButtons": "+/- Buttons",
+        "fieldHeaders": "Field Headers",
+        "subtotalsBottom": "Subtotals at the Bottom of the Group",
+        "subtotalsTop": "Subtotals at the Top of the Group",
+        "grandOff": "Off for Rows and Columns",
+        "grandOn": "On for Rows and Columns",
+        "grandRows": "On for Rows Only",
+        "grandColumns": "On for Columns Only",
+        "repeatLabels": "Repeat All Item Labels",
+        "noRepeatLabels": "Do Not Repeat Item Labels"
       },
       "slicer": {
         "settings": "Slicer Options",
@@ -20109,7 +20983,14 @@
         "themeColors": "Colors",
         "themeFonts": "Fonts",
         "themeEffects": "Effects",
-        "background": "Background"
+        "background": "Background",
+        "sizeB5": "B5 (18.2 × 25.7 cm)",
+        "sizeB4": "B4 (25.7 × 36.4 cm)",
+        "sizeExecutive": "Executive (7.25 × 10.5 in)",
+        "sizeStatement": "Statement (5.5 × 8.5 in)",
+        "morePaper": "More Paper Sizes…",
+        "addPrintArea": "Add to Print Area",
+        "marginsCustom": "Last Custom Setting"
       },
       "file": {
         "themeFile": "Theme from a File…",
@@ -20151,7 +21032,9 @@
           "auto": "Automatic",
           "autoNoTable": "Automatic Except for Data Tables",
           "manual": "Manual"
-        }
+        },
+        "applyNames": "Apply Names…",
+        "pasteName": "Paste Names…"
       },
       "data": {
         "getData": "Get Data",
@@ -20207,7 +21090,11 @@
         "connections": "Existing Connections",
         "reapply": "Reapply",
         "forecastSheet": "Forecast Sheet",
-        "properties": "Properties"
+        "properties": "Properties",
+        "refresh": "Refresh This Query",
+        "outlineSettings": "Outline Settings",
+        "refreshStatus": "Refresh Status",
+        "cancelRefresh": "Cancel Refresh"
       },
       "review": {
         "spellingDialog": "Spelling",
@@ -20235,7 +21122,9 @@
         "showAllNotes": "Show All Notes",
         "prevNote": "Previous Note",
         "nextNote": "Next Note",
-        "unshareWorkbook": "Unshare Workbook"
+        "unshareWorkbook": "Unshare Workbook",
+        "hideInk": "Hide Ink",
+        "deleteInk": "Delete All Ink on This Sheet"
       },
       "format": {
         "lockCell": "Lock Cell",
@@ -20278,7 +21167,8 @@
         "clearConditional": "Clear Rules",
         "cellStyles": "Cell Styles",
         "quickAnalysis": "Quick Analysis",
-        "asTable": "Format as Table"
+        "asTable": "Format as Table",
+        "unmerge": "Unmerge Cells"
       },
       "ai": {
         "pane": "BlueAI"
@@ -20395,7 +21285,9 @@
         "delete": "Delete Chart",
         "switchRowColumn": "Switch Row/Column",
         "selectData": "Select Data",
-        "move": "Move Chart"
+        "move": "Move Chart",
+        "altText": "Alt Text…",
+        "reset": "Reset to Match Style"
       },
       "tableDesign": {
         "resize": "Resize Table",
@@ -20411,7 +21303,9 @@
         "filterButton": "Filter Button",
         "totals": "Totals Functions",
         "autoExpand": "Grow Automatically",
-        "autoCalc": "Fill Formula Columns"
+        "autoCalc": "Fill Formula Columns",
+        "altText": "Alternative Text…",
+        "unlink": "Unlink"
       },
       "arrange": {
         "forward": "Bring Forward",
@@ -20441,7 +21335,9 @@
         "flip": {
           "vertical": "Flip Vertical",
           "horizontal": "Flip Horizontal"
-        }
+        },
+        "snapGrid": "Snap to Grid",
+        "snapShape": "Snap to Shape"
       },
       "help": {
         "search": "Help",
@@ -20451,21 +21347,75 @@
         "shortcuts": "Keyboard Shortcuts"
       },
       "shape": {
-        "altText": "Alt Text"
+        "altText": "Alt Text…",
+        "formatPane": "Format Object…",
+        "link": "Hyperlink…",
+        "openLink": "Open Hyperlink",
+        "removeLink": "Remove Hyperlink",
+        "assignMacro": "Assign Macro…",
+        "setDefault": "Set as Default Shape"
       },
       "menu": {
         "sort": "Sort",
         "filter": "Filter",
-        "paste": "Paste as"
+        "paste": "Paste as",
+        "sparklines": "Sparklines",
+        "tableInsert": "Insert",
+        "tableDelete": "Delete",
+        "tableSelect": "Select",
+        "table": "Table",
+        "pivotSort": "Sort",
+        "pivotFilter": "Filter",
+        "pivotExpand": "Expand/Collapse",
+        "pivotMove": "Move",
+        "pivotSummarize": "Summarize Values By",
+        "pivotShowAs": "Show Values As",
+        "group": "Group",
+        "order": "Order"
       },
       "sort": {
         "fontColor": "Text color of the cell first",
-        "cellColor": "Color of the cell first"
+        "cellColor": "Color of the cell first",
+        "icon": "Icon of the cell first"
       },
       "filter": {
         "fontColor": "By the text color of the cell",
         "cellColor": "By the color of the cell",
-        "cellValue": "By the value of the cell"
+        "cellValue": "By the value of the cell",
+        "icon": "By the icon of the cell"
+      },
+      "equation": {
+        "edit": "Edit Equation…"
+      },
+      "sheet": {
+        "selectAll": "Select All Sheets",
+        "ungroup": "Ungroup Sheets",
+        "viewCode": "View Code"
+      },
+      "draw": {
+        "select": "Select",
+        "lasso": "Lasso Select",
+        "eraserStroke": "Eraser",
+        "eraserPoint": "Erase points",
+        "pen": "Pen",
+        "highlighter": "Highlighter",
+        "inkToShape": "Ink to Shape",
+        "autoShape": "Convert While Drawing",
+        "ruler": "Ruler",
+        "rulerLeft": "Turn Left 15°",
+        "rulerRight": "Turn Right 15°",
+        "replay": "Ink Replay"
+      },
+      "table": {
+        "insertLeft": "Table Columns to the Left",
+        "insertRight": "Table Column to the Right",
+        "insertAbove": "Table Rows Above",
+        "insertBelow": "Table Row Below",
+        "deleteColumns": "Table Columns",
+        "deleteRows": "Table Rows",
+        "selectColumnData": "Table Column Data",
+        "selectColumn": "Entire Table Column",
+        "selectRow": "Table Row"
       }
     },
     "view": "View",
@@ -20477,7 +21427,15 @@
     "pivotDesign": "PivotTable Design",
     "tableName": "Table Name:",
     "summarizePivot": "Summarize with PivotTable",
-    "activeField": "Active Field:"
+    "activeField": "Active Field:",
+    "areaTaken": "These cells are already in the print area.",
+    "freezeHint": {
+      "panes": "The rows above and the columns left of the active cell stay in sight while you scroll.",
+      "off": "All rows and columns scroll again.",
+      "row": "The first row stays in sight while you scroll down.",
+      "column": "The first column stays in sight while you scroll sideways."
+    },
+    "pivotName": "PivotTable Name:"
   },
   "slideRibbon": {
     "layout": "Layout",
@@ -20550,6 +21508,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "moreRotation": "More Rotation Options…",
     "advancedFind": "Advanced Find…",
     "goTo": "Go To…",
     "select": "Select",
@@ -20595,11 +21554,13 @@
       "continuous": "Continuous",
       "newPage": "Restart Each Page",
       "newSection": "Restart Each Section",
+      "suppress": "Suppress for Current Paragraph",
       "options": "Line Numbering Options…"
     },
     "hyphenation": {
       "none": "None",
       "auto": "Automatic",
+      "manual": "Manual…",
       "options": "Hyphenation Options…"
     },
     "position": "Position",
@@ -20690,6 +21651,7 @@
     "width": "Width:",
     "updateToa": "Update Table of Authorities",
     "newSource": "Add New Source…",
+    "newPlaceholder": "Add New Placeholder…",
     "moreCitations": "More Citation Options…",
     "bibliographyPlain": "Insert without a Heading",
     "bibliographyMore": "Other Heading…",
@@ -20726,6 +21688,7 @@
       "borders": "Borders",
       "borderStyles": "Border Styles",
       "borderPainter": "Border Painter",
+      "borderSampler": "Border Sampler",
       "points": "{{n}} pt",
       "alignment": "Alignment",
       "cellAlign": {
@@ -20846,6 +21809,15 @@
       "noStep": "There is no other header or footer that way."
     },
     "mail": {
+      "kinds": {
+        "letters": "Letters",
+        "email": "E-mail Messages",
+        "envelopes": "Envelopes…",
+        "labels": "Labels…",
+        "directory": "Directory",
+        "normal": "Normal Document"
+      },
+      "newList": "Type a New List…",
       "start": "Start Mail Merge",
       "recipients": "Select Recipients",
       "fromFile": "Use an Existing List…",
@@ -20864,7 +21836,12 @@
       "finish": "Finish & Merge"
     },
     "selectObjects": "Select Objects",
-    "selectSimilar": "Select All Text With Similar Formatting"
+    "selectSimilar": "Select All Text With Similar Formatting",
+    "displayLanguage": {
+      "en-US": "Display Language: English",
+      "vi-VN": "Display Language: Vietnamese"
+    },
+    "liveAccessibility": "Keep the Checker Running While I Work"
   },
   "sheetConnections": {
     "title": "Existing Connections",
@@ -22368,7 +23345,7 @@
     "teal": "Teal",
     "blue": "Blue",
     "purple": "Purple",
-    "grey": "Grey",
+    "grey": "Gray",
     "otherColour": "Other (#RRGGBB)",
     "asItIs": "as it is",
     "keep": "Keep:",
@@ -22379,10 +23356,10 @@
     "bold": "Bold",
     "italic": "Italic",
     "boldItalic": "Bold & Italic",
-    "colour": "Colour:",
+    "colour": "Color:",
     "value": "Page / address:",
     "bookmarkProperties": "Bookmark Properties",
-    "badValue": "Check the colour, the page number or the address.",
+    "badValue": "Check the color, the page number or the address.",
     "levels": "{{n}} level(s)",
     "allLevels": "All levels",
     "contentsTitle": "Title:",
@@ -22506,6 +23483,9 @@
     "folio": "PDF Portfolio",
     "folioHint": "Create a PDF Portfolio from multiple types of files, or a blank one",
     "folioFiles": "From Files",
+    "folioNew": "Create a new PDF Portfolio",
+    "folioNewBlank": "Create a blank PDF Portfolio",
+    "folioInside": "Files of this document",
     "folioBlank": "Blank Portfolio",
     "folioTitle": "Create Portfolio",
     "folioName": "Portfolio",
@@ -22735,6 +23715,8 @@
     "reading": "Reading the pages..."
   },
   "engineErrors": {
+    "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
+    "pasteIncomplete": "Some objects could not be pasted because their data was not in the clipboard. Copy them again from the original document.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",
@@ -22749,9 +23731,11 @@
     "noPlaceholder": "The slide has no matching placeholder.",
     "noComment": "The comment no longer exists.",
     "noClip": "There is nothing to paste.",
+    "clipMissingPart": "This object shows slides of the presentation it was copied from, so it cannot be pasted into another one.",
     "noSection": "The section no longer exists.",
     "noObject": "Select an object first.",
     "noChart": "Select a chart first.",
+    "chartDataLocked": "The workbook of this chart is protected by a password or has another format. Its data can only be read here, so that nothing in it is lost.",
     "noStyle": "The style no longer exists.",
     "noTheme": "The document has no theme.",
     "noDocument": "No document is open.",
@@ -22810,8 +23794,11 @@
     "selectionHoldsTable": "The selection must not contain a table.",
     "insideTable": "This is not available inside a table.",
     "notRectangle": "The selected cells do not form a rectangle.",
+    "severalAreas": "This does not work with these separate ranges. Select one range, or ranges with the same rows or the same columns.",
+    "pasteOutside": "The copied cells do not fit there. For whole columns or rows, select the first cell of a column or row.",
     "tooManyCells": "The range has too many cells.",
-    "other": "This action is not available here."
+    "other": "This action is not available here.",
+    "noMarkList": "This document has no table with the texts to mark: put them in the first column and their index entries in the second."
   },
   "pdfComments31": {
     "editReply": "Edit Last Reply…",
@@ -22862,6 +23849,271 @@
   "pdfSource36": {
     "gone": "This file can no longer be read: its drive is gone or another program changed it. Open it again."
   },
+  "pdfCert36": {
+    "title": "Certificate Protection",
+    "recipients": "Recipients",
+    "mine": "From My IDs...",
+    "file": "From File...",
+    "permissions": "Permissions of the Chosen Recipient",
+    "full": "Everything, changing the protection included",
+    "nobody": "Nobody can open the file yet: add a certificate.",
+    "left": "Certificates that expired, are not meant for encryption or are in the list already were left out.",
+    "noMore": "There is no other digital ID that is meant for encryption.",
+    "notMine": "Your own certificate is not among the recipients. Once this file is saved and closed, you will not be able to open it.",
+    "goOn": "Continue",
+    "certificates": "Certificates",
+    "openTitle": "Open Protected File",
+    "locked": "“{{name}}” is protected for the holders of certificates.",
+    "with": "Digital ID",
+    "noId": "None of your digital IDs opens this file. Add yours under Protect › Digital IDs if it was made for you.",
+    "broken": "The protection of this file is damaged.",
+    "fixed": "The certificate that opened this file does not allow changing its protection.",
+    "method": "Certificate Security"
+  },
+  "pdfLayers36": {
+    "all": "List Layers for All Pages",
+    "page": "List Layers for Visible Page",
+    "reset": "Reset to Initial Visibility",
+    "expand": "Expand All",
+    "collapse": "Collapse All",
+    "print": "Apply Print Overrides",
+    "export": "Apply Export Overrides",
+    "show": "Apply Layer Overrides",
+    "merge": "Merge Layers...",
+    "flatten": "Flatten Layers",
+    "delete": "Delete Layer",
+    "props": "Layer Properties...",
+    "mergeTitle": "Merge Layers",
+    "mergeLine": "Move everything on “{{name}}” to:",
+    "propsTitle": "Layer Properties",
+    "name": "Layer Name:",
+    "starts": "Shown when the document opens",
+    "locked": "Locked: it cannot be shown or hidden in the panel"
+  },
+  "pdfPolicies36": {
+    "title": "Manage Security Policies",
+    "policies": "Policies:",
+    "properties": "Policy properties",
+    "method": "Security Method:",
+    "name": "Policy Name:",
+    "note": "Description:",
+    "details": "Details",
+    "apply": "Apply to This Document",
+    "new": "New",
+    "copy": "Copy",
+    "edit": "Edit Details...",
+    "byPassword": "Password Protection",
+    "byCertificate": "Certificate Protection",
+    "parts": "Encrypted Components:",
+    "everything": "All document contents",
+    "allButMetadata": "All document contents except metadata",
+    "changed": "Modification Date:",
+    "openPassword": "User Password:",
+    "ownerPassword": "Owner Password:",
+    "required": "Required",
+    "notRequired": "Not required",
+    "recipients": "Recipients:",
+    "editTitle": "Edit Security Policy",
+    "newTitle": "New Security Policy",
+    "newName": "New policy",
+    "noPasswords": "Passwords are never kept in a policy: they are asked for when it is applied.",
+    "needOpen": "Ask for a password to open the document",
+    "needOwner": "Restrict the document, with a password to lift the restrictions"
+  },
+  "pdfScan36": {
+    "title": "From Scanner",
+    "count": "Pages scanned: {{n}}",
+    "more": "Scan More Pages",
+    "done": "Done",
+    "name": "Scan",
+    "none": "No scanner was found. Check that it is connected, switched on and set up in Windows.",
+    "unread": "A scanned picture could not be read and was left out."
+  },
+  "pdfTypes36": {
+    "title": "Attachment Settings",
+    "extension": "File extension:",
+    "add": "Add",
+    "type": "File Extension",
+    "what": "Strategy",
+    "settings": "For the chosen type",
+    "ask": "Ask me before opening file attachments of this type",
+    "always": "Always allow opening file attachments of this type",
+    "never": "Never allow opening file attachments of this type",
+    "onlySaved": "Programs, scripts and unknown types are never opened from a document, only saved.",
+    "refused": "Attachments of this type are not opened (options of the Attachments panel). You can save it."
+  },
+  "pdfImport37": {
+    "menu": "Import as Layer...",
+    "title": "Import as Layer",
+    "source": "Source",
+    "file": "File:",
+    "noFile": "<No source file selected>",
+    "browse": "Browse...",
+    "page": "Page number:",
+    "options": "Import Options",
+    "new": "Create new layer",
+    "group": "Add to group:",
+    "none": "None",
+    "existing": "Add to existing layer",
+    "copy": "Copy layers from source",
+    "position": "Position",
+    "rotation": "Rotation:",
+    "scale": "Scale:",
+    "relative": "Relative to target page",
+    "absolute": "Absolute",
+    "vertical": "Vertical:",
+    "horizontal": "Horizontal:",
+    "percent": "Percent",
+    "picas": "Picas",
+    "appearance": "Appearance",
+    "opacity": "Opacity:",
+    "order": "Order:",
+    "front": "Appear in front of page",
+    "behind": "Appear behind page",
+    "preview": "Preview",
+    "target": "Target page number:",
+    "needFile": "Please choose the source file.",
+    "needName": "Please enter a name for the layer.",
+    "locked": "The source file is protected by a password."
+  },
+  "pdfThumbs38": {
+    "rotateLeft": "Rotate Pages Left",
+    "rotateRight": "Rotate Pages Right",
+    "insert": "Insert Pages",
+    "delete": "Delete Pages",
+    "marks": "Show Which Pages Have Bookmarks"
+  },
+  "pdfScan38": {
+    "scan": "Scan...",
+    "manage": "Manage Presets...",
+    "title": "Manage Scan Presets",
+    "create": "Create...",
+    "up": "Move Up",
+    "down": "Move Down",
+    "newName": "New Preset",
+    "newTitle": "New Scan Preset",
+    "editTitle": "Edit Scan Preset",
+    "asScanned": "As scanned",
+    "grey": "Grayscale",
+    "blackWhite": "Black and white",
+    "colour": "Color:",
+    "dpi": "Resolution at most:",
+    "blank": "Remove blank pages",
+    "more": "Ask to scan more pages",
+    "note": "The scanner, paper and source are chosen in the scan window.",
+    "left": "Blank pages left out: {{n}}"
+  },
+  "pdfDraw38": {
+    "sizeTitle": "Add New Image",
+    "title": "Draw New Image",
+    "width": "Width:",
+    "height": "Height:",
+    "resolution": "Resolution:",
+    "perInch": "pixels / inch",
+    "fill": "Fill Color:",
+    "compress": "Compress image",
+    "cm": "cm",
+    "inches": "inches",
+    "mm": "mm",
+    "pixels": "pixels",
+    "points": "points",
+    "tooLarge": "The picture can be 1 to 5000 pixels wide and high.",
+    "brush": "Brush",
+    "eraser": "Eraser",
+    "bucket": "Paint Bucket",
+    "dropper": "Eyedropper",
+    "colour": "Color:",
+    "moreColours": "More Colors...",
+    "diameter": "Diameter:",
+    "hardness": "Hardness (%):",
+    "opacity": "Opacity (%):",
+    "undo": "Undo"
+  },
+  "pdfSplit38": {
+    "fileName": "File Name",
+    "select": "Select Files",
+    "files": "{{n}} files",
+    "done": "\"{{name}}\" has been split into {{n}} files.",
+    "there": "There is already a file of this name: {{name}}. Choose other names or another folder in Output Options."
+  },
+  "pdfReview38": {
+    "cutPage": "Page {{page}} is too complex to be shown whole: something of it is missing.",
+    "sendTitle": "Send for Shared Review",
+    "folder": "Shared folder:",
+    "folderNote": "Every reviewer needs to read and write in this folder.",
+    "fileName": "File name:",
+    "deadline": "Deadline:",
+    "deadlineNote": "Year-month-day, or empty for none",
+    "needFolder": "Choose a folder that exists.",
+    "taken": "There is already a file of this name in the folder. Choose another name.",
+    "badDate": "Write the deadline as year-month-day, for example 2027-01-31.",
+    "sent": "The review is ready. Ask the reviewers to open {{file}} in the shared folder.",
+    "publish": "Publish Comments",
+    "check": "Check for New Comments",
+    "archive": "Save an Archive Copy",
+    "ended": "This review has ended. Comments can no longer be published.",
+    "published": "Comments published: {{n}}.",
+    "got": "New comments: {{added}}, changed: {{changed}}, deleted: {{removed}}.",
+    "unread": "Not read: {{files}}",
+    "tracker": "Tracker",
+    "sentRow": "Sent",
+    "joinedRow": "Joined",
+    "none": "You currently do not have any reviews.",
+    "role": "Reviews",
+    "by": "Started by: {{name}}",
+    "made": "Started on: {{date}}",
+    "state": "Status: {{state}}",
+    "running": "active",
+    "late": "past the deadline",
+    "over": "ended",
+    "gone": "The folder of this review cannot be read.",
+    "reviewers": "Reviewers and their published comments:",
+    "open": "Open",
+    "change": "Change",
+    "end": "End Review",
+    "again": "Start Again",
+    "drop": "Remove from Tracker",
+    "noReview": "This document does not belong to a review.",
+    "unreachable": "The review's folder cannot be reached: {{folder}}. Check the network connection, then try again. Nothing was changed.",
+    "away": "The review's folder cannot be reached: {{folder}}",
+    "looking": "Looking for new comments…",
+    "auto": "Check for new comments every",
+    "minutes": "min."
+  },
+  "pdfVeil37": {
+    "title": "Search",
+    "ask": "The text found is on a hidden layer. Show the layer now?",
+    "never": "Do not show this message again",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "pdfKept37": {
+    "title": "Deleted Content Is Still in the File",
+    "signed": "This document is signed, and its signatures allow only additions to the file. What you deleted or replaced is no longer shown, but it can still be found in the earlier part of the file.",
+    "how": "To leave it out for good, clear the signatures and save again."
+  },
+  "pdfRecover38": {
+    "changed": "The file was changed by another window or program since it was opened. Saving over it would lose those changes.",
+    "title": "Recovered Documents",
+    "kept": "The program ended last time before these documents were saved. Copies with the changes were kept:",
+    "more": "… and {{n}} more",
+    "how": "They open as changed documents, and Save asks for a name. The original files stay as they are.",
+    "open": "Open",
+    "delete": "Delete",
+    "later": "Not Now",
+    "failed": "The recovery copy could not be written: {{error}}",
+    "otherTab": "This file is open in another tab. Close that tab first, or choose another name.",
+    "holds": "A copy can hold content that was removed from the document later. Delete erases the copies."
+  },
+  "pdfSound36": {
+    "title": "Damaged Last Save",
+    "damaged": "The last save in “{{name}}” is damaged, so the newest changes in it cannot be read.",
+    "earlier": "The file also holds an earlier state that can be opened. The file itself stays as it is; Save will ask for a name.",
+    "open": "Open Earlier State",
+    "notSaved": "Document Not Saved",
+    "elsewhere": "Your changes are still open here. You can save them under another name or in another folder.",
+    "saveAs": "Save As…"
+  },
   "pdfRights35": {
     "secured": "(SECURED)",
     "denied": "The security of this document does not allow that.",
@@ -22890,8 +24142,8 @@
     "clipMiss": "The frame does not touch the selected objects.",
     "a11yUp": "increase",
     "a11yDown": "decrease",
-    "a11yColour": "colour",
-    "a11yNoColour": "no colour",
+    "a11yColour": "color",
+    "a11yNoColour": "no color",
     "a11yStyle": "Text style",
     "a11yInsert": "Insert automatic text",
     "a11ySave": "Save settings",
@@ -23040,6 +24292,56 @@
     "insert": "Insert",
     "apply": "&Apply"
   },
+  "crossRef": {
+    "title": "Cross-reference",
+    "type": "Reference type:",
+    "to": "Insert reference to:",
+    "link": "Insert as hyperlink",
+    "position": "Include above/below",
+    "close": "Close",
+    "kinds": {
+      "numbered": "Numbered item",
+      "heading": "Heading",
+      "bookmark": "Bookmark",
+      "footnote": "Footnote",
+      "endnote": "Endnote"
+    },
+    "which": {
+      "numbered": "For which numbered item:",
+      "heading": "For which heading:",
+      "bookmark": "For which bookmark:",
+      "footnote": "For which footnote:",
+      "endnote": "For which endnote:",
+      "caption": "For which caption:"
+    },
+    "parts": {
+      "numberedText": "Paragraph text",
+      "headingText": "Heading text",
+      "bookmarkText": "Bookmark text",
+      "captionText": "Only caption text",
+      "entireCaption": "Entire caption",
+      "labelNumber": "Only label and number",
+      "page": "Page number",
+      "number": "Paragraph number",
+      "numberNoContext": "Paragraph number (no context)",
+      "numberFull": "Paragraph number (full context)",
+      "heading_number": "Heading number",
+      "heading_numberNoContext": "Heading number (no context)",
+      "heading_numberFull": "Heading number (full context)",
+      "position": "Above/below",
+      "note": "Footnote number",
+      "noteFormatted": "Footnote number (formatted)",
+      "endnote_note": "Endnote number",
+      "endnote_noteFormatted": "Endnote number (formatted)"
+    }
+  },
+  "pageNumbers": {
+    "title": "Page Number Format",
+    "format": "Number format:",
+    "numbering": "Page numbering",
+    "continue": "Continue from previous section",
+    "startAt": "Start at:"
+  },
   "captionDialog": {
     "title": "Caption",
     "caption": "&Caption:",
@@ -23165,7 +24467,9 @@
       "dark": "Dark {{n}}"
     },
     "withAccent": "{{name}}, accent {{n}}",
+    "filter": "Styles shown",
     "group": {
+      "all": "All",
       "custom": "In this presentation",
       "document": "Follows the theme",
       "light": "Light",
@@ -23842,7 +25146,7 @@
       "column_sort": "Column to sort the column groups by; a negative number sorts downwards.",
       "column_totals": "Whether and where totals of the columns are shown.",
       "columns": "A number of columns.",
-      "completion": "1 or left out fills missing dates in from their neighbours; 0 takes them as zero.",
+      "completion": "1 or left out fills missing dates in from their neighbors; 0 takes them as zero.",
       "complex": "A complex number written like 3+4i.",
       "confidence": "How sure the interval should be, between 0 and 1; 0.95 when left out.",
       "constant": "FALSE forces the constant of the line to be 0 (of the curve: 1).",
@@ -24595,7 +25899,10 @@
       "optional": "optional",
       "unknown": "No description for this function.",
       "badFormula": "The formula cannot be read. Check the arguments marked as invalid.",
-      "userText": "A function made in this workbook. A comment on its name appears here."
+      "userText": "A function made in this workbook. A comment on its name appears here.",
+      "help": "Help on this function",
+      "helpTitle": "{{name}} – Help",
+      "repeats": "The last arguments can be repeated."
     },
     "cf": {
       "menu": "Conditional formatting",
@@ -24709,8 +26016,8 @@
         "rank": "Enter a whole number from 1 to 1000.",
         "percent": "Enter a whole number from 1 to 100."
       },
-      "newTitle": "New rule",
-      "editTitle": "Change rule",
+      "newTitle": "New Rule",
+      "editTitle": "Change Rule",
       "ruleType": "Kind of rule",
       "ruleText": "Settings of the rule",
       "types": {
@@ -24724,7 +26031,7 @@
       "format": "&Format…",
       "sample": "AaBbYyZz 123",
       "noFormat": "No format set",
-      "formatTitle": "Format of marked cells",
+      "formatTitle": "Format of Marked Cells",
       "clearFormat": "C&lear",
       "font": "Text",
       "fontColor": "Text &color",
@@ -24776,7 +26083,7 @@
       "minPoint": "Lowest point",
       "midPoint": "Middle point",
       "maxPoint": "Highest point",
-      "managerTitle": "Formatting rules",
+      "managerTitle": "Formatting Rules",
       "showFor": "&Show the rules of",
       "scopeSelection": "Selected cells",
       "scopeSheet": "This sheet",
@@ -24794,7 +26101,7 @@
       }
     },
     "special": {
-      "title": "Go to special",
+      "title": "Go to Special",
       "select": "Select",
       "values": "Results of the kind",
       "which": "Which cells",
@@ -24858,7 +26165,7 @@
       }
     },
     "find": {
-      "title": "Find and replace",
+      "title": "Find and Replace",
       "tab": {
         "find": "Fin&d",
         "replace": "Re&place"
@@ -24903,7 +26210,7 @@
       }
     },
     "pickFormat": {
-      "title": "Format to find",
+      "title": "Format to Find",
       "fromCell": "From the active &cell",
       "clear": "C&lear",
       "fontName": "F&ont",
@@ -24919,7 +26226,7 @@
       "aligns": {
         "general": "General",
         "left": "Left",
-        "center": "Centre",
+        "center": "Center",
         "right": "Right",
         "fill": "Fill",
         "justify": "Justify",
@@ -24927,7 +26234,7 @@
       }
     },
     "fill": {
-      "sheetsTitle": "Fill across sheets",
+      "sheetsTitle": "Fill Across Sheets",
       "to": "To these sheets",
       "what": "Copy",
       "all": "&Everything",
@@ -24940,7 +26247,7 @@
     },
     "filter": {
       "menu": "Filter and sort",
-      "customTitle": "Own filter",
+      "customTitle": "Own Filter",
       "custom": "Own filter…",
       "show": "Show the rows whose value",
       "join": "Both conditions or one of them",
@@ -24949,7 +26256,7 @@
       "operator": "Condition {{n}}",
       "value": "Value of condition {{n}}",
       "wildcards": "? stands for one character, * for any number of them.",
-      "topTitle": "Highest and lowest items",
+      "topTitle": "Highest and Lowest Items",
       "topMenu": "Highest and lowest…",
       "between": "between",
       "before": "before",
@@ -25035,5 +26342,341 @@
     "new": "New",
     "current": "Current",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "slideEffects": {
+    "options": "{{name}} Options…",
+    "onPath": "Follow Path",
+    "bent": "Warp",
+    "preset": "Preset",
+    "noPreset": "No Presets",
+    "look": "Preset {{n}}",
+    "outer": "Outer",
+    "noShadow": "No Shadow",
+    "noGlow": "No Glow",
+    "noSoftEdges": "No Soft Edges",
+    "variations": "Variations",
+    "cellBevel": "Cell Bevel",
+    "bevel": "Bevel",
+    "parallel": "Parallel",
+    "oblique": "Oblique",
+    "transform": "Transform",
+    "textEffects": "Text Effects"
+  },
+  "slidePens": {
+    "group": "Pens",
+    "add": "Add",
+    "thickness": "Thickness",
+    "thinner": "Thinner",
+    "thicker": "Thicker",
+    "mm": "{{mm}} mm",
+    "colors": "Colors",
+    "delete": "Delete",
+    "options": "{{name}}: options",
+    "name": {
+      "pen": "Pen: {{color}}, {{mm}} mm",
+      "highlighter": "Highlighter: {{color}}, {{mm}} mm"
+    },
+    "eraser": "Eraser",
+    "eraserStroke": "Stroke Eraser",
+    "eraserSmall": "Small Eraser",
+    "eraserMedium": "Medium Eraser",
+    "eraserSegment": "Segment Eraser",
+    "lasso": "Lasso Select",
+    "stencils": "Stencils",
+    "toShape": "Ink to Shape",
+    "toMath": "Ink to Math",
+    "toText": "Ink to Text",
+    "autoShape": "Shapes While Drawing"
+  },
+  "slidePaint": {
+    "noFill": "No Fill",
+    "noLine": "No Outline",
+    "moreFill": "More Fill Colors…",
+    "moreLine": "More Outline Colors…",
+    "eyedropper": "Eyedropper",
+    "picture": "Picture…",
+    "gradient": "Gradient",
+    "noGradient": "No Gradient",
+    "light": "Light Variations",
+    "dark": "Dark Variations",
+    "moreGradients": "More Gradients…",
+    "moreTextures": "More Textures…",
+    "weight": "Weight",
+    "dashes": "Dashes",
+    "arrows": "Arrows",
+    "arrowEnds": "Begin: {{head}}, end: {{tail}}",
+    "moreLines": "More Lines…",
+    "moreArrows": "More Arrows…"
+  },
+  "slideArrange": {
+    "toSlide": "Align to Slide",
+    "toObjects": "Align Selected Objects",
+    "moreRotation": "More Rotation Options…",
+    "regroup": "Regroup",
+    "order": "Order Objects",
+    "group": "Group Objects",
+    "position": "Position Objects",
+    "reroute": "Reroute Connectors"
+  },
+  "slideMenus": {
+    "moreVariations": "More Variations",
+    "recolorDark": "{{name}}, Dark",
+    "recolorLight": "{{name}}, Light",
+    "pictureLayout": "Picture Layout",
+    "removeCaptions": "Remove All Captions",
+    "clear": "Clear",
+    "transparentColor": "Set Transparent Color",
+    "correctionsOptions": "Picture Corrections Options…",
+    "colorOptions": "Picture Color Options…",
+    "insertTable": "Insert Table…",
+    "spreadsheet": "Spreadsheet…",
+    "autoPreview": "AutoPreview",
+    "cropToShape": "Crop to Shape",
+    "aspectRatio": "Aspect Ratio",
+    "square": "Square",
+    "portrait": "Portrait",
+    "landscape": "Landscape",
+    "cropFill": "Fill",
+    "cropFit": "Fit",
+    "cropping": "Cropping. Arrow keys move the picture in its frame; Enter ends.",
+    "cropHandle": {
+      "nw": "Crop top left",
+      "n": "Crop top",
+      "ne": "Crop top right",
+      "e": "Crop right",
+      "se": "Crop bottom right",
+      "s": "Crop bottom",
+      "sw": "Crop bottom left",
+      "w": "Crop left"
+    },
+    "changeFile": "This Device…",
+    "changeIcon": "From Icons…",
+    "changeClipboard": "From Clipboard",
+    "mediaControls": "Show Media Controls",
+    "language": "Language",
+    "ink": "Ink",
+    "deleteInk": "Delete All Ink on This Slide",
+    "deleteAllInk": "Delete All Ink in This Presentation",
+    "duplicateSlides": "Duplicate Selected Slides",
+    "fromOutline": "Slides from Outline…",
+    "reuse": "Reuse Slides…",
+    "columns": "Columns",
+    "direction": "Text Direction",
+    "anchor": "Align Text",
+    "moreColumns": "More Columns…",
+    "more": "More Options…",
+    "pasteOptions": "Paste Options:",
+    "pasteSpecial": "Paste Special…",
+    "lineSpacingOptions": "Line Spacing Options…",
+    "selectObjects": "Select Objects",
+    "audioFile": "Audio on My PC…",
+    "recordAudio": "Record Audio…",
+    "recordAudioTitle": "Record sound",
+    "soundName": "Recorded sound",
+    "name": "Name",
+    "length": "Length: {{time}}",
+    "record": "Record",
+    "insert": "Insert",
+    "noMicrophone": "The microphone cannot be used. Check that one is connected and allowed."
+  },
+  "sheetDraw": {
+    "layer": "Ink drawing area over the cells",
+    "shape": "Shape",
+    "noInk": "This sheet has no ink.",
+    "nothingInLasso": "No ink is inside the loop."
+  },
+  "shiftCells": {
+    "insert": {
+      "title": "Insert Cells",
+      "side": "Shift cells right",
+      "column": "Shift cells down",
+      "row": "Insert entire row",
+      "wholeColumn": "Insert entire column"
+    },
+    "delete": {
+      "title": "Delete Cells",
+      "side": "Shift cells left",
+      "column": "Shift cells up",
+      "row": "Delete entire row",
+      "wholeColumn": "Delete entire column"
+    }
+  },
+  "fillEffects": {
+    "title": "Fill Effects",
+    "pages": {
+      "gradient": "Gradient",
+      "texture": "Texture",
+      "pattern": "Pattern",
+      "picture": "Picture"
+    },
+    "colors": "Colors",
+    "one": "O&ne color",
+    "two": "&Two colors",
+    "preset": "Pre&set",
+    "color1": "Color &1:",
+    "color2": "Color &2:",
+    "darkLight": "Dar&k – Light:",
+    "presetColors": "Pr&eset colors:",
+    "styles": "Shading styles",
+    "style": {
+      "horizontal": "Hori&zontal",
+      "vertical": "&Vertical",
+      "diagonalUp": "Diagonal &up",
+      "diagonalDown": "&Diagonal down",
+      "fromCorner": "&From corner",
+      "fromCenter": "Fro&m center"
+    },
+    "variants": "Variants",
+    "variant": "Variant {{n}}",
+    "otherTexture": "&Other Texture…",
+    "foreground": "&Foreground:",
+    "background": "&Background:",
+    "selectPicture": "Se&lect Picture…",
+    "lockAspect": "Lock picture &aspect ratio",
+    "sample": "Sample:",
+    "presets": {
+      "Dawn": "Dawn",
+      "Sea": "Sea",
+      "Meadow": "Meadow",
+      "Sand": "Sand",
+      "Dusk": "Dusk",
+      "Steel": "Steel",
+      "Rose": "Rose",
+      "Lagoon": "Lagoon"
+    },
+    "textures": {
+      "paper": "Paper",
+      "recycled": "Recycled paper",
+      "linen": "Linen",
+      "canvas": "Canvas",
+      "denim": "Denim",
+      "sand": "Sand",
+      "granite": "Granite",
+      "whiteMarble": "White marble",
+      "greenMarble": "Green marble",
+      "oak": "Oak",
+      "walnut": "Walnut",
+      "cork": "Cork",
+      "water": "Water",
+      "felt": "Felt",
+      "dew": "Dew"
+    }
+  },
+  "compareDocs": {
+    "compare": "Compare Documents",
+    "combine": "Combine Documents",
+    "original": "&Original document",
+    "revised": "&Revised document",
+    "choose": "(choose)",
+    "open": "{{name}} (open)",
+    "browseOriginal": "&Browse…",
+    "browseRevised": "Bro&wse…",
+    "swap": "Swap the documents",
+    "label": "&Label changes with:",
+    "showIn": "Show changes in",
+    "inOpen": "The open &document",
+    "inNew": "A &new document",
+    "sources": "Source Documents",
+    "originalTitle": "Original document",
+    "revisedTitle": "Revised document",
+    "loading": "Reading…",
+    "pages": "Pages",
+    "page": "Page {{n}}",
+    "resultName": "Compare Result of {{name}}",
+    "settings": "Compare",
+    "formatting": "&Formatting",
+    "case": "C&ase changes",
+    "whiteSpace": "White &space",
+    "tables": "&Tables",
+    "level": "Mark changes by",
+    "characters": "&Characters",
+    "words": "W&hole words"
+  },
+  "pdfOcr39": {
+    "currentFile": "Current File...",
+    "multipleFiles": "Multiple Files...",
+    "pagesFrom": "Pages from",
+    "to": "to",
+    "of": "of {{n}}",
+    "language": "Document Language",
+    "vietnamese": "Vietnamese",
+    "english": "English",
+    "settings": "Settings",
+    "output": "Output:",
+    "searchable": "Searchable Image Text",
+    "editable": "Editable Text",
+    "kept": "The picture of the page is not changed.",
+    "findAll": "Go through all doubtful words afterwards",
+    "noLanguage": "Choose at least one language.",
+    "badPages": "Write pages between 1 and {{n}}.",
+    "missing": "The recognition program {{name}} is not beside BlueEditor. Install BlueEditor again to get it back.",
+    "signed": "This document is signed. Recognized text changes it, and its signatures will no longer be valid. Continue?",
+    "reading": "Reading page {{n}} of {{total}}...",
+    "stopped": "Stopped",
+    "nothing": "No text was found in the pictures of these pages.",
+    "unread": "Pages that could not be read: {{n}}.",
+    "unsound": "Left alone: the result could not be opened",
+    "done": "Recognized {{words}} words on {{pages}} pages, {{doubtful}} of them doubtful.",
+    "fileDone": "{{words}} words, {{doubtful}} doubtful",
+    "first": "First Suspect",
+    "all": "All Suspects",
+    "none": "There are no doubtful words in this document.",
+    "findTitle": "Find OCR Suspects",
+    "allTitle": "OCR Suspects",
+    "explain": "Is the text below what the picture says? Correct it if not.",
+    "original": "Original Document",
+    "text": "OCR Text",
+    "searchPage": "Search Page",
+    "searchDocument": "Search Document",
+    "notText": "Not Text",
+    "next": "Find Next",
+    "accept": "Accept and Find",
+    "acceptAll": "Accept",
+    "checkAll": "Check All",
+    "page": "Page {{n}}",
+    "count": "Doubtful words: {{n}}"
+  },
+  "sheetTemplates": {
+    "budget": {
+      "name": "Monthly budget",
+      "description": "Planned and actual spending with a chart."
+    },
+    "invoice": {
+      "name": "Invoice",
+      "description": "Items, tax and the sum to pay."
+    },
+    "tasks": {
+      "name": "Task list",
+      "description": "Priority, due date and progress of each task."
+    },
+    "calendar": {
+      "name": "Year calendar",
+      "description": "Twelve months on one page, for any year."
+    },
+    "loan": {
+      "name": "Loan plan",
+      "description": "Monthly payment, interest and what is still owed."
+    },
+    "timesheet": {
+      "name": "Hours of the week",
+      "description": "Times, breaks and pay for a week."
+    }
+  },
+  "sheetKeys": {
+    "pasteName": {
+      "title": "Paste Name",
+      "names": "Names of the workbook",
+      "list": "Write the List"
+    }
+  },
+  "sheetObjects": {
+    "macro": {
+      "title": "Assign Macro",
+      "never": "The macro is saved with the object. BlueSheet never runs macros.",
+      "name": "Macro name:",
+      "list": "Macros in this workbook:",
+      "none": "This workbook has no macros. You can type the name of one you will add later.",
+      "remove": "Remove Macro"
+    }
   }
 }

@@ -307,7 +307,8 @@ fn is_wb_protection(x: &RawXml) -> bool {
 
 /// Workbook-level settings, one `meta` key each (last writer wins per key):
 /// `wt` theme colours, `wd` date1904, `wk` workbookProtection (verbatim),
-/// `wr` workbook relationships + default content types, `pe:<id>` one per
+/// `wr` workbook relationships + default content types, `wl` the linked workbooks
+/// (`externalReferences` §18.2.9; their parts travel as preserved parts), `pe:<id>` one per
 /// threaded-comment person (so people added at once by two replicas are all kept).
 fn wb_entries(wb: &Workbook) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
@@ -334,6 +335,15 @@ fn wb_entries(wb: &Workbook) -> BTreeMap<String, String> {
         "wr".into(),
         serde_json::to_string(&(&wb.opaque.workbook_rels, &wb.opaque.content_type_defaults)).ok(),
     );
+    let links: Vec<&RawXml> = (wb.unknown.iter())
+        .filter(|x| bo_xlsx::extlink::is_references(x))
+        .collect();
+    put(
+        "wl".into(),
+        (!links.is_empty())
+            .then(|| serde_json::to_string(&links).ok())
+            .flatten(),
+    );
     for p in &wb.persons {
         put(format!("pe:{}", p.id), serde_json::to_string(p).ok());
     }
@@ -341,7 +351,7 @@ fn wb_entries(wb: &Workbook) -> BTreeMap<String, String> {
 }
 
 fn is_wb_key(k: &str) -> bool {
-    matches!(k, "wt" | "wd" | "wk" | "wr") || k.starts_with("pe:")
+    matches!(k, "wt" | "wd" | "wk" | "wr" | "wl") || k.starts_with("pe:")
 }
 
 /// The workbook settings `meta` says.
@@ -361,6 +371,14 @@ fn place_wb(meta: &BTreeMap<String, String>, wb: &mut Workbook) {
         wb.opaque.workbook_rels = rels;
         wb.opaque.content_type_defaults = ctd;
     }
+    let links: Vec<RawXml> = meta
+        .get("wl")
+        .and_then(|j| serde_json::from_str(j).ok())
+        .unwrap_or_default();
+    wb.unknown.retain(|x| !bo_xlsx::extlink::is_references(x));
+    wb.unknown.extend(links);
+    wb.external_links.clear();
+    bo_xlsx::extlink::resolve(wb);
     // Persons: known ones keep their place, new ones follow in key order.
     let shared: Vec<Person> = keys_with(meta, "pe:")
         .iter()
@@ -767,7 +785,7 @@ impl SheetCollab {
             x,
             kind: f.kind.clone(),
             ca: f.calc_always,
-            attrs: f.attrs.clone(),
+            attrs: f.attrs.to_vec(),
             dy: f.dynamic,
         }
     }
@@ -800,6 +818,8 @@ impl SheetCollab {
     fn ref_text(&self, wb: &Workbook, keys: &[String], host: &str, r: Option<&IdRef>) -> String {
         const REF: &str = "#REF!";
         let Some(r) = r else { return REF.into() };
+        // The cells are gone, not the sheet that was named.
+        let gone = || bo_formula::format(&Expr::lost(r.s.clone().map(SheetRef::single)));
         let sk = match &r.s {
             None => host.to_owned(),
             Some(n) => match Self::key_of_name(wb, keys, n) {
@@ -811,7 +831,7 @@ impl SheetCollab {
         let rows: Option<Vec<u32>> = r.r.iter().map(|id| ra.pos_of(id)).collect();
         let cols: Option<Vec<u32>> = r.c.iter().map(|id| ca.pos_of(id)).collect();
         let (Some(rows), Some(cols)) = (rows, cols) else {
-            return REF.into();
+            return gone();
         };
         let flag = |i: usize| r.a.get(i).copied().unwrap_or(false);
         let addr = |row: u32, col: u32, ra: bool, ca: bool| CellAddr {
@@ -838,10 +858,10 @@ impl SheetCollab {
                 first_abs: flag(0),
                 last_abs: flag(1),
             },
-            _ => return REF.into(),
+            _ => return gone(),
         };
         if rows.iter().any(|&x| x >= MAX_ROWS) || cols.iter().any(|&x| x >= MAX_COLS) {
-            return REF.into();
+            return gone();
         }
         bo_formula::format_reference(
             &Reference {
@@ -1658,6 +1678,9 @@ impl SheetEngine {
                 }),
             }
         }
+        // Values of linked workbooks: every formula may read them.
+        let links_came = change.meta.contains_key("wl")
+            || (change.blobs.keys()).any(|k| k.starts_with("/xl/externalLinks/"));
         if joining {
             if !c.meta.keys().any(|k| k.starts_with("sh:")) {
                 return Ok(());
@@ -1813,7 +1836,7 @@ impl SheetEngine {
                     text: c.formula_text(wb, &keys, sk, f),
                     kind: f.kind.clone(),
                     calc_always: f.ca,
-                    attrs: f.attrs.clone(),
+                    attrs: f.attrs.clone().into(),
                     dynamic: f.dy,
                 });
                 cell.cm = sc.cm;
@@ -2028,6 +2051,7 @@ impl SheetEngine {
         }
         if (joining && c.meta.keys().any(|k| is_wb_key(k)))
             || change.meta.keys().any(|k| is_wb_key(k))
+            || links_came
         {
             place_wb(&c.meta, wb);
         }
@@ -2066,7 +2090,7 @@ impl SheetEngine {
         c.set_copies(base);
         // Recalculate (structure may have changed: rebuild) and redraw.
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
-        if joining || !structural.is_empty() || !touched_sheets.is_empty() {
+        if joining || links_came || !structural.is_empty() || !touched_sheets.is_empty() {
             self.live.rebuild(wb);
         } else {
             for (si, cells) in &changed {

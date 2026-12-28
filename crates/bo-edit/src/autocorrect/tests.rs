@@ -196,6 +196,11 @@ fn options_switch_rules_off() {
         run_ctx("- |", ' ', item, &AutoCorrectOptions::default()),
         "- |"
     );
+    // Math AutoCorrect outside of equations, when the user wants it.
+    let mut o = AutoCorrectOptions::default();
+    assert_eq!(run_ctx("X \\beta |", ' ', cell, &o), "X \\beta |");
+    o.math_outside = true;
+    assert_eq!(run_ctx("X \\beta |", ' ', cell, &o), "X β |");
     // User entries and exceptions.
     let mut o = AutoCorrectOptions::default();
     o.entries.push(Replacement::new("bxd", "Bộ Xây dựng"));

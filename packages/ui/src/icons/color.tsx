@@ -5,6 +5,7 @@
 // modelled on, another product's icon. Colours come from `--bo-ic-*` (theme.css): dark theme
 // darkens the page, high contrast and forced colours draw everything in the text colour.
 import { DOC_COLOR_ICONS } from './color-doc';
+import { FILE_COLOR_ICONS } from './color-file';
 import { INK_COLOR_ICONS } from './color-ink';
 import { SLIDE_COLOR_ICONS } from './color-slide';
 import type { IconDrawingProps, IconSpec } from './types';
@@ -46,6 +47,14 @@ const sheet = (
   <>
     <path d={SHEET} fill={PAGE} />
     <path d={FOLD} />
+  </>
+);
+
+/** The clipboard behind what is pasted. */
+const CLIPBOARD = (
+  <>
+    <rect x="3.5" y="4" width="12" height="16.5" rx="1.5" fill={ORANGE} stroke={ORANGE} />
+    <path d="M7 4V3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1h1v2.5H6V4z" fill={PAGE} />
   </>
 );
 
@@ -252,6 +261,116 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorSymbol',
     ),
   ),
+  'paste.keep': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M11 14.5l5-5 3 3-5 5-3.5.5z" fill={ORANGE} />
+        <path d="M9.5 21.5h11" stroke={BLUE} strokeWidth={2} />
+      </>,
+      'ColorPasteKeep',
+    ),
+  ),
+  'paste.styles': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+        <path d="M12 12.5h6.5" stroke={BLUE} strokeWidth={2.2} />
+        <path d="M12 15.8h6.5M12 18.6h4.5" />
+      </>,
+      'ColorPasteStyles',
+    ),
+  ),
+  'paste.merge': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+        <path d="M12 15.5h6.5M15.8 12.5l3 3-3 3" stroke={BLUE} strokeWidth={2} />
+      </>,
+      'ColorPasteMerge',
+    ),
+  ),
+  'paste.text': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h10.5v12H10z" fill={PAGE} />
+        <path d="M12.6 18.8l2.7-6.8 2.7 6.8M13.5 16.6h3.6" />
+      </>,
+      'ColorPasteText',
+    ),
+  ),
+  'paste.picture': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M10 9.5h11v12H10z" fill={PAGE} />
+        <path d="M10.5 20.5l3.5-4.5 2.5 2.6 1.5-1.6 2.5 3.5z" fill={BLUE} stroke={BLUE} />
+        <circle cx="17.8" cy="12.8" r="1.2" fill={ORANGE} stroke={ORANGE} />
+      </>,
+      'ColorPastePicture',
+    ),
+  ),
+  'paste.values': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M12.2 13.4l1.4-1v6.4" />
+        <path d="M16 13.6a1.4 1.4 0 0 1 2.7.6c0 1.6-2.8 2.6-2.8 4.6h2.9" stroke={BLUE} />
+      </>,
+      'ColorPasteValues',
+    ),
+  ),
+  'paste.formulas': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M15.2 12.3c-1.6-.6-2.2.4-2.4 1.8l-.8 5M11.6 15h3" />
+        <path d="M16 15.4l2.8 3.4M18.8 15.4L16 18.8" stroke={BLUE} />
+      </>,
+      'ColorPasteFormulas',
+    ),
+  ),
+  'paste.transpose': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M12 12.5h3v3h-3z" fill={BLUE} stroke={BLUE} />
+        <path d="M17.5 12.5c1.6 1.4 1.6 4.8-1.6 6.3M17.9 19.2l-2.2-.3.6-2.1" />
+      </>,
+      'ColorPasteTranspose',
+    ),
+  ),
+  'paste.formats': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M12 12.5h6.5v2.8H12z" fill={BLUE} stroke={BLUE} />
+        <path d="M15.2 15.3v4" strokeWidth={2} />
+      </>,
+      'ColorPasteFormats',
+    ),
+  ),
+  'paste.link': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path
+          d="M14 17.3h-1a1.8 1.8 0 0 1 0-3.6h1M16.5 13.7h1a1.8 1.8 0 0 1 0 3.6h-1M13.7 15.5h3.1"
+          stroke={BLUE}
+          strokeWidth={1.8}
+        />
+      </>,
+      'ColorPasteLink',
+    ),
+  ),
   'edit.paste': own(
     frame(
       <>
@@ -402,6 +521,21 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorTextEffects',
     ),
   ),
+  // Home › Styles when it is folded: a letter and the brush that gives it a style.
+  'styles.gallery': own(
+    frame(
+      <>
+        <path d="M2.5 18.5L8.6 4h1.8l3.4 8M5.2 13h6.6" stroke={BLUE} strokeWidth={2.2} />
+        <path d="M21.5 6.5l-6.6 8.2" strokeWidth={2.6} />
+        <path
+          d="M14.2 14.6c1.7.2 2.6 1.4 2.4 3-.3 2-2.700 3-5.600 2.700 1.500-.8 1.100-1.900 1.300-3.200.2-1.400.8-2.300 1.900-2.500z"
+          fill={ORANGE}
+          stroke={ORANGE}
+        />
+      </>,
+      'ColorStyles',
+    ),
+  ),
   'format.highlighter': own(
     frame(
       <>
@@ -528,6 +662,7 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
     ),
   ),
   ...DOC_COLOR_ICONS,
+  ...FILE_COLOR_ICONS,
   ...INK_COLOR_ICONS,
   ...SLIDE_COLOR_ICONS,
 };

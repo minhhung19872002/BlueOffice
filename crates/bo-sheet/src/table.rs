@@ -242,7 +242,7 @@ pub fn create_table(
 }
 
 /// A table or defined name other than table `except` (sheet, index) uses `name`.
-pub(crate) fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
+pub fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
     let lower = name.to_lowercase();
     wb.sheets.iter().enumerate().any(|(si, s)| {
         s.tables
@@ -392,6 +392,76 @@ fn refers_to(s: &StructRef, site: Site, info: &TableInfo) -> bool {
     }
 }
 
+/// Before `m` deletes cells of `sheet`: structured references (§18.17.6.2) to a column or a table
+/// that goes become `#REF!`, as other references to deleted cells do. A workbook whose formulas
+/// name a column its table does not have is refused.
+pub(crate) fn lose_columns(wb: &mut Workbook, sheet: usize, m: crate::band::Shift) {
+    let s = m.shift;
+    let Some(ws) = wb.sheets.get(sheet).filter(|_| !s.insert) else {
+        return;
+    };
+    let lost: Vec<(TableInfo, Vec<bool>)> = (ws.tables.iter())
+        .filter_map(|t| {
+            let all = m.range(t.range).is_none();
+            let cols = s.dim == crate::calc::Dimension::Cols && m.whole(t.range);
+            let gone: Vec<bool> = (0..t.columns.len() as u32)
+                .map(|i| all || (cols && (s.at..s.at + s.count).contains(&(t.range.first.col + i))))
+                .collect();
+            gone.contains(&true).then(|| (table_info(t, sheet), gone))
+        })
+        .collect();
+    if lost.is_empty() {
+        return;
+    }
+    rewrite_formulas(wb, &mut |e, site| {
+        // The name of a table alone.
+        if let Expr::Name { sheet: None, name } = &e {
+            let whole = |(i, gone): &(TableInfo, Vec<bool>)| {
+                bo_formula::same_name(&i.name, name) && !gone.contains(&false)
+            };
+            if lost.iter().any(whole) {
+                return Expr::Error(bo_formula::ErrorKind::Ref);
+            }
+        }
+        let Expr::Structured(r) = &e else { return e };
+        let Some((info, gone)) = lost.iter().find(|(i, _)| refers_to(r, site, i)) else {
+            return e;
+        };
+        let at = |name: &str| (info.columns.iter()).position(|c| bo_formula::same_name(c, name));
+        let mut items = r.items.clone();
+        let mut dead = !gone.contains(&false);
+        for i in &mut items {
+            match i {
+                StructItem::Column(c) => dead |= at(c).is_some_and(|k| gone[k]),
+                // A range of columns keeps those that are left.
+                StructItem::ColumnRange(a, b) => {
+                    let (Some(x), Some(y)) = (at(a), at(b)) else {
+                        continue;
+                    };
+                    let mut left = (x.min(y)..=x.max(y)).filter(|&k| !gone[k]);
+                    match left.next() {
+                        Some(first) => {
+                            let last = left.next_back().unwrap_or(first);
+                            a.clone_from(&info.columns[first]);
+                            b.clone_from(&info.columns[last]);
+                        }
+                        None => dead = true,
+                    }
+                }
+                _ => {}
+            }
+        }
+        if dead {
+            Expr::Error(bo_formula::ErrorKind::Ref)
+        } else {
+            Expr::Structured(StructRef {
+                table: r.table.clone(),
+                items,
+            })
+        }
+    });
+}
+
 /// Rename the table at (`sheet`, `ti`); formulas follow.
 ///
 /// # Errors
@@ -539,7 +609,7 @@ fn write_totals(ws: &mut Worksheet, ti: usize) {
 }
 
 /// Keep the table's `autoFilter/@ref` on its header and data rows (§18.3.1.2).
-fn sync_filter(t: &mut Table) {
+pub(crate) fn sync_filter(t: &mut Table) {
     let last = t.range.last.row - u32::from(has_totals(t));
     let r = CellRange::new(t.range.first, CellRef::new(last, t.range.last.col));
     let Some(af) = t.auto_filter.as_mut() else {
@@ -551,6 +621,68 @@ fn sync_filter(t: &mut Table) {
             af.replace_range(start..start + len, &r.to_string());
         }
     }
+}
+
+/// The table's `autoFilter` (§18.3.1.2, kept as XML) after its sheet's cells moved by `m`;
+/// `old` is the range the table had, its new one is set. A criterion goes with its deleted
+/// column, a sort state (§18.3.1.92) with cells it sorted.
+pub(crate) fn move_filter(t: &mut Table, old: CellRange, m: crate::band::Shift) {
+    sync_filter(t);
+    let first = t.range.first.col;
+    let Some(af) = t.auto_filter.as_mut() else {
+        return;
+    };
+    let column = |tag: &str| {
+        let id: u32 = attr(tag, "colId")?.1.parse().ok()?;
+        let at = CellRef::new(old.first.row, old.first.col.checked_add(id)?);
+        m.cell(at)?.col.checked_sub(first)
+    };
+    let mut from = 0;
+    while let Some((start, end)) = element(af, "filterColumn", from) {
+        let new = column(&af[start..end]);
+        let id = attr(&af[start..end], "colId").map(|(at, v)| (start + at, v.len()));
+        from = if let (Some(new), Some((at, len))) = (new, id) {
+            let new = new.to_string();
+            af.replace_range(at..at + len, &new);
+            end + new.len() - len
+        } else {
+            af.replace_range(start..end, "");
+            start
+        };
+    }
+    if let Some((start, end)) = element(af, "sortState", 0) {
+        let mut sort = af[start..end].to_owned();
+        let mut from = 0;
+        let mut whole = true;
+        while let Some((at, v)) = attr(&sort[from..], "ref").map(|(at, v)| (from + at, v)) {
+            let Some(r) = CellRange::parse(v).and_then(|r| m.range(r)) else {
+                whole = false;
+                break;
+            };
+            let (len, r) = (v.len(), r.to_string());
+            sort.replace_range(at..at + len, &r);
+            from = at + r.len();
+        }
+        af.replace_range(start..end, if whole { sort.as_str() } else { "" });
+    }
+}
+
+/// Where the first element `tag` of `xml` at or after `from` starts and ends.
+fn element(xml: &str, tag: &str, from: usize) -> Option<(usize, usize)> {
+    let start = from + xml.get(from..)?.find(&format!("<{tag} "))?;
+    let open = start + xml[start..].find('>')? + 1;
+    if xml[..open].ends_with("/>") {
+        return Some((start, open));
+    }
+    let close = format!("</{tag}>");
+    Some((start, open + xml[open..].find(&close)? + close.len()))
+}
+
+/// Place and text of the first attribute `name` in `xml`.
+fn attr<'a>(xml: &'a str, name: &str) -> Option<(usize, &'a str)> {
+    let key = format!(" {name}=\"");
+    let at = xml.find(&key)? + key.len();
+    Some((at, &xml[at..at + xml[at..].find('"')?]))
 }
 
 /// Show or hide the totals row of the table at (`sheet`, `ti`). Shown for the first time, the
@@ -1129,6 +1261,10 @@ pub fn sync_headers(
             continue;
         }
         let k = (c - t.range.first.col) as usize;
+        // A damaged file may list fewer columns than the range has.
+        if k >= t.columns.len() {
+            continue;
+        }
         let text = cell_text(wb, ws, r, c, locale);
         let others: Vec<String> = t
             .columns
@@ -1157,6 +1293,58 @@ pub fn sync_headers(
         if wb.sheets[sheet].tables[ti].columns[k].name != name {
             rename_column(wb, sheet, ti, k, &name);
             changed = true;
+        }
+    }
+    changed
+}
+
+/// Puts tables right whose header cells are not the names of their columns, as workbooks
+/// saved by earlier versions can have (§18.5.1.3 `tableColumn@name`; the desktop spreadsheet
+/// refuses such a file): an empty cell gets the name, a text gives the name. When no cell of
+/// the row fits its column, the header row was deleted, and the table goes on without one.
+/// Returns whether anything changed.
+pub fn repair_headers(wb: &mut Workbook, locale: &Locale) -> bool {
+    let flat = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let mut changed = false;
+    for s in 0..wb.sheets.len() {
+        for ti in 0..wb.sheets[s].tables.len() {
+            let ws = &wb.sheets[s];
+            let t = &ws.tables[ti];
+            if !has_header(t) {
+                continue;
+            }
+            let row = t.range.first.row;
+            let mut blank = Vec::new();
+            let mut wrong = Vec::new();
+            let mut fits = false;
+            for (c, col) in (t.range.first.col..=t.range.last.col).zip(&t.columns) {
+                let Some(cell) = ws.cells.get(&(row, c)).filter(|_| !is_empty(ws, row, c)) else {
+                    blank.push((c, col.name.clone()));
+                    continue;
+                };
+                let same = flat(&cell_text(wb, ws, row, c, locale)) == flat(&col.name);
+                fits |= same;
+                if !same || cell.value.as_text().is_none() {
+                    wrong.push((row, c));
+                }
+            }
+            if !fits && !wrong.is_empty() && t.range.last.row > row {
+                let t = &mut wb.sheets[s].tables[ti];
+                t.header_row_count = Some(0);
+                t.auto_filter = None;
+                changed = true;
+                continue;
+            }
+            changed |= !blank.is_empty();
+            for (c, name) in blank {
+                put(&mut wb.sheets[s], row, c, CellValue::Text(name), None);
+            }
+            changed |= !wrong.is_empty() && sync_headers(wb, s, &wrong, locale);
         }
     }
     changed

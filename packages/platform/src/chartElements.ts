@@ -94,6 +94,25 @@ export interface ChartAxisInfo {
   baseUnit: string | null;
 }
 
+/** Dash of the line, effects and bevel of a part of a chart. */
+export interface ChartPartLook {
+  /** `ST_PresetLineDashVal`; `null` = a solid line. */
+  dash: string | null;
+  effects: import('./slidePaint').SlidePaintEffect[];
+  /** `ST_BevelPresetType`. */
+  bevel: string | null;
+}
+
+/** A change to the look of a part of a chart. */
+export interface ChartLookPatch {
+  dash?: string | null;
+  /** An effect to put on (no reflection); the others stay. */
+  effect?: import('./slidePaint').SlidePaintEffect;
+  /** A kind of effect to take off. */
+  clearEffect?: import('./slidePaint').SlidePaintEffect['kind'];
+  bevel?: string | null;
+}
+
 export interface ChartSeriesInfo {
   /** Zero-based index across the chart's groups. */
   index: number;
@@ -108,6 +127,9 @@ export interface ChartSeriesInfo {
   line: string | null;
   /** Points; `null` for series without a line. */
   lineWidth: number | null;
+  /** Points; `null` for series drawn as lines and those without a border. */
+  borderWidth?: number | null;
+  look?: ChartPartLook;
   marker: ChartMarker | null;
   smooth: boolean;
   explosion: number;
@@ -148,9 +170,15 @@ export interface ChartElementsInfo {
   };
   title: { text: string; overlay: boolean };
   legend: { pos: string; overlay: boolean };
-  chartArea: { fill: string | null; line: string | null; rounded: boolean; shadow?: boolean };
-  plotArea: { fill: string | null };
-  gridlines: { color: string | null; width: number | null };
+  chartArea: {
+    fill: string | null;
+    line: string | null;
+    rounded: boolean;
+    shadow?: boolean;
+    look?: ChartPartLook;
+  };
+  plotArea: { fill: string | null; look?: ChartPartLook };
+  gridlines: { color: string | null; width: number | null; dash?: string | null };
   text?: { color: string | null; line?: string | null; shadow?: boolean };
   /** Behind the series. */
   shadow?: boolean;
@@ -204,7 +232,7 @@ export type ChartSeriesPatch = {
   /** The whole list of the series' trend lines. */
   trendlines?: ChartTrendline[];
   errorBars?: ChartErrorBars | null;
-};
+} & ChartLookPatch;
 
 /** A change to a chart group; without `plot`, to every group the option applies to. */
 export type ChartGroupPatch = {
@@ -228,10 +256,10 @@ export type ChartElementsPatch = {
     line?: string | null;
     rounded?: boolean;
     shadow?: boolean;
-  };
-  plotArea?: { fill?: string | null };
+  } & ChartLookPatch;
+  plotArea?: { fill?: string | null } & ChartLookPatch;
   axes?: Partial<Record<ChartAxisId, ChartAxisPatch>>;
-  gridlines?: { color?: string | null; width?: number | null };
+  gridlines?: { color?: string | null; width?: number | null; dash?: string | null };
   /** Text of the whole chart. */
   text?: { color?: string | null; line?: string | null; shadow?: boolean };
   /** Shadow behind the series. */

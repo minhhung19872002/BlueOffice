@@ -67,7 +67,9 @@ mod forms;
 mod forms11;
 mod function;
 mod image;
+mod import37;
 mod interp;
+mod layers36;
 mod layout20;
 mod lexer;
 mod links_edit;
@@ -79,6 +81,7 @@ mod mesh;
 mod navdata;
 mod note16;
 mod objects;
+mod ocr39;
 mod openaction;
 mod optimize;
 mod optimize10;
@@ -91,18 +94,21 @@ mod paragraph;
 mod paragraph_push;
 mod pdfa24;
 mod place33;
+mod places39;
 mod prefetch28;
 #[cfg(test)]
 mod prefetch28_tests;
 mod preflight20;
 #[cfg(test)]
 mod preflight20_tests;
+mod pubkey36;
 mod repair;
 mod sanitize;
 mod security10;
 mod sfnt;
 mod shapes11;
 mod sigappear;
+mod sound36;
 mod source;
 mod stamps12;
 mod store;
@@ -149,6 +155,7 @@ pub use crossrefs35::{RefGroup, REF_MARK};
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
 pub use edit::{Cipher, Permissions, Rights, SaveOptions};
+pub use exchange::replies31::review38::{published_by, Received};
 pub use exchange::SummaryLabels;
 pub use exchange_data::ImportReport;
 pub use extract::ExtractedImage;
@@ -164,12 +171,15 @@ pub use forms11::{
     SignatureInk,
 };
 pub use image::Image;
+pub use import37::{Anchor, LayerImport, LayerTo};
+pub use layers36::{LayerInfo, LayerStates};
 pub use links_edit::{find_web_addresses, FoundLink};
 pub use markup::{Markup, MarkupKind};
 pub use media_edit::ShapeKind;
 pub use navdata::{Attachment, CommentState, LayerRow};
 pub use objects::redact34::{Leftover, Redacted};
 pub use objects::{image_size, text_lines, NewImage, ObjectKind, PageObject, TextLine};
+pub use ocr39::{GreyPage, OcrLine, OcrOutput, OcrWord, Suspect};
 pub use openaction::OpenFit;
 pub use optimize::{JpegEncoder, OptimizeOptions, OptimizeReport};
 pub use optimize10::{
@@ -182,13 +192,16 @@ pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
 pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use place33::PagePlace;
+pub use pubkey36::{certificate_password, certificate_secret, Secret};
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
 pub use shapes11::ShapeStyle;
 pub use sigappear::{picture_rgb, signature_appearance, SignatureLook};
+use sound36::scanned;
+pub use sound36::EARLIER;
 #[cfg(not(target_arch = "wasm32"))]
 pub use source::FileSource;
-pub use source::{Source, LARGE_FILE};
+pub use source::{Parts, Source, LARGE_FILE};
 pub use stamps12::StampLook;
 pub use tape14::TapeLine;
 pub use templates::EmbeddedFile;
@@ -203,7 +216,8 @@ use crate::store::Document;
 use bo_render::{PageList, Rgba};
 use bo_text::FontManager;
 use interp::{mul, Interp, Shared, M};
-use lopdf::{Dictionary, Object, ObjectId};
+pub use lopdf::ObjectId;
+use lopdf::{Dictionary, Object};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -254,6 +268,10 @@ pub struct RenderExtra {
     /// The widget drawn without a background: the check box with the keyboard
     /// ([`FormField::widget_number`], round 31).
     pub plain_widget: Option<(u32, u16)>,
+    /// Device pixels per point the page is drawn at: large pictures come no larger than they
+    /// are shown ([`Page::sharp_to`]). 0 gives them at full size, a negative number leaves
+    /// them out (for the text of the page).
+    pub picture_scale: f32,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -301,6 +319,8 @@ pub struct TextChar {
     pub dir: [f32; 2],
     /// Font size on the page.
     pub size: f32,
+    /// The layer that hides it: its optional content group (§8.11), while it is off.
+    pub veil: Option<ObjectId>,
 }
 
 /// Where a link goes.
@@ -332,6 +352,11 @@ pub struct Page {
     pub list: PageList,
     /// Pictures referenced by the list's `Image` commands.
     pub images: HashMap<String, Arc<Image>>,
+    /// Device pixels per point up to which `images` are good, when some were made smaller
+    /// ([`RenderExtra::picture_scale`]): drawn larger, the page has to be rendered again.
+    pub sharp_to: Option<f32>,
+    /// The page took too long to draw: something of it is missing.
+    pub cut: bool,
     /// Shown characters in content order.
     pub chars: Vec<TextChar>,
     /// Link areas.
@@ -396,6 +421,8 @@ pub struct PdfDocument {
     labelled: bool,
     /// Undo / redo and page tree edits (BlueEditor).
     edit: edit::EditState,
+    /// Whether the file with this key has a signature (`has_signature`).
+    signed39: std::cell::Cell<Option<((usize, usize), bool)>>,
 }
 
 fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
@@ -676,11 +703,13 @@ struct Read {
     pages: Vec<PageInfo>,
     labelled: bool,
     repaired: bool,
+    /// A state before the last save.
+    earlier: bool,
 }
 
 /// Every object of the PDF file `bytes`, which needs no password.
 pub(crate) fn whole_document(bytes: &[u8]) -> Result<Document, String> {
-    let mut doc = PdfDocument::read(bytes.to_vec().into(), "")?.doc;
+    let mut doc = PdfDocument::read(bytes.to_vec().into(), "", false)?.doc;
     // Written to by the callers: the on-demand reader goes.
     let _ = &mut *doc;
     Ok(doc)
@@ -722,8 +751,8 @@ impl PdfDocument {
         Self::open_bytes(bytes.into(), fonts, password)
     }
 
-    /// Open a PDF whose bytes are read by position: only what is shown is read. An edit, a save
-    /// and the check of a signature read all of it.
+    /// Open a PDF whose bytes are read by position: only what is shown is read. A save, signing
+    /// and the check of a signature read all of it, a piece at a time.
     pub fn open_source(
         source: Box<dyn Source>,
         fonts: FontManager,
@@ -758,13 +787,24 @@ impl PdfDocument {
         fonts: FontManager,
         password: &str,
     ) -> Result<Self, String> {
+        Self::open_state(bytes, fonts, password, false)
+    }
+
+    /// `earlier`: when the last save is damaged, the state before it instead of an error.
+    fn open_state(
+        bytes: Bytes,
+        fonts: FontManager,
+        password: &str,
+        earlier: bool,
+    ) -> Result<Self, String> {
         let Read {
             doc,
             bytes,
             pages,
             labelled,
             repaired,
-        } = Self::read(bytes, password)?;
+            earlier,
+        } = Self::read(bytes, password, earlier)?;
         if pages.is_empty() {
             return Err("the document has no pages".into());
         }
@@ -783,20 +823,17 @@ impl PdfDocument {
             // An update appended to a damaged file would point at its damaged table: the next
             // save writes the whole file.
             edit: edit::EditState::whole_file(repaired),
+            signed39: std::cell::Cell::new(None),
         };
+        me.edit.recovered = earlier;
         me.hold_rights(password);
         Ok(me)
     }
 
     /// The objects and pages of a file, read on demand where its cross-reference information
     /// allows, through a rebuilt table otherwise.
-    fn read(mut bytes: Bytes, password: &str) -> Result<Read, String> {
-        let start = bytes
-            .window(0, 1028)?
-            .windows(5)
-            .take(1024)
-            .position(|w| w == b"%PDF-")
-            .ok_or("not a PDF file")?;
+    fn read(mut bytes: Bytes, password: &str, earlier: bool) -> Result<Read, String> {
+        let start = sound36::header(&bytes)?;
         // Read objects on demand when the cross-reference information allows (store.rs);
         // damaged files load in full as before.
         let lazy = match store::Document::open_lazy(&bytes, start, password) {
@@ -805,11 +842,15 @@ impl PdfDocument {
             store::Opened::Locked => return Err(crypt::WRONG.into()),
             store::Opened::Whole => None,
         };
-        let scanned = |d: store::Document| {
-            let scan = scan_pages(&d);
-            (!scan.0.is_empty()).then_some((d, scan))
-        };
+        let torn = lazy.as_ref().is_some_and(store::Document::torn);
         let mut found = lazy.and_then(scanned);
+        if torn {
+            // The last save took objects away that are still in the file.
+            let pages = found.as_ref().map_or(0, |f| f.1 .0.len());
+            if let Some(was) = Self::read_earlier(&bytes, start, password, pages, earlier)? {
+                return Ok(was);
+            }
+        }
         let mut repaired = false;
         // What follows is for damaged files, which are read in full.
         if found.is_none() && bytes.whole()?.windows(8).any(|w| w == b"/Encrypt") {
@@ -844,6 +885,8 @@ impl PdfDocument {
         }
         let (doc, (pages, labelled)) = if let Some(found) = found {
             found
+        } else if let Some(was) = Self::read_earlier(&bytes, start, password, 1, earlier)? {
+            return Ok(was);
         } else {
             let d = Self::load_full(&bytes.whole()?[start..], password)?;
             let scan = scan_pages(&d);
@@ -855,7 +898,35 @@ impl PdfDocument {
             pages,
             labelled,
             repaired,
+            earlier: false,
         })
+    }
+
+    /// The state before the damaged last save, when there is one: read if `wanted`, else the
+    /// error that tells of it.
+    fn read_earlier(
+        bytes: &Bytes,
+        start: usize,
+        password: &str,
+        pages: usize,
+        wanted: bool,
+    ) -> Result<Option<Read>, String> {
+        let was = sound36::earlier(bytes, start, password, pages);
+        let Some((bytes, (doc, (pages, labelled)))) = was.and_then(|(b, d)| Some((b, scanned(d)?)))
+        else {
+            return Ok(None);
+        };
+        if !wanted {
+            return Err(EARLIER.into());
+        }
+        Ok(Some(Read {
+            doc,
+            bytes,
+            pages,
+            labelled,
+            repaired: false,
+            earlier: true,
+        }))
     }
 
     /// The whole file through lopdf, decrypted with `password` when it is encrypted.
@@ -960,7 +1031,16 @@ impl PdfDocument {
     /// Whether the saved file has a signature.
     pub fn has_signature(&self) -> bool {
         if let Some(b) = self.bytes.memory() {
-            return b.windows(10).any(|w| w == b"/ByteRange");
+            // Asked for after every edit: a large file is searched once.
+            let key = self.bytes.key();
+            if let Some((of, found)) = self.signed39.get() {
+                if of == key {
+                    return found;
+                }
+            }
+            let found = b.windows(10).any(|w| w == b"/ByteRange");
+            self.signed39.set(Some((key, found)));
+            return found;
         }
         self.signed_fields()
     }
@@ -993,6 +1073,7 @@ impl PdfDocument {
         } else {
             None
         };
+        self.images.scale = extra.picture_scale;
         let mut shared = Shared {
             doc,
             fonts: &mut self.fonts,
@@ -1114,6 +1195,7 @@ impl PdfDocument {
                     .collect();
                 widget_tint16::under(&mut it, &fields);
             }
+            let places = places39::Places::new(&self.pages);
             for a in annots {
                 let Ok(d) = resolve(doc, a).as_dict() else {
                     continue;
@@ -1123,7 +1205,7 @@ impl PdfDocument {
                     continue;
                 };
                 if subtype == b"Link" {
-                    if let Some(target) = link_target(doc, d, &self.pages) {
+                    if let Some(target) = link_target(doc, d, &places) {
                         links.push(Link {
                             rect: device_rect(base, rect),
                             target,
@@ -1185,6 +1267,8 @@ impl PdfDocument {
                 commands: out.commands,
             },
             images: out.images,
+            sharp_to: out.sharp_to,
+            cut: out.cut,
             chars: out.chars,
             links,
             tags: out.tags,
@@ -1204,7 +1288,13 @@ impl PdfDocument {
             return Vec::new();
         };
         let mut seen = HashSet::new();
-        outline_children(doc, root, &self.pages, &mut seen, 0)
+        outline_children(
+            doc,
+            root,
+            &places39::Places::many(&self.pages),
+            &mut seen,
+            0,
+        )
     }
 
     /// Page index of a page object.
@@ -1441,10 +1531,10 @@ fn draw_annotation<'a>(
     }
 }
 
-fn dest_target(
-    doc: &Document,
-    dest: &Object,
-    pages: &[PageInfo],
+fn dest_target<'a>(
+    doc: &'a Document,
+    dest: &'a Object,
+    to: &places39::Places<'a>,
     depth: u32,
 ) -> Option<LinkTarget> {
     if depth > 8 {
@@ -1453,11 +1543,11 @@ fn dest_target(
     match resolve(doc, dest) {
         Object::Array(a) => {
             let index = match a.first()? {
-                Object::Reference(id) => PdfDocument::page_index(pages, *id)?,
+                Object::Reference(id) => to.index(*id)?,
                 Object::Integer(i) => usize::try_from(*i).ok()?,
                 _ => return None,
             };
-            let info = pages.get(index)?;
+            let info = to.pages.get(index)?;
             let kind = a.get(1).and_then(|o| o.as_name().ok()).unwrap_or(b"Fit");
             let top_user = match kind {
                 b"XYZ" => a.get(3).and_then(|o| resolve(doc, o).as_float().ok()),
@@ -1473,17 +1563,16 @@ fn dest_target(
             });
             Some(LinkTarget::Page { index, top })
         }
-        Object::Dictionary(d) => dest_target(doc, d.get(b"D").ok()?, pages, depth + 1),
+        Object::Dictionary(d) => dest_target(doc, d.get(b"D").ok()?, to, depth + 1),
         Object::String(name, _) | Object::Name(name) => {
-            let d = named_dest(doc, name)?;
-            dest_target(doc, &d, pages, depth + 1)
+            dest_target(doc, to.named(doc, name)?, to, depth + 1)
         }
         _ => None,
     }
 }
 
 /// Look up a named destination (`/Dests` dictionary or the `/Names /Dests` name tree).
-fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
+fn named_dest<'a>(doc: &'a Document, name: &[u8]) -> Option<&'a Object> {
     let cat = doc.catalog().ok()?;
     if let Some(d) = cat
         .get(b"Dests")
@@ -1491,7 +1580,7 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
         .and_then(|o| resolve(doc, o).as_dict().ok())
     {
         if let Ok(v) = d.get(name) {
-            return Some(resolve(doc, v).clone());
+            return Some(resolve(doc, v));
         }
     }
     let names = cat
@@ -1514,7 +1603,7 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
             for pair in n.chunks(2) {
                 if let [k, v] = pair {
                     if resolve(doc, k).as_str().ok() == Some(name) {
-                        return Some(resolve(doc, v).clone());
+                        return Some(resolve(doc, v));
                     }
                 }
             }
@@ -1552,9 +1641,13 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
     None
 }
 
-fn action_target(doc: &Document, a: &Dictionary, pages: &[PageInfo]) -> Option<LinkTarget> {
+fn action_target<'a>(
+    doc: &'a Document,
+    a: &'a Dictionary,
+    to: &places39::Places<'a>,
+) -> Option<LinkTarget> {
     match a.get(b"S").and_then(Object::as_name).ok()? {
-        b"GoTo" => dest_target(doc, a.get(b"D").ok()?, pages, 0),
+        b"GoTo" => dest_target(doc, a.get(b"D").ok()?, to, 0),
         b"URI" => {
             let u = resolve(doc, a.get(b"URI").ok()?).as_str().ok()?;
             Some(LinkTarget::Uri(String::from_utf8_lossy(u).into_owned()))
@@ -1563,18 +1656,22 @@ fn action_target(doc: &Document, a: &Dictionary, pages: &[PageInfo]) -> Option<L
     }
 }
 
-fn link_target(doc: &Document, d: &Dictionary, pages: &[PageInfo]) -> Option<LinkTarget> {
+fn link_target<'a>(
+    doc: &'a Document,
+    d: &'a Dictionary,
+    to: &places39::Places<'a>,
+) -> Option<LinkTarget> {
     if let Ok(dest) = d.get(b"Dest") {
-        return dest_target(doc, dest, pages, 0);
+        return dest_target(doc, dest, to, 0);
     }
     let a = resolve(doc, d.get(b"A").ok()?).as_dict().ok()?;
-    action_target(doc, a, pages)
+    action_target(doc, a, to)
 }
 
-fn outline_children(
-    doc: &Document,
+fn outline_children<'a>(
+    doc: &'a Document,
     parent: &Dictionary,
-    pages: &[PageInfo],
+    to: &places39::Places<'a>,
     seen: &mut HashSet<ObjectId>,
     depth: u32,
 ) -> Vec<OutlineItem> {
@@ -1591,8 +1688,8 @@ fn outline_children(
             break;
         }
         let Ok(d) = doc.get_dictionary(id) else { break };
-        let mut item = outline27::entry(doc, Some(id), d, pages);
-        item.children = outline_children(doc, d, pages, seen, depth + 1);
+        let mut item = outline27::entry(doc, Some(id), d, to);
+        item.children = outline_children(doc, d, to, seen, depth + 1);
         out.push(item);
         next = d.get(b"Next").ok().and_then(|o| o.as_reference().ok());
     }
@@ -1653,6 +1750,8 @@ mod paragraph_push_tests;
 mod paragraph_tests;
 #[cfg(test)]
 mod render13_tests;
+#[cfg(test)]
+mod round38_tests;
 #[cfg(test)]
 mod templates_tests;
 #[cfg(test)]

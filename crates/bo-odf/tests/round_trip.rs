@@ -1089,6 +1089,7 @@ fn two_lists(items: &[(&str, i32, u8)]) -> Document {
         suffix: "tab".into(),
         pstyle: None,
         is_lgl: false,
+        picture: None,
     };
     let mut doc = blocks_of(
         items
@@ -1129,7 +1130,7 @@ fn numbers(doc: &Document) -> Vec<String> {
         .blocks
         .iter()
         .filter_map(|b| b.as_paragraph()?.props.num)
-        .filter_map(|n| Some(lists.next(doc, n)?.0))
+        .filter_map(|n| Some(lists.next(&doc.numbering, n)?.0))
         .collect()
 }
 
@@ -1198,4 +1199,151 @@ fn legal_numbers_and_restarts_round_trip() {
     level.restart = Some(0);
     assert_eq!(numbers(&doc), ["I.", "1.1.", "II.", "2.2."]);
     assert_eq!(numbers(&back(&doc)), numbers(&doc));
+}
+
+fn markup(xml: &str) -> Run {
+    let raw = bo_model::Raw::new(xml, 0);
+    // As the .docx reader has them.
+    let content = if bo_model::index::is_math_xml(xml) {
+        RunContent::Markup(raw)
+    } else {
+        RunContent::Opaque(raw)
+    };
+    Run {
+        props: RunProps::default(),
+        content: vec![content],
+    }
+}
+
+fn markup_of(p: &Paragraph) -> Vec<&str> {
+    p.runs
+        .iter()
+        .flat_map(|r| &r.content)
+        .filter_map(|c| match c {
+            RunContent::Opaque(r) | RunContent::Markup(r) => Some(&*r.xml),
+            _ => None,
+        })
+        .collect()
+}
+
+/// §10.4.6 draw:object with a §14.5 math:math document.
+#[test]
+fn equations_round_trip() {
+    let inline = "<m:oMath><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath>";
+    let display = "<m:oMathPara><m:oMath><m:r><w:rPr><w:rFonts w:ascii=\"Cambria Math\"/></w:rPr><m:t>x=1</m:t></m:r></m:oMath></m:oMathPara>";
+    let doc = doc_of(vec![
+        Run::text("Cho ", RunProps::default()),
+        markup(inline),
+        Run::text(" và ", RunProps::default()),
+        markup(display),
+    ]);
+    let file = bo_odf::write_odt(&doc).unwrap();
+    let pkg = bo_odf::OdfPackage::read(&file).unwrap();
+    let math = pkg.file("Object 1/content.xml").unwrap();
+    assert!(String::from_utf8_lossy(math).contains("<mfrac>"));
+    assert!(pkg.file("Object 2/content.xml").is_some());
+    let got = bo_odf::read_odt(&file).unwrap();
+    assert_eq!(markup_of(first(&got)), [inline, display]);
+    assert_eq!(got.plain_text(), doc.plain_text());
+}
+
+/// §8.3 text:table-of-content: a TOC field over whole paragraphs, its end behind the last entry
+/// or alone in the paragraph after it.
+#[test]
+fn table_of_contents_is_an_index_element() {
+    let raw = |x: &str| Run {
+        props: RunProps::default(),
+        content: vec![RunContent::Opaque(bo_model::Raw::new(x, 0))],
+    };
+    let fld = |k: &str| raw(&format!(r#"<w:fldChar w:fldCharType="{k}"/>"#));
+    let code = |c: &str| {
+        raw(&format!(
+            r#"<w:instrText xml:space="preserve">{c}</w:instrText>"#
+        ))
+    };
+    let text = |t: &str| Run::text(t, RunProps::default());
+    let p = |runs| Block::Paragraph(Paragraph::new(ParaProps::default(), runs));
+    let doc = |c: &str, alone: bool| {
+        let mut last = vec![text("Chương II")];
+        let mut after = Vec::new();
+        if alone {
+            after.push(fld("end"));
+        } else {
+            last.push(fld("end"));
+        }
+        blocks_of(vec![
+            p(vec![text("Mở đầu")]),
+            p(vec![
+                fld("begin"),
+                code(c),
+                fld("separate"),
+                text("Chương I"),
+            ]),
+            p(last),
+            p(after),
+            p(vec![text("Sau mục lục")]),
+        ])
+    };
+    let marks = |d: &Document| -> Vec<Vec<String>> {
+        let runs = |b: &Block| {
+            markup_of(b.as_paragraph().unwrap())
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        };
+        d.sections[0].blocks.iter().map(runs).collect()
+    };
+    let written = |d: &Document| {
+        let file = bo_odf::write_odt(d).unwrap();
+        let pkg = bo_odf::OdfPackage::read(&file).unwrap();
+        let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap()).into_owned();
+        (file, xml)
+    };
+    let contents = r#" TOC \o "1-2" \h \z \u "#;
+    for alone in [false, true] {
+        let (file, xml) = written(&doc(contents, alone));
+        assert_eq!(xml.matches("<text:table-of-content ").count(), 1);
+        assert_eq!(
+            xml.matches("<text:table-of-content-entry-template").count(),
+            2
+        );
+        assert!(!xml.contains("fieldmark"), "{xml}");
+        let body = xml.split("<text:index-body>").nth(1).unwrap();
+        let body = body.split("</text:index-body>").next().unwrap();
+        assert_eq!(body.matches("<text:p ").count(), 2, "{body}");
+        let got = bo_odf::read_odt(&file).unwrap();
+        assert_eq!(got.plain_text(), doc(contents, alone).plain_text());
+        assert_eq!(marks(&got), marks(&doc(contents, false)));
+        // Of another application: the code from the levels and the links of the entries.
+        let other = support::with_content(&file, |x| {
+            let at = x.find(" bo:code=").unwrap();
+            let end = at + x[at..].find('>').unwrap();
+            format!("{}{}", &x[..at], &x[end..])
+        });
+        let got = bo_odf::read_odt(&other).unwrap();
+        assert_eq!(marks(&got), marks(&doc(contents, false)));
+    }
+    // A list of figures is another table: it stays a field.
+    let (_, xml) = written(&doc(r#" TOC \c "Hình" "#, false));
+    assert!(!xml.contains("table-of-content") && xml.contains("fieldmark-start"));
+}
+
+/// §6.4 text:ruby with §20.300 style:ruby-align.
+#[test]
+fn phonetic_guides_round_trip() {
+    let xml = "<w:ruby><w:rubyPr><w:rubyAlign w:val=\"distributeSpace\"/><w:hps w:val=\"12\"/><w:hpsRaise w:val=\"26\"/><w:hpsBaseText w:val=\"28\"/><w:lid w:val=\"ja-JP\"/></w:rubyPr><w:rt><w:r><w:rPr><w:sz w:val=\"12\"/></w:rPr><w:t xml:space=\"preserve\">hán  tự</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:sz w:val=\"28\"/></w:rPr><w:t xml:space=\"preserve\">漢字</w:t></w:r></w:rubyBase></w:ruby>";
+    let doc = doc_of(vec![Run::text("Chữ ", RunProps::default()), markup(xml)]);
+    assert_eq!(markup_of(first(&back(&doc))), [xml]);
+    // Another application keeps the element and its styles only.
+    let file = support::with_content(&bo_odf::write_odt(&doc).unwrap(), |x| {
+        x.replace(" bo:raise=", " bo:x=")
+            .replace(" bo:base-size=", " bo:y=")
+    });
+    let got = bo_odf::read_odt(&file).unwrap();
+    let got = markup_of(first(&got))[0].to_owned();
+    assert!(got.contains(r#"<w:hps w:val="12"/>"#), "{got}");
+    assert!(
+        got.contains(r#"<w:rubyAlign w:val="distributeSpace"/>"#),
+        "{got}"
+    );
 }

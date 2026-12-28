@@ -12,6 +12,19 @@ pub(crate) const CHART: &str = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0"
 /// Media type of a chart sub-document (ODF 1.3 Part 2, §4 manifest).
 pub(crate) const MIME_CHART: &str = "application/vnd.oasis.opendocument.chart";
 
+/// The files of the chart object `dir` with their media types. Its styles are all in the
+/// content; the presentation program shows no chart whose object has no `styles.xml`, though
+/// (measured 2026-12-28 with decks that differ in this part only).
+pub(crate) fn object_files(dir: &str, content: String) -> [(String, &'static str, Vec<u8>); 3] {
+    let styles = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" office:version="1.3"/>"#;
+    [
+        (format!("{dir}/"), MIME_CHART, Vec::new()),
+        (format!("{dir}/styles.xml"), "text/xml", styles.into()),
+        (format!("{dir}/content.xml"), "text/xml", content.into()),
+    ]
+}
+
 /// One `chart:series`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdsChartSeries {
@@ -75,6 +88,66 @@ fn title(out: &mut String, t: Option<&String>) {
 
 /// `Object N/content.xml` of chart `c`.
 pub(crate) fn chart_content_xml(c: &SheetChart) -> String {
+    content_xml(c, &[], &[])
+}
+
+/// `Object N/content.xml` of a chart in a text or presentation, with its data in a table.
+pub(crate) fn own_chart_xml(c: &OdpChart) -> String {
+    content_xml(&c.chart, &c.points, &c.rows)
+}
+
+/// §11.1: the table of a chart that has no spreadsheet around it.
+fn local_table(out: &mut String, rows: &[Vec<(String, Option<f64>)>]) {
+    let Some(cols) = rows.iter().map(Vec::len).max().filter(|n| *n > 0) else {
+        return;
+    };
+    out.push_str(&format!(
+        r#"<table:table table:name="{LOCAL_TABLE}"><table:table-header-columns><table:table-column/></table:table-header-columns>"#
+    ));
+    if cols > 1 {
+        out.push_str(&format!(
+            r#"<table:table-columns><table:table-column table:number-columns-repeated="{}"/></table:table-columns>"#,
+            cols - 1
+        ));
+    }
+    for (i, r) in rows.iter().enumerate() {
+        out.push_str(match i {
+            0 => "<table:table-header-rows><table:table-row>",
+            1 => "<table:table-rows><table:table-row>",
+            _ => "<table:table-row>",
+        });
+        for c in 0..cols {
+            match r.get(c) {
+                Some((t, Some(v))) if v.is_finite() => out.push_str(&format!(
+                    r#"<table:table-cell office:value-type="float" office:value="{v}"><text:p>{}</text:p></table:table-cell>"#,
+                    escape(t)
+                )),
+                Some((t, _)) if !t.is_empty() => out.push_str(&format!(
+                    r#"<table:table-cell office:value-type="string"><text:p>{}</text:p></table:table-cell>"#,
+                    escape(t)
+                )),
+                _ => out.push_str("<table:table-cell><text:p/></table:table-cell>"),
+            }
+        }
+        out.push_str("</table:table-row>");
+        if i == 0 {
+            out.push_str("</table:table-header-rows>");
+        }
+    }
+    if rows.len() > 1 {
+        out.push_str("</table:table-rows>");
+    }
+    out.push_str("</table:table>");
+}
+
+/// Name of the table of a chart with its own data.
+const LOCAL_TABLE: &str = "local-table";
+
+fn content_xml(
+    c: &SheetChart,
+    points: &[Vec<Option<String>>],
+    rows: &[Vec<(String, Option<f64>)>],
+) -> String {
     let mut out = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} xmlns:chart=\"{CHART}\">",
         crate::odt_write::XMLNS
@@ -102,6 +175,19 @@ pub(crate) fn chart_content_xml(c: &SheetChart) -> String {
                 r##"<style:style style:name="s{}" style:family="chart"><style:graphic-properties draw:fill-color="#{col}" svg:stroke-color="#{col}"/></style:style>"##,
                 i + 1
             ));
+        }
+    }
+    let point = |i: usize| points.get(i).map_or(&[][..], Vec::as_slice);
+    for i in 0..c.series.len() {
+        for (k, col) in point(i).iter().enumerate() {
+            if let Some(col) = col {
+                out.push_str(&format!(
+                    r##"<style:style style:name="s{}p{}" style:family="chart"><style:graphic-properties draw:fill="solid" draw:fill-color="#{}"/></style:style>"##,
+                    i + 1,
+                    k + 1,
+                    escape(col)
+                ));
+            }
         }
     }
     out.push_str("</office:automatic-styles><office:body><office:chart>");
@@ -160,11 +246,21 @@ pub(crate) fn chart_content_xml(c: &SheetChart) -> String {
                 escape(d)
             ));
         }
+        for (k, col) in point(i).iter().enumerate() {
+            match col {
+                Some(_) => out.push_str(&format!(
+                    r#"<chart:data-point chart:style-name="s{}p{}"/>"#,
+                    i + 1,
+                    k + 1
+                )),
+                None => out.push_str("<chart:data-point/>"),
+            }
+        }
         out.push_str("</chart:series>");
     }
-    out.push_str(
-        "</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>",
-    );
+    out.push_str("</chart:plot-area>");
+    local_table(&mut out, rows);
+    out.push_str("</chart:chart></office:chart></office:body></office:document-content>");
     out
 }
 
@@ -267,4 +363,174 @@ pub(crate) fn read_chart(doc: &Element) -> Option<SheetChart> {
 /// Parses `Object N/content.xml`.
 pub(crate) fn parse_chart(data: &[u8], part: &str) -> Option<SheetChart> {
     read_chart(&dom::parse(data, part).ok()?)
+}
+
+/// A chart with its own data: one in a text or presentation, whose cell ranges are those of
+/// the `table:table` inside the `chart:chart` (§11.1).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpChart {
+    /// The chart.
+    pub chart: SheetChart,
+    /// The rows of its table: what the cells show, and the number of those that have one.
+    pub rows: Vec<Vec<(String, Option<f64>)>>,
+    /// Colours of the data points by series (`chart:data-point`), `RRGGBB`.
+    pub points: Vec<Vec<Option<String>>>,
+}
+
+impl OdpChart {
+    /// The range of column `col` of its table from row `first` to `last` (all from 0).
+    #[must_use]
+    pub fn range(col: usize, first: usize, last: usize) -> String {
+        let mut name = String::new();
+        let mut n = col + 1;
+        while n > 0 {
+            let digit = u8::try_from((n - 1) % 26).unwrap_or(0);
+            name.insert(0, char::from(b'A' + digit));
+            n = (n - 1) / 26;
+        }
+        let (a, b) = (first + 1, last.max(first) + 1);
+        if a == b {
+            format!("{LOCAL_TABLE}.${name}${a}")
+        } else {
+            format!("{LOCAL_TABLE}.${name}${a}:.${name}${b}")
+        }
+    }
+
+    /// The cells of a range of its table (`local-table.$A$2:.$A$5`), in reading order.
+    pub fn cells(&self, range: &str) -> Vec<(String, Option<f64>)> {
+        let Some((_, area)) = crate::odf_ranges(range).into_iter().next() else {
+            return Vec::new();
+        };
+        let (first, last) = area.split_once(':').unwrap_or((&area, &area));
+        let (Some((r0, c0)), Some((r1, c1))) = (cell(first), cell(last)) else {
+            return Vec::new();
+        };
+        self.rows
+            .iter()
+            .take(r1.saturating_add(1))
+            .skip(r0)
+            .flat_map(|row| {
+                (c0..=c1.min(c0.saturating_add(1024)))
+                    .map(|c| row.get(c).cloned().unwrap_or_default())
+            })
+            .collect()
+    }
+}
+
+/// Row and column of `$B$3`, from 0.
+fn cell(a1: &str) -> Option<(usize, usize)> {
+    let a1 = a1.replace('$', "");
+    let split = a1.find(|c: char| c.is_ascii_digit())?;
+    let (letters, digits) = a1.split_at(split);
+    if letters.is_empty() || letters.len() > 3 {
+        return None;
+    }
+    let col = letters.bytes().try_fold(0usize, |n, b| {
+        let b = b.to_ascii_uppercase();
+        b.is_ascii_uppercase()
+            .then(|| n * 26 + usize::from(b - b'A') + 1)
+    })?;
+    Some((digits.parse::<usize>().ok()?.checked_sub(1)?, col - 1))
+}
+
+/// The chart and table of a chart document.
+pub(crate) fn own_chart(doc: &Element) -> Option<OdpChart> {
+    /// Most cells of the table.
+    const MAX: usize = 1 << 20;
+    let chart = read_chart(doc)?;
+    let el = doc
+        .child(OFFICE, "body")?
+        .child(OFFICE, "chart")?
+        .child(CHART, "chart")?;
+    let mut rows = Vec::new();
+    let mut left = MAX;
+    let table = el.child(TABLE, "table")?;
+    // The rows may stand in groups (§9.1.11 – §9.1.13).
+    let lists = table.elements().flat_map(|e| {
+        let inner = e.children_named(TABLE, "table-row");
+        std::iter::once(e)
+            .filter(|e| e.is(TABLE, "table-row"))
+            .chain(inner)
+    });
+    for r in lists {
+        let mut row = Vec::new();
+        for c in r.children_named(TABLE, "table-cell") {
+            let n = c
+                .attr(TABLE, "number-columns-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, 1024)
+                .min(left);
+            left -= n;
+            let text: Vec<String> = c
+                .children_named(TEXT, "p")
+                .map(crate::ods::paragraph_text)
+                .collect();
+            let value = c
+                .attr(OFFICE, "value")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite());
+            let text = match value {
+                Some(v) if text.is_empty() => v.to_string(),
+                _ => text.join("\n"),
+            };
+            row.extend(std::iter::repeat_n((text, value), n));
+        }
+        rows.push(row);
+        if left == 0 {
+            break;
+        }
+    }
+    let colour = |name: Option<&str>| {
+        let c = doc
+            .child(OFFICE, "automatic-styles")?
+            .children_named(STYLE, "style")
+            .find(|s| name.is_some() && s.attr(STYLE, "name") == name)?
+            .child(STYLE, "graphic-properties")?
+            .attr(crate::ns::DRAW, "fill-color")?
+            .strip_prefix('#')?
+            .to_ascii_uppercase();
+        (c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit())).then_some(c)
+    };
+    let plot = el.child(CHART, "plot-area")?;
+    let points = plot
+        .children_named(CHART, "series")
+        .take(chart.series.len())
+        .map(|s| {
+            let mut out = Vec::new();
+            for p in s.children_named(CHART, "data-point") {
+                let n = p
+                    .attr(CHART, "repeated")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 1024);
+                let c = colour(p.attr(CHART, "style-name"));
+                out.extend(std::iter::repeat_n(c, n));
+                if out.len() > 4096 {
+                    break;
+                }
+            }
+            out
+        })
+        .collect();
+    Some(OdpChart {
+        chart,
+        rows,
+        points,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chart_object_has_a_styles_part() {
+        let files = object_files("Object 1", String::new());
+        let names = files.each_ref().map(|f| f.0.as_str());
+        let parts = ["Object 1/", "Object 1/styles.xml", "Object 1/content.xml"];
+        assert_eq!(names, parts);
+        let styles = crate::dom::parse(&files[1].2, "styles.xml").unwrap();
+        assert!(styles.is(crate::ns::OFFICE, "document-styles"));
+    }
 }

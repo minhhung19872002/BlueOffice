@@ -527,6 +527,32 @@
   border-color: transparent;
 }
 
+.menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Borders ▾: a drawing of each line beside its name. */
+.borderMenu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 12px 2px 6px;
+}
+
+.borderMenu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.borderMenu hr {
+  width: calc(100% - 30px);
+  margin: 2px 0 2px 30px;
+  border: 0;
+  border-top: 1px solid var(--bo-border);
+}
+
 /* Borders and Shading (paragraphs): settings, line choices, preview with edge toggles. */
 .bordersDialog {
   display: grid;
@@ -585,46 +611,6 @@
   border-radius: 4px;
   background: transparent;
   color: inherit;
-}
-
-.effectsGrid {
-  display: grid;
-  grid-template-columns: repeat(6, 32px);
-  gap: 4px;
-  padding: 4px;
-}
-
-.effectsGrid button {
-  min-width: 32px;
-  min-height: 32px;
-  text-align: center;
-}
-
-.effectsSample {
-  font:
-    700 20px/1 Georgia,
-    serif;
-}
-
-.effectsRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 0 4px 4px;
-}
-
-.effectsRow button {
-  min-width: 24px;
-  min-height: 24px;
-}
-
-.effectsSwatch {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--bo-border);
-  border-radius: 2px;
-  vertical-align: middle;
 }
 
 .underlineSample {
@@ -762,6 +748,39 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
+}
+
+.penPresets {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+}
+
+.penPresets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.penPresets button:hover,
+.penPresets button:focus-visible {
+  border-color: var(--bo-app-accent);
+  background: var(--bo-hover);
+}
+
+.penPresets .penSampler {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 6px;
+  color: inherit;
+  font: inherit;
 }
 
 .penCaption {
@@ -955,6 +974,11 @@
   min-width: 44px;
 }
 
+/* In a narrow window the icons say it alone; the boxes keep their names for screen readers. */
+[data-level='compact'] .layoutField > span:not(.layoutBox) {
+  display: none;
+}
+
 /* One box: the number, its unit, and the arrows at the right edge. */
 .layoutBox {
   display: flex;
@@ -1052,26 +1076,46 @@
 
 .library {
   display: grid;
-  grid-template-columns: repeat(3, 64px);
+  grid-template-columns: repeat(3, 76px);
   gap: 6px;
-  padding: 4px;
+  padding: 4px 10px 8px;
 }
 
-.libraryTile {
+/* Change List Level: the nine levels in a row. */
+.menu .listLevels {
+  display: flex;
+  padding: 0 10px 4px;
+}
+
+.menu .listLevels button {
+  flex: 1;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  text-align: center;
+}
+
+.menu .listLevels button[aria-checked='true'] {
+  background: var(--bo-hover);
+  font-weight: 600;
+}
+
+.menu .libraryTile {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  min-height: 64px;
+  gap: 6px;
+  min-height: 68px;
   padding: 6px;
+  overflow: hidden;
   border: 1px solid var(--bo-border);
   border-radius: 4px;
   background: var(--bo-surface);
   color: var(--bo-text);
 }
 
-.libraryTile:hover,
-.libraryTile:focus-visible {
+.menu .libraryTile:hover,
+.menu .libraryTile:focus-visible {
   border-color: var(--bo-app-accent);
 }
 
@@ -1080,6 +1124,14 @@
   align-items: center;
   gap: 4px;
   font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* A bullet by itself. */
+.libraryMark {
+  margin: auto;
+  font-size: 20px;
   line-height: 1;
 }
 
@@ -1486,4 +1538,82 @@
 
 .underlineColors {
   padding: 2px 6px 6px;
+}
+
+/* Column headers of a list that sort it; the entries of a typed list. */
+.listHeader {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 24px;
+}
+
+.listHeader:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+}
+
+.listForm {
+  display: grid;
+  gap: 8px;
+}
+
+.listEntries {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--bo-border, #d7dde7);
+}
+
+.listEntries table {
+  border-collapse: collapse;
+}
+
+.listEntries th,
+.listEntries td {
+  border: 1px solid var(--bo-border, #d7dde7);
+  padding: 2px 4px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.listEntries tr[data-current='true'] {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.listEntries input {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  min-height: 24px;
+  width: 120px;
+}
+
+/* Manual hyphenation: the word with its places to break. */
+.hyphenWord {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--bo-border);
+  font-size: 16px;
+}
+
+.hyphenWord button {
+  min-width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hyphenWord button[aria-pressed='true'] {
+  background: var(--bo-doc-accent-strong);
+  color: #fff;
+}
+
+.crossRefList {
+  inline-size: 100%;
+  block-size: auto;
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BrowserClipboard } from '../src/shared';
+import { BrowserClipboard, CLIP_MIME, DesktopClipboard, ownForm } from '../src/clipboard';
 import {
   WebFileAccess,
   WebShell,
@@ -164,6 +164,24 @@ describe('rich web clipboard', () => {
     expect(await c.readHtml()).toBe('<b>Xin chào</b>');
   });
 
+  it('carries own formats beside the others and reads only those it knows', async () => {
+    const writes = stub();
+    (Item as unknown as { supports: (t: string) => boolean }).supports = () => true;
+    const c = new BrowserClipboard();
+    const own = [{ mime: CLIP_MIME.doc, data: '[1]' }];
+    await c.writeItems({ text: '', html: '<p></p>', own: [...own, { mime: 'x/y', data: 'z' }] });
+    // A picture or drawing alone has no text.
+    expect(Object.keys(writes[0]!).sort()).toEqual([
+      'text/html',
+      `web ${CLIP_MIME.doc}`,
+      'web x/y',
+    ]);
+    const back = await c.read();
+    expect(back.own).toEqual(own);
+    expect(ownForm(back, CLIP_MIME.doc)).toBe('[1]');
+    expect(ownForm(back, CLIP_MIME.sheet)).toBeUndefined();
+  });
+
   it('keeps HTML + text when the picture is refused, text only without ClipboardItem', async () => {
     let writes = stub(true, true);
     await new BrowserClipboard().writeItems({
@@ -175,6 +193,53 @@ describe('rich web clipboard', () => {
     writes = stub(false);
     await new BrowserClipboard().writeHtml('<i>t</i>', 't');
     expect(writes).toEqual([{ 'text/plain': 't' }]);
+  });
+});
+
+describe('desktop clipboard', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('goes through the shell in all forms', async () => {
+    const calls: [string, unknown][] = [];
+    const c = new DesktopClipboard((async (cmd: string, args?: unknown) => {
+      calls.push([cmd, args]);
+      return cmd === 'clipboard_read'
+        ? { text: 'a', html: '<b>a</b>', png: 'iVA=', xml: 'PA==', own: [] }
+        : null;
+    }) as never);
+    const own = [{ mime: CLIP_MIME.doc, data: '[1]' }];
+    await c.writeItems({ text: 'a', html: '<b>a</b>', png: new Uint8Array([137, 80]), own });
+    expect(calls[0]).toEqual([
+      'clipboard_write',
+      { content: { text: 'a', html: '<b>a</b>', png: 'iVA=', rtf: undefined, own } },
+    ]);
+    expect(await c.read()).toEqual({
+      text: 'a',
+      html: '<b>a</b>',
+      image: new Uint8Array([137, 80]),
+      xml: new Uint8Array([60]),
+    });
+  });
+
+  it('reads text through the shell, not through the web view', async () => {
+    const web = vi.fn(async () => 'from the web view');
+    vi.stubGlobal('navigator', { clipboard: { readText: web } });
+    const answers = [{ text: 'a' }, {}];
+    const c = new DesktopClipboard((async () => answers.shift()) as never);
+    expect(await c.readText()).toBe('a');
+    expect(await c.readText()).toBe('');
+    expect(web).not.toHaveBeenCalled();
+    const none = new DesktopClipboard((async () => Promise.reject(new Error('none'))) as never);
+    expect(await none.readText()).toBe('from the web view');
+  });
+
+  it('a copy that reaches no clipboard is an error', async () => {
+    vi.stubGlobal('ClipboardItem', undefined);
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: async () => Promise.reject(new Error('NotAllowed')) },
+    });
+    const c = new DesktopClipboard((async () => Promise.reject(new Error('busy'))) as never);
+    await expect(c.writeItems({ text: 'a' })).rejects.toThrow('NotAllowed');
   });
 });
 

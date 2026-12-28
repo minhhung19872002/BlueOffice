@@ -1,6 +1,7 @@
 //! What a platform host needs from a PDF window, so one host runs BlueReader and BlueEditor.
 use crate::editor_window::EditorWindow;
 use crate::reader_view::{PdfStore, ReaderView};
+use crate::reader_window::recover38::UnsavedDoc;
 use crate::reader_window::{ReaderRequest, ReaderWindow};
 use crate::titlebar::NcHit;
 use crate::{Input, Painter, TextMeasure};
@@ -41,6 +42,14 @@ pub trait PdfWindow {
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
     /// Open a document made here, in no file yet: closing it asks to save it.
     fn open_new(&mut self, doc: PdfDocument, name: &str);
+    /// Whether a tab that is not in front has the file `path`.
+    fn open_elsewhere(&self, _path: &Path) -> bool {
+        false
+    }
+    /// Open `doc`, now the content of the file of the document in front, in place of that one.
+    fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        self.open(doc, name, Some(path));
+    }
     /// Recent files.
     fn recent(&self) -> &[PathBuf];
     /// Recent files remembered by the host.
@@ -52,6 +61,8 @@ pub trait PdfWindow {
     /// Files of [`ReaderRequest::SaveMany`] that are there already: ask, then
     /// [`ReaderRequest::WriteMany`]. They are left alone by a window that never asks for it.
     fn ask_replace(&mut self, _files: Vec<(PathBuf, Vec<u8>)>) {}
+    /// The files of [`ReaderRequest::WriteMany`] were written, or not all of them.
+    fn files_written(&mut self, _ok: bool) {}
     /// Pages rendered as PNG for `purpose` ([`ReaderRequest::RenderPages`]).
     fn pages_rendered(&mut self, _purpose: &str, _pngs: Vec<Vec<u8>>) {}
     /// Whether Windows shows apps dark; `true` when the window changes with it.
@@ -67,6 +78,38 @@ pub trait PdfWindow {
             path.display()
         ));
     }
+    /// The last save in the file is damaged and an earlier state of it opens: ask (then
+    /// [`ReaderRequest::OpenEarlier`]).
+    fn offer_earlier(&mut self, _path: &Path, _password: &str) {
+        self.set_status(bo_pdfread::EARLIER);
+    }
+    /// Documents with changes that are in no file, for copies that outlive a crash.
+    fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
+        Vec::new()
+    }
+    /// The document of [`UnsavedDoc::key`].
+    fn document(&self, _key: usize) -> Option<&PdfDocument> {
+        None
+    }
+    /// A crash left copies of the documents `names`: ask (then [`ReaderRequest::Recover`]).
+    fn offer_recovery(&mut self, _names: &[String]) {}
+    /// Open such a copy of `path`, with the text that was being typed ([`UnsavedDoc::typing`]).
+    fn open_recovered(
+        &mut self,
+        doc: PdfDocument,
+        name: &str,
+        path: Option<PathBuf>,
+        _typing: &str,
+        _m: &dyn TextMeasure,
+    ) {
+        self.open(doc, name, path);
+    }
+    /// The document could not be saved.
+    fn not_saved(&mut self, error: &str) {
+        self.set_status(error);
+    }
+    /// The signed document saved at `path` still holds what was deleted.
+    fn kept_deleted(&mut self, _path: &Path) {}
     /// Text caret in window pixels (for the input method window), when editing text.
     fn caret(&self) -> Option<[f32; 4]> {
         None
@@ -106,9 +149,7 @@ pub trait PdfWindow {
         true
     }
     /// Interface text `key` with `{{name}}` placeholders filled.
-    fn text(&self, key: &str, _args: &[(&str, &str)]) -> String {
-        key.to_owned()
-    }
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String;
     /// Reading aloud: the voice is at UTF-16 offset `pos` of the spoken text, a word `len`
     /// long (highlighted on the page); true when a new frame is needed.
     fn speech_word(&mut self, _pos: usize, _len: usize) -> bool {
@@ -169,6 +210,26 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
+        self.unsaved_docs38("")
+    }
+    fn document(&self, key: usize) -> Option<&PdfDocument> {
+        self.document38(key)
+    }
+    fn offer_recovery(&mut self, names: &[String]) {
+        self.offer_recovery38(names);
+    }
+    fn open_recovered(
+        &mut self,
+        doc: PdfDocument,
+        name: &str,
+        path: Option<PathBuf>,
+        _typing: &str,
+        _m: &dyn TextMeasure,
+    ) {
+        ReaderWindow::open(self, doc, name, path);
+        self.mark_recovered38();
+    }
     fn busy(&self) -> bool {
         self.busy32()
     }
@@ -232,6 +293,12 @@ impl PdfWindow for ReaderWindow {
     fn open_new(&mut self, doc: PdfDocument, name: &str) {
         ReaderWindow::open_new(self, doc, name);
     }
+    fn open_elsewhere(&self, path: &Path) -> bool {
+        self.open_elsewhere39(path)
+    }
+    fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        self.replace_front39(doc, name, path);
+    }
     fn recent(&self) -> &[PathBuf] {
         ReaderWindow::recent(self)
     }
@@ -252,6 +319,15 @@ impl PdfWindow for ReaderWindow {
     }
     fn password_needed(&mut self, path: &Path) {
         ReaderWindow::password_needed25(self, path);
+    }
+    fn offer_earlier(&mut self, path: &Path, password: &str) {
+        ReaderWindow::offer_earlier(self, path, password);
+    }
+    fn not_saved(&mut self, error: &str) {
+        ReaderWindow::not_saved(self, error);
+    }
+    fn kept_deleted(&mut self, path: &Path) {
+        ReaderWindow::kept_deleted(self, path);
     }
     fn set_ids_file(&mut self, file: PathBuf) {
         ReaderWindow::set_ids_file(self, file);
@@ -327,6 +403,30 @@ impl PdfWindow for ReaderWindow {
 }
 
 impl PdfWindow for EditorWindow {
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.r.strings_fmt(key, args)
+    }
+    fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
+        self.r.unsaved_docs38(&self.typing38())
+    }
+    fn document(&self, key: usize) -> Option<&PdfDocument> {
+        self.r.document38(key)
+    }
+    fn offer_recovery(&mut self, names: &[String]) {
+        self.r.offer_recovery38(names);
+    }
+    fn open_recovered(
+        &mut self,
+        doc: PdfDocument,
+        name: &str,
+        path: Option<PathBuf>,
+        typing: &str,
+        m: &dyn TextMeasure,
+    ) {
+        EditorWindow::open(self, doc, name, path);
+        self.r.mark_recovered38();
+        self.type_on38(typing, m);
+    }
     fn busy(&self) -> bool {
         self.busy32()
     }
@@ -372,6 +472,9 @@ impl PdfWindow for EditorWindow {
     fn ask_replace(&mut self, files: Vec<(PathBuf, Vec<u8>)>) {
         self.ask_replace33(files);
     }
+    fn files_written(&mut self, ok: bool) {
+        self.files_written38(ok);
+    }
     fn path(&self) -> Option<&Path> {
         EditorWindow::path(self)
     }
@@ -386,6 +489,14 @@ impl PdfWindow for EditorWindow {
     }
     fn open_new(&mut self, doc: PdfDocument, name: &str) {
         EditorWindow::open_new(self, doc, name);
+    }
+    fn open_elsewhere(&self, path: &Path) -> bool {
+        self.r.open_elsewhere39(path)
+    }
+    fn replace_front(&mut self, doc: PdfDocument, name: &str, path: PathBuf) {
+        let old = self.r.key_base();
+        EditorWindow::open(self, doc, name, Some(path));
+        self.r.close_key39(old);
     }
     fn recent(&self) -> &[PathBuf] {
         EditorWindow::recent(self)
@@ -422,6 +533,15 @@ impl PdfWindow for EditorWindow {
     }
     fn password_needed(&mut self, path: &Path) {
         EditorWindow::password_needed(self, path);
+    }
+    fn offer_earlier(&mut self, path: &Path, password: &str) {
+        self.r.offer_earlier(path, password);
+    }
+    fn not_saved(&mut self, error: &str) {
+        self.r.not_saved(error);
+    }
+    fn kept_deleted(&mut self, path: &Path) {
+        self.r.kept_deleted(path);
     }
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)

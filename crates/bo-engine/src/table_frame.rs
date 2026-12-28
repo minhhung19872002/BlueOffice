@@ -50,6 +50,9 @@ pub struct TableFrame {
     pub starts: bool,
     /// The table's last row is on this page.
     pub ends: bool,
+    /// Its place from the paragraph it stands at and from the edge of the text (§17.4.57 tblpPr);
+    /// zero for a table in the text or placed on the page.
+    pub place: [f32; 2],
     /// The cells on this page, row by row.
     pub cells: Vec<FrameCell>,
 }
@@ -99,7 +102,7 @@ impl Engine {
             .map_or([5.4, 5.4], |(l, r)| [l.to_pt(), r.to_pt()]);
         let mut cells: Vec<FrameCell> = Vec::with_capacity(found.len());
         for (row, r) in t.table.rows.iter().enumerate() {
-            let mut from = 0;
+            let mut from = r.props.before.cols as usize;
             for (ci, c) in r.cells.iter().enumerate() {
                 let to = from + c.props.grid_span.max(1) as usize;
                 if let Some([x, y, w, h]) = found.get(&(row, ci)).copied() {
@@ -139,6 +142,21 @@ impl Engine {
             rtl,
             starts: has(0) && next.is_none_or(|r| r == 1),
             ends,
+            place: t.table.props.float.as_ref().map_or([0.0; 2], |f| {
+                let from_text = |anchor: &Option<String>| anchor.as_deref() != Some("page");
+                [
+                    if from_text(&f.horz_anchor) {
+                        f.x.to_pt()
+                    } else {
+                        0.0
+                    },
+                    if f.vert_anchor.as_deref() == Some("text") {
+                        f.y.to_pt()
+                    } else {
+                        0.0
+                    },
+                ]
+            }),
             cells,
         })
     }
@@ -148,7 +166,7 @@ impl Engine {
 fn rows_below(t: &bo_model::Table, c: &FrameCell) -> usize {
     let mut last = c.row;
     while let Some(r) = t.rows.get(last + 1) {
-        let mut g = 0;
+        let mut g = r.props.before.cols as usize;
         let joined = r.cells.iter().any(|x| {
             let at = g;
             g += x.props.grid_span.max(1) as usize;

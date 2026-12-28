@@ -22,6 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
+import { MathEditor } from './mathEditor';
 import { HeldKeys, pressKey, type HeldKey } from './heldKeys';
 import {
   boxHandles,
@@ -99,8 +100,10 @@ export interface SlideOverlayProps {
   ) => void;
   /** Double-click on an embedded / linked object (CORE-EMBED-001). */
   onActivateObject?: () => void;
-  /** Double click on a box that holds only an equation. */
-  onEditEquation?: () => void;
+  /** A click on an equation (a point of the slide), a double click or a key on its box. */
+  onEditEquation?: (id: number, at?: { x: number; y: number }) => Promise<boolean> | void;
+  /** A key took the caret out of an equation (the engine's answer). */
+  onLeaveEquation?: (r: SlideEditResult) => void;
   /** A plain click selected shapes (the engine's answer and the point, slide points). */
   onClicked?: (r: SlideEditResult, at: { x: number; y: number }) => void;
   /** Leave text editing (Escape, click outside the shape). */
@@ -190,7 +193,8 @@ function boxRect(b: SlideBox, className: string | undefined, key?: string | numb
  * A box with nothing but an equation has no text to put a caret in; in a placeholder text can
  * be written around it.
  */
-const onlyEquation = (s: SlideShapeInfo) => !!s.equation && !s.placeholder && !s.text?.trim();
+export const onlyEquation = (s: SlideShapeInfo) =>
+  !!s.equation && s.kind !== 'table' && !s.placeholder && !s.text?.trim();
 
 /**
  * Selection layer over the main slide canvas: outlines, resize/rotation
@@ -208,6 +212,7 @@ export function SlideOverlay({
   onStartEdit,
   onActivateObject,
   onEditEquation,
+  onLeaveEquation,
   onClicked,
   onPress,
   onExitEdit,
@@ -263,6 +268,18 @@ export function SlideOverlay({
   useEffect(() => {
     editingNow.current = !!editing;
   }, [editing]);
+  // The slide goes away with a press unanswered: the keys do not wait for it.
+  const pressEnds = useRef(onPress);
+  useEffect(() => {
+    pressEnds.current = onPress;
+  }, [onPress]);
+  useEffect(
+    () => () => {
+      if (pressing.current) pressEnds.current?.(false);
+      pressing.current = null;
+    },
+    [],
+  );
   // Live drags of adjust handles / connector ends: one command in flight, latest wins.
   const live = useRef<{ busy: boolean; pending: SlideCommand | null; active: boolean }>({
     busy: false,
@@ -328,12 +345,14 @@ export function SlideOverlay({
     editing && edit?.textEdit?.id === editing.id && sameCell(edit.textEdit.cell, editing.cell)
       ? edit.textEdit
       : null;
-  /** Edit the text of the table cell at a slide point. */
+  /** Edit the text of the table cell at a slide point, or the equation there. */
   const editCellAt = (x: number, y: number) => {
     onPress?.(true);
-    void controller.run({ cmd: 'cellTextHit', x, y }).then((r) => {
+    void controller.run({ cmd: 'cellTextHit', x, y }).then(async (r) => {
       const te = r?.textEdit;
-      if (te?.cell) onStartCellEdit?.(te);
+      const equation = te?.cell && r?.selection.some((s) => s.id === te.id && s.equation);
+      const went = equation && (await onEditEquation?.(te.id, { x, y }));
+      if (te?.cell && !went) onStartCellEdit?.(te);
       onPress?.(false);
     });
   };
@@ -441,6 +460,13 @@ export function SlideOverlay({
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    const inMath = !editing && !drawing && !painting && onEditEquation ? edit?.math : undefined;
+    if (inMath && inside(inMath.zone, toPt(e).x, toPt(e).y, -EDGE)) {
+      // Another place in the equation with the caret.
+      e.preventDefault();
+      void onEditEquation?.(inMath.id, toPt(e));
+      return;
+    }
     // Keyboard focus to the slide (shortcuts act on shapes, not on the slide panel).
     if (!editing) (svgRef.current?.closest('[tabindex]') as HTMLElement | null)?.focus();
     const p = toPt(e);
@@ -454,7 +480,19 @@ export function SlideOverlay({
         e.preventDefault();
         svgRef.current?.setPointerCapture?.(e.pointerId);
         textDrag.current = { busy: false, pending: null, from: p };
-        hitText(p.x, p.y, e.shiftKey);
+        const shift = e.shiftKey;
+        if (
+          onEditEquation &&
+          !shift &&
+          edit?.selection.some((s) => s.id === editing.id && s.equation)
+        ) {
+          // On an equation in the text: the caret goes into it.
+          void Promise.resolve(onEditEquation(editing.id, p)).then((went) => {
+            if (!went) hitText(p.x, p.y, false);
+          });
+          return;
+        }
+        hitText(p.x, p.y, shift);
         return;
       }
       if (!grip && editing.cell && tableFrame && inBox(tableFrame, p.x, p.y)) {
@@ -550,8 +588,11 @@ export function SlideOverlay({
       own.double?.();
       onPress?.(false);
     };
+    const before = pressing.current;
     pressing.current = waits ? own : null;
     if (waits) onPress?.(true);
+    // This press only adds to the selection: nobody else answers for the keys any more.
+    else if (before) void controller.idle().then(() => !pressing.current && onPress?.(false));
     const press = (known: SlideShapeBoxes) => {
       // The hit test runs here: the selection is drawn on this mouse-down, the engine's
       // answer confirms it a moment later.
@@ -607,7 +648,11 @@ export function SlideOverlay({
             own.double = null;
             opened.current = presses.current;
             onStartEdit(one, undefined, sel);
-          } else if (pressing.current === own) textDrag.current = null;
+          } else {
+            if (pressing.current === own) textDrag.current = null;
+            // On an equation: the caret goes into it.
+            if (one?.id === hit && onEditEquation && onlyEquation(one)) onEditEquation(one.id, p);
+          }
           settled();
         })();
         return;
@@ -916,7 +961,7 @@ export function SlideOverlay({
       return;
     }
     if (onEditEquation && onlyEquation(one)) {
-      onEditEquation();
+      onEditEquation(one.id, p);
       return;
     }
     if (one.kind === 'group') {
@@ -953,7 +998,8 @@ export function SlideOverlay({
   const showHandles = !preview && !table && (opt ? !!optBox : !!edit?.bounds);
   // Before the engine answered a click: the handles of the box drawn here.
   const handles = opt ? (optBox ? boxHandles(optBox, opt.upright) : []) : (edit?.handles ?? []);
-  const caret = textEdit?.caret;
+  const math = editing || preview || opt ? undefined : edit?.math;
+  const caret = textEdit?.caret ?? math?.caret;
   const rotHandle = handles.find((h) => h.kind === 'rot');
   const topCenter = handles.find((h) => h.kind === 'n');
 
@@ -1088,6 +1134,15 @@ export function SlideOverlay({
             },
           );
         })}
+        {math && (
+          <g data-testid="slide-math" pointerEvents="none">
+            {boxRect(math.zone, styles.mathZone, 'mz', { 'data-testid': 'slide-math-zone' })}
+            {math.placeholders.map((b, i) =>
+              boxRect(b, styles.mathSlot, `mp${i}`, { 'data-testid': 'slide-math-slot' }),
+            )}
+            {math.rects.map((b, i) => boxRect(b, styles.textSel, `mr${i}`))}
+          </g>
+        )}
         {textEdit?.rects.map((b, i) =>
           boxRect(b, styles.textSel, `ts${i}`, { 'data-testid': 'text-selection' }),
         )}
@@ -1253,6 +1308,17 @@ export function SlideOverlay({
           ),
         )}
       </svg>
+      {math && (
+        <MathEditor
+          key={`math-${math.id}/${math.cell?.join(',') ?? ''}/${math.index}`}
+          math={math}
+          scale={scale}
+          label={editorLabel}
+          controller={controller}
+          onLeave={onLeaveEquation}
+          onShortcut={onTextShortcut}
+        />
+      )}
       {editing && (
         <TextEditor
           key={`${editing.id}/${editing.cell?.join(',') ?? ''}/${editing.opening ?? 0}`}
@@ -1617,6 +1683,20 @@ export function TextEditor({
       onNextPlaceholder();
       return;
     }
+    if (e.altKey && e.shiftKey && !mod && e.key.startsWith('Arrow')) {
+      // Alt+Shift+arrows: the paragraphs up or down, a list level out or in.
+      e.preventDefault();
+      sendSelect();
+      const across = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      staleText.current = null;
+      sent.current = [];
+      void controller.run(
+        across
+          ? { cmd: 'formatText', format: { kind: 'level', delta: across } }
+          : { cmd: 'moveParagraphs', up: e.key === 'ArrowUp' },
+      );
+      return;
+    }
     if (e.key === 'Backspace' && !mod && !e.altKey && takesBullet(e.currentTarget)) {
       // The paragraph and its text stay (the next Backspace joins the paragraphs).
       e.preventDefault();
@@ -1670,7 +1750,8 @@ export function TextEditor({
       else void controller.run({ cmd: redo ? 'redo' : 'undo' });
       return;
     }
-    if ((mod || /^F\d+$/.test(e.key)) && onShortcut?.(e.nativeEvent)) e.preventDefault();
+    if ((mod || e.altKey || /^F\d+$/.test(e.key)) && onShortcut?.(e.nativeEvent))
+      e.preventDefault();
   };
 
   return (

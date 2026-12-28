@@ -5,11 +5,10 @@
 //! the old file as it was. The file keeps its permissions and attributes. Where the folder or
 //! the file system does not allow that (no right to create files, some network shares), the
 //! file is written in place and [`Written::InPlace`] says so.
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 #[cfg(windows)]
 mod win32;
@@ -27,12 +26,32 @@ pub enum Written {
 /// Writes `bytes` to `path`, a new file or over the old one. On an error the old file is as it
 /// was, or, if writing in place failed half way, the error names the file with the new content.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<Written> {
-    write_with(path, bytes, replace)
+    write_with(
+        path,
+        &mut |f| f.write_all(bytes),
+        bytes.len() as u64,
+        replace,
+    )
+}
+
+/// [`write`] for content of `len` bytes that `put` puts out piece by piece (again, should the
+/// file have to be written in place).
+pub fn write_from(
+    path: &Path,
+    len: u64,
+    put: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+) -> io::Result<Written> {
+    write_with(path, put, len, replace)
 }
 
 type Replace = fn(&Path, &Path, bool) -> io::Result<()>;
 
-fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written> {
+fn write_with(
+    path: &Path,
+    put: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    len: u64,
+    replace: Replace,
+) -> io::Result<Written> {
     let old = match fs::metadata(path) {
         Ok(m) if m.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
         Ok(m) if m.permissions().readonly() => {
@@ -53,13 +72,20 @@ fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written
         // No place for a second file here: nothing is written yet.
         Err(e) if e.kind() == io::ErrorKind::StorageFull => return Err(e),
         Err(_) => {
-            write_in_place(&target, bytes)?;
+            write_in_place(&target, put, len)?;
             return Ok(Written::InPlace);
         }
     };
-    let filled = file.write_all(bytes).and_then(|()| flush(&file));
+    let content = put(&mut file)
+        .and_then(|()| flush(&file))
+        .and_then(|()| file.metadata())
+        .and_then(|m| {
+            // Not in place of the old file when something is missing.
+            let whole = m.len() == len;
+            (whole.then_some(())).ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+        });
     drop(file);
-    if let Err(e) = filled {
+    if let Err(e) = content {
         // The disk is full or gone: the document is untouched, only our own file goes.
         let _ = fs::remove_file(&temp);
         return Err(e);
@@ -76,8 +102,10 @@ fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written
         return Ok(Written::Whole);
     }
     // Another program holds the file open, or the file system cannot replace files. The
-    // complete temporary file stays until the document is written.
-    match write_in_place(&target, bytes) {
+    // complete temporary file stays until the document is written, under a name that tells
+    // what it is: should the program end half way, it is next to the damaged document.
+    let temp = show(&temp, &target);
+    match write_in_place(&target, put, len) {
         Ok(()) => {
             let _ = fs::remove_file(&temp);
             Ok(Written::InPlace)
@@ -107,7 +135,11 @@ impl From<InPlaceError> for io::Error {
     }
 }
 
-fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), InPlaceError> {
+fn write_in_place(
+    path: &Path,
+    put: &mut dyn FnMut(&mut dyn io::Write) -> io::Result<()>,
+    need: u64,
+) -> Result<(), InPlaceError> {
     let mut f = OpenOptions::new()
         .write(true)
         .create(true)
@@ -116,14 +148,13 @@ fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), InPlaceError> {
         .map_err(InPlaceError::Untouched)?;
     // The room is asked for first: a full disk is noticed before the old content is gone.
     let len = f.metadata().map_err(InPlaceError::Untouched)?.len();
-    let need = bytes.len() as u64;
     if need > len {
         f.set_len(need).map_err(|e| {
             let _ = f.set_len(len);
             InPlaceError::Untouched(e)
         })?;
     }
-    f.write_all(bytes)
+    put(&mut f)
         .and_then(|()| f.set_len(need))
         .and_then(|()| flush(&f))
         .map_err(InPlaceError::Damaged)
@@ -143,14 +174,22 @@ fn is_unsupported(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
 }
 
+/// A temporary file nobody has written to for so long was left by a program that ended.
+const LEFT: Duration = Duration::from_secs(600);
+
 fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    // The name does not depend on the document's, which may already be as long as allowed.
+    // Short, as the document's name may already be as long as allowed, but the same for every
+    // save of a document: what a crash left there is found and used again.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let hash = (name.to_lowercase().bytes()).fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
     let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
-    for _ in 0..16 {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = OsString::from(format!("~bo{:x}-{n:x}.tmp", std::process::id()));
-        let temp = path.with_file_name(name);
+    for n in 0..16 {
+        let temp = path.with_file_name(format!("~bo{hash:08x}-{n:x}.tmp"));
+        if is_left(&temp) {
+            let _ = fs::remove_file(&temp);
+        }
         match OpenOptions::new().write(true).create_new(true).open(&temp) {
             Ok(f) => return Ok((temp, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
@@ -160,14 +199,68 @@ fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
     Err(last)
 }
 
+/// Removes from `dir` the temporary files of programs that ended while saving there.
+pub fn clean(dir: &Path) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("~bo") && name.ends_with(".tmp") && is_left(&e.path()) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+fn is_left(temp: &Path) -> bool {
+    let age = fs::symlink_metadata(temp)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|m| m.modified().ok()?.elapsed().ok());
+    age.is_some_and(|a| a > LEFT)
+}
+
+/// Gives `temp` a name next to that of `path` that people find and can open; `temp` where that
+/// is not possible.
+fn show(temp: &Path, path: &Path) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path
+        .extension()
+        .map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
+    for n in 1..100 {
+        let shown = path.with_file_name(format!("{stem} (saved copy {n}){ext}"));
+        if !shown.exists() && fs::rename(temp, &shown).is_ok() {
+            return shown;
+        }
+    }
+    temp.to_owned()
+}
+
 /// `new` takes the place of `old` (which may not exist yet).
 fn replace(old: &Path, new: &Path, exists: bool) -> io::Result<()> {
     #[cfg(windows)]
     if exists {
-        return win32::replace(old, new);
+        // In one step, so that there is a file under that name at any moment.
+        return in_one_step(old, new).or_else(|_| win32::replace(old, new));
     }
     #[cfg(not(windows))]
     let _ = exists;
+    fs::rename(new, old)
+}
+
+/// `new` first gets what belongs to the file `old`, then its name: never a moment without a file.
+#[cfg(windows)]
+fn in_one_step(old: &Path, new: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{FileTimesExt as _, MetadataExt as _};
+    /// `FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_ENCRYPTED`: only `ReplaceFileW` keeps them.
+    const PACKED: u32 = 0x800 | 0x4000;
+    let was = fs::metadata(old)?;
+    let is = fs::metadata(new)?;
+    if (was.file_attributes() ^ is.file_attributes()) & PACKED != 0 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    win32::take_over(old, new)?;
+    let f = OpenOptions::new().write(true).open(new)?;
+    f.set_times(fs::FileTimes::new().set_created(was.created()?))?;
+    drop(f);
     fs::rename(new, old)
 }
 
@@ -234,17 +327,115 @@ mod tests {
     }
 
     #[test]
+    fn content_that_is_too_short_does_not_replace_the_document() {
+        let d = dir("short");
+        let p = d.join("a.docx");
+        fs::write(&p, b"old").expect("old");
+        assert!(write_from(&p, 9, &mut |f| f.write_all(b"new")).is_err());
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        assert_eq!(files(&d), ["a.docx"]);
+    }
+
+    #[test]
+    fn what_a_crash_left_is_used_again() {
+        let d = dir("left");
+        let p = d.join("a.docx");
+        let (temp, f) = create_beside(&p).expect("first");
+        // Of a save that is still running: another name.
+        let (other, _) = create_beside(&p).expect("second");
+        assert_ne!(temp, other);
+        let old = std::time::SystemTime::now() - LEFT - Duration::from_secs(1);
+        f.set_modified(old).expect("old");
+        drop(f);
+        let (again, f) = create_beside(&p).expect("again");
+        assert_eq!(again, temp);
+        f.set_modified(old).expect("old");
+        drop(f);
+        fs::write(&p, b"old").expect("document");
+        clean(&d);
+        assert!(p.exists() && other.exists() && !temp.exists());
+    }
+
+    #[test]
+    fn a_save_that_breaks_off_in_place_leaves_the_whole_content_beside_it() {
+        let d = dir("beside");
+        let p = d.join("a.docx");
+        fs::write(&p, b"a longer old document").expect("old");
+        let mut turn = 0;
+        // The disk goes away the second time: while the document itself is written.
+        let mut put = |f: &mut dyn io::Write| {
+            turn += 1;
+            f.write_all(b"n")?;
+            if turn == 2 {
+                return Err(io::ErrorKind::Other.into());
+            }
+            f.write_all(b"ew")
+        };
+        let e = write_with(&p, &mut put, 3, refused).expect_err("broken off");
+        assert!(e.to_string().contains("a (saved copy 1).docx"), "{e}");
+        assert_eq!(files(&d), ["a (saved copy 1).docx", "a.docx"]);
+        let copy = fs::read(d.join("a (saved copy 1).docx")).expect("copy");
+        assert_eq!(copy, b"new");
+    }
+
+    /// A full disk, as the file system reports it: nothing of the document is touched.
+    #[test]
+    fn a_full_disk_or_a_folder_that_went_away_leaves_the_document() {
+        for kind in [
+            io::ErrorKind::StorageFull,
+            io::ErrorKind::QuotaExceeded,
+            io::ErrorKind::NetworkUnreachable,
+            io::ErrorKind::NotConnected,
+        ] {
+            let d = dir("full");
+            let p = d.join("a.docx");
+            fs::write(&p, b"old").expect("old");
+            let mut room = 5;
+            let mut put = |f: &mut dyn io::Write| {
+                for b in b"new content" {
+                    if room == 0 {
+                        return Err(kind.into());
+                    }
+                    room -= 1;
+                    f.write_all(&[*b])?;
+                }
+                Ok(())
+            };
+            let e = write_from(&p, 11, &mut put).expect_err("no room");
+            assert_eq!(e.kind(), kind);
+            assert_eq!(fs::read(&p).expect("read"), b"old");
+            assert_eq!(files(&d), ["a.docx"]);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_an_error_and_not_made_again() {
+        let d = dir("gone");
+        let p = d.join("share").join("a.docx");
+        fs::create_dir(d.join("share")).expect("share");
+        write(&p, b"old").expect("saved");
+        fs::rename(d.join("share"), d.join("away")).expect("goes away");
+        assert!(write(&p, b"new").is_err());
+        assert_eq!(files(&d), ["away"]);
+        fs::rename(d.join("away"), d.join("share")).expect("comes back");
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        write(&p, b"new").expect("saved");
+        assert_eq!(files(&d.join("share")), ["a.docx"]);
+    }
+
+    #[test]
     fn says_so_when_the_file_can_only_be_written_in_place() {
         let d = dir("inplace");
         let p = d.join("a.docx");
         fs::write(&p, b"a longer old document").expect("old");
         assert_eq!(
-            write_with(&p, b"new", refused).expect("written"),
+            write_with(&p, &mut |f| f.write_all(b"new"), 3, refused).expect("written"),
             Written::InPlace
         );
         assert_eq!(fs::read(&p).expect("read"), b"new");
         assert_eq!(
-            write_with(&p, b"longer than before", refused).expect("written"),
+            write_with(&p, &mut |f| f.write_all(b"longer than before"), 18, refused)
+                .expect("written"),
             Written::InPlace
         );
         assert_eq!(fs::read(&p).expect("read"), b"longer than before");

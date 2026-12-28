@@ -19,7 +19,7 @@ export interface SlideInkStrokeIn {
   highlighter?: boolean;
 }
 
-export type SlideEraseMode = 'stroke' | 'point';
+export type SlideEraseMode = 'stroke' | 'point' | 'segment';
 
 export type SlideInkCommand =
   /** Ink of the current slide → `ink`; `backdrop`: also the slide drawn without ink. */
@@ -43,7 +43,11 @@ export type SlideInkCommand =
   /** Ink → a text box holding recognised handwriting. */
   | { cmd: 'inkToText'; ids?: number[]; text: string }
   /** Ink → an equation (UnicodeMath, or LaTeX with `latex`). */
-  | { cmd: 'inkToMath'; ids?: number[]; text: string; latex?: boolean };
+  | { cmd: 'inkToMath'; ids?: number[]; text: string; latex?: boolean }
+  /** Leave ink out of the slides and the show, or show it again (not saved). */
+  | { cmd: 'hideInk'; hidden: boolean }
+  /** Remove the ink of this slide, or of every slide (one undo step). */
+  | { cmd: 'deleteInk'; all?: boolean };
 
 /** What ink was converted to (`kind`: a recognised shape, `text` or `math`). */
 export type SlideInkShapeKind =
@@ -77,6 +81,8 @@ export interface SlideInkStrokeOut {
   opacity: number;
   highlighter: boolean;
   rectTip: boolean;
+  /** Width and height of a rectangular tip as parts of the width of a point. */
+  tip?: [number, number];
 }
 
 /** One ink object (content part). */

@@ -1,15 +1,12 @@
 //! BlueEditor round 4, Organize and Convert tabs as in the reference editor: Move, Duplicate,
 //! Replace, Swap, Interleaving, Resize Pages, Flatten, Format Page Numbers; Export All
 //! Images, To HTML, From Clipboard, From Template (blank pages of a standard size), the
-//! To Office / To Image / To Other menus. Commands the editor does not offer (From Web Page,
-//! text recognition) stay grey with a tooltip.
+//! To Office / To Image / To Other menus.
 use crate::dialog::{Dialog, DialogButton, DialogKind};
 use crate::editor_actions::Ask2;
 use crate::editor_window::EditorWindow;
 use crate::reader_window::ReaderRequest;
-use crate::{Painter, TextStyle};
 use bo_pdfread::{LabelStyle, PdfDocument};
-use bo_render::Rgba;
 
 /// What a dialog of this module asks.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,14 +33,6 @@ pub(crate) const SIZES: [(&str, f32, f32); 6] = [
     ("Letter", 612.0, 792.0),
     ("Legal", 612.0, 1008.0),
     ("Tabloid", 792.0, 1224.0),
-];
-
-/// Commands shown but not offered, with the tooltip saying why.
-pub(crate) const NOT_OFFERED: [(&str, &str); 4] = [
-    ("conv.ocr", "pdfEditor.tipOcr"),
-    ("conv.quickOcr", "pdfEditor.tipOcr"),
-    ("conv.suspect", "pdfEditor.tipOcr"),
-    ("conv.scanner", "pdfEditor.tipScanner"),
 ];
 
 const MM: f32 = 72.0 / 25.4;
@@ -196,9 +185,6 @@ impl EditorWindow {
     /// Commands of this module; false when `cmd` is not one.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn more_command(&mut self, cmd: &str) -> bool {
-        if NOT_OFFERED.iter().any(|(c, _)| *c == cmd) {
-            return true;
-        }
         if let Some(name) = cmd.strip_prefix("conv.template.") {
             if let Some((n, w, h)) = SIZES.iter().find(|s| s.0 == name) {
                 let name = format!("{} ({n}).pdf", self.t("pdfEditor.untitled"));
@@ -511,45 +497,6 @@ impl EditorWindow {
             }
             Err(e) => self.set_status(&e),
         }
-    }
-
-    /// Tooltip of a grey command under the pointer.
-    pub(crate) fn paint_more_tip(&mut self, p: &mut dyn Painter) {
-        let (x, y) = self.pointer();
-        let Some((r, key)) = NOT_OFFERED.iter().find_map(|(id, key)| {
-            self.r
-                .control_rect(id)
-                .filter(|r| crate::editor_window::inside(*r, x, y))
-                .map(|r| (r, *key))
-        }) else {
-            return;
-        };
-        let s = self.ui_scale();
-        let text = self.t(key);
-        let style = TextStyle {
-            size: 12.0 * s,
-            bold: false,
-        };
-        let w = text.chars().count() as f32 * style.size * 0.5 + 16.0 * s;
-        let h = 24.0 * s;
-        let (ww, _) = self.window_size();
-        let tx = (r[0] + 4.0 * s).min(ww - w - 4.0).max(0.0).round();
-        let ty = (r[1] + r[3] + 4.0 * s).round();
-        p.fill_rect(tx, ty, w, h, Rgba(118, 118, 118, 255));
-        p.fill_rect(
-            tx + 1.0,
-            ty + 1.0,
-            w - 2.0,
-            h - 2.0,
-            Rgba(255, 255, 255, 255),
-        );
-        p.text(
-            &text,
-            tx + 8.0 * s,
-            ty + ((h - style.size * 1.33) / 2.0).round(),
-            style,
-            Rgba(51, 51, 51, 255),
-        );
     }
 }
 

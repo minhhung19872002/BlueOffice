@@ -197,13 +197,14 @@ pub enum MediaCommand {
         #[serde(default)]
         lang: Option<String>,
     },
-    /// Remove a caption track.
+    /// Remove a caption track, or all of them.
     MediaCaptionRemove {
         /// Shape id of the clip (default: the selected clip).
         #[serde(default)]
         id: Option<u32>,
-        /// Track id.
-        track: String,
+        /// Track id (`None`: every track).
+        #[serde(default)]
+        track: Option<String>,
     },
     /// Start effect `index` when clip `media` reaches bookmark `bookmark` (`None`: on a click
     /// on the clip).
@@ -388,7 +389,7 @@ fn is_video(pic: &Picture) -> Option<bool> {
 // ---------------------------------------------------------------------------
 
 /// Does `el` target shape `id` (§19.5.72 spTgt)?
-fn targets(el: &XmlElement, id: u32) -> bool {
+pub(super) fn targets(el: &XmlElement, id: u32) -> bool {
     let mut all = Vec::new();
     descendants(el, &mut all);
     all.iter()
@@ -1050,6 +1051,16 @@ fn cmd_caption_remove(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, track: &
     Ok(())
 }
 
+/// Ids of the tracks under `el`.
+fn track_ids(el: &XmlElement, out: &mut Vec<String>) {
+    for e in el.elements() {
+        match e.attr("id") {
+            Some(id) if e.local() == "track" => out.push(id.to_owned()),
+            _ => track_ids(e, out),
+        }
+    }
+}
+
 /// Remove track `id` under `el`; its relationship id goes to `rid`.
 fn remove_track(el: &mut XmlElement, id: &str, rid: &mut Option<String>) {
     el.children.retain(|c| match c {
@@ -1156,8 +1167,21 @@ impl crate::Engine {
                     label,
                     lang,
                 } => cmd_caption_add(tx, sel, id, &text, label.as_deref(), lang.as_deref()),
-                MediaCommand::MediaCaptionRemove { id, track } => {
-                    cmd_caption_remove(tx, sel, id, &track)
+                MediaCommand::MediaCaptionRemove {
+                    id,
+                    track: Some(track),
+                } => cmd_caption_remove(tx, sel, id, &track),
+                MediaCommand::MediaCaptionRemove { id, track: None } => {
+                    let (_, mut pic, _) = clip_at(tx.pres, sel, id)?;
+                    let mut all = Vec::new();
+                    if let Some(m) = p14_media_mut(&mut pic) {
+                        track_ids(m, &mut all);
+                    }
+                    if all.is_empty() {
+                        return Err(EditError::Refused("noCaptions"));
+                    }
+                    all.iter()
+                        .try_for_each(|track| cmd_caption_remove(tx, sel, id, track))
                 }
                 MediaCommand::MediaBookmarkTrigger {
                     index,

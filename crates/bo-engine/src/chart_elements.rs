@@ -12,6 +12,7 @@
 // A patch field has three states: absent (unchanged), `null` (back to automatic) and a value.
 #![allow(clippy::option_option)]
 
+use crate::chart_fx::{put_look, take_look, LookPatch};
 use bo_model::chart_style::DataLabels;
 use bo_model::sheet::{
     AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ErrorBars, Marker, Trendline,
@@ -20,7 +21,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
 /// `null` → `Some(None)` (back to automatic); an absent field stays `None` (unchanged).
-fn nullable<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+pub(crate) fn nullable<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
 where
     T: Deserialize<'de>,
     D: Deserializer<'de>,
@@ -65,6 +66,9 @@ pub struct AreaPatch {
     pub rounded: Option<bool>,
     /// §20.1.8.49 outerShdw (chart area).
     pub shadow: Option<bool>,
+    /// Dash of the border, effects and bevel.
+    #[serde(flatten)]
+    pub look: LookPatch,
 }
 
 /// One axis.
@@ -149,6 +153,9 @@ pub struct GridPatch {
     /// Line width in points.
     #[serde(deserialize_with = "nullable")]
     pub width: Num,
+    /// §20.1.8.48 prstDash.
+    #[serde(deserialize_with = "nullable")]
+    pub dash: Text,
 }
 
 /// Text of the whole chart (`c:chartSpace/c:txPr`, §21.2.2.216).
@@ -220,6 +227,9 @@ pub struct SeriesPatch {
     /// Line width in points (0.25..=12).
     #[serde(deserialize_with = "nullable")]
     pub line_width: Num,
+    /// Dash of its line, effects and bevel.
+    #[serde(flatten)]
+    pub look: LookPatch,
     /// §21.2.2.106 marker.
     #[serde(deserialize_with = "nullable")]
     pub marker: Option<Option<Marker>>,
@@ -801,17 +811,24 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
         plot.kind,
         ChartKind::Line | ChartKind::Scatter | ChartKind::Radar
     );
+    let series_shadow = c.format.shadow;
     let s = &mut c.plots[pi].series[si];
     set_color(&mut s.fill, &p.fill)?;
     set_color(&mut s.line, &p.line)?;
     match p.line_width {
-        Some(Some(w)) if (0.25..=12.0).contains(&w) && line_like => {
+        Some(Some(w)) if (0.25..=12.0).contains(&w) => {
             s.line_w = Some((w * 12_700.0).round() as u32);
             s.no_line = false;
+            border(s, line_like);
         }
         Some(Some(_)) => return Err("bad line width".into()),
         Some(None) => s.line_w = None,
         None => {}
+    }
+    put_look(&mut s.look, &p.look, series_shadow, false)?;
+    if p.look.dash.as_ref().is_some_and(Option::is_some) {
+        s.no_line = false;
+        border(s, line_like);
     }
     match &p.marker {
         Some(Some(m)) => {
@@ -981,10 +998,14 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
         }
         if let Some(on) = a.shadow {
             x.format.chart_shadow = on;
+            take_look(&mut x.format.area_look);
         }
+        let shadow = x.format.chart_shadow;
+        put_look(&mut x.format.area_look, &a.look, shadow, true)?;
     }
     if let Some(a) = &patch.plot_area {
         set_color(&mut x.format.plot_fill, &a.fill)?;
+        put_look(&mut x.format.plot_look, &a.look, false, true)?;
     }
     if let Some(g) = &patch.gridlines {
         set_color(&mut x.format.grid_color, &g.color)?;
@@ -996,6 +1017,9 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
             Some(None) => x.format.grid_w = None,
             None => {}
         }
+        if let Some(d) = &g.dash {
+            x.format.grid_look.dash = crate::chart_fx::dash(d.as_deref())?;
+        }
     }
     if let Some(t) = &patch.text {
         set_color(&mut x.format.text_color, &t.color)?;
@@ -1006,6 +1030,9 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
     }
     if let Some(on) = patch.shadow {
         x.format.shadow = on;
+        for s in x.plots.iter_mut().flat_map(|p| &mut p.series) {
+            take_look(&mut s.look);
+        }
     }
     if let Some(id) = &patch.reset {
         reset(&mut x, id)?;
@@ -1068,6 +1095,22 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
     Ok(())
 }
 
+/// A filled shape without a border gets one, in a dark shade of its colour, to have a width or a dash.
+fn border(s: &mut bo_model::sheet::ChartSeries, line_like: bool) {
+    if line_like || s.line.is_some() {
+        return;
+    }
+    let dark = vec![("lumMod".to_owned(), 50_000)];
+    s.line = Some(match &s.fill {
+        Some(ChartColor::Scheme(n)) => ChartColor::SchemeMod(n.clone(), dark),
+        Some(ChartColor::Rgb(v)) => {
+            let half = |shift: u32| ((v >> shift) & 0xFF) / 2;
+            ChartColor::Rgb(half(16) << 16 | half(8) << 8 | half(0))
+        }
+        _ => ChartColor::Scheme("tx1".into()),
+    });
+}
+
 /// Reset to Match Style: what was changed on element `id` goes back to the chart's style.
 fn reset(c: &mut Chart, id: &str) -> Result<(), String> {
     if let Some(n) = id.strip_prefix("series.") {
@@ -1084,6 +1127,7 @@ fn reset(c: &mut Chart, id: &str) -> Result<(), String> {
         let s = &mut plot.series[s];
         (s.fill, s.line) = if lines { (None, own) } else { (own, None) };
         (s.line_w, s.marker) = (None, None);
+        s.look = bo_model::chart_fx::ChartPartLook::default();
         s.point_fills.clear();
         return Ok(());
     }
@@ -1102,9 +1146,13 @@ fn reset(c: &mut Chart, id: &str) -> Result<(), String> {
         "chartArea" => {
             (f.chart_fill, f.chart_line) = (style.chart_fill, style.chart_line);
             f.chart_shadow = style.chart_shadow;
+            f.area_look = style.area_look;
         }
-        "plotArea" => f.plot_fill = style.plot_fill,
-        "gridlines" => (f.grid_color, f.grid_w) = (style.grid_color, style.grid_w),
+        "plotArea" => (f.plot_fill, f.plot_look) = (style.plot_fill, style.plot_look),
+        "gridlines" => {
+            (f.grid_color, f.grid_w) = (style.grid_color, style.grid_w);
+            f.grid_look = style.grid_look;
+        }
         _ => return Err(format!("nothing to reset on '{id}'")),
     }
     Ok(())
@@ -1256,6 +1304,10 @@ pub fn info(c: &Chart) -> Value {
                 "lineWidth": line_like.then(|| {
                     f64::from(s.line_w.or(fmt.line_w).unwrap_or(28_575)) / 12_700.0
                 }),
+                "borderWidth": (!line_like && s.line.is_some()).then(|| {
+                    f64::from(s.line_w.unwrap_or(fmt.outline_w.max(9_525))) / 12_700.0
+                }),
+                "look": crate::chart_fx::look_info(&s.look, fmt.shadow, false),
                 "marker": marker,
                 "smooth": s.smooth,
                 "explosion": s.explosion,
@@ -1292,11 +1344,16 @@ pub fn info(c: &Chart) -> Value {
             "line": color_text(fmt.chart_line.as_ref()),
             "rounded": fmt.rounded,
             "shadow": fmt.chart_shadow,
+            "look": crate::chart_fx::look_info(&fmt.area_look, fmt.chart_shadow, true),
         },
-        "plotArea": { "fill": color_text(fmt.plot_fill.as_ref()) },
+        "plotArea": {
+            "fill": color_text(fmt.plot_fill.as_ref()),
+            "look": crate::chart_fx::look_info(&fmt.plot_look, false, true),
+        },
         "gridlines": {
             "color": color_text(fmt.grid_color.as_ref()),
             "width": fmt.grid_w.map(|w| f64::from(w) / 12_700.0),
+            "dash": fmt.grid_look.dash,
         },
         "axes": if axes {
             json!({
@@ -1338,6 +1395,7 @@ pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries],
             .collect();
         s.marker.clone_from(&o.marker);
         s.line_w = o.line_w;
+        s.look.clone_from(&o.look);
         s.smooth = o.smooth;
         s.no_line = o.no_line;
     }

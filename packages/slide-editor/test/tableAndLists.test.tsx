@@ -43,6 +43,7 @@ const table = {
   width: 200,
   lockAspect: false,
   canMerge: false,
+  picked: [1, 1],
   effects: [],
 } as NonNullable<TableState['table']>;
 const grid: SlideTableGrid = {
@@ -62,6 +63,11 @@ describe('table commands', () => {
     const s: TableState = { hasTable: true, table };
     expect(reg.isEnabled('table.headerRow', { hasTable: false })).toBe(false);
     expect(reg.isEnabled('table.merge', s)).toBe(false);
+    // One cell has no lines inside; a row of cells has them between its columns.
+    const inside = ['inside', 'insideH', 'insideV', 'all'].map((w) => `table.border.${w}`);
+    expect(inside.map((id) => reg.isEnabled(id, s))).toEqual([false, false, false, true]);
+    const row: TableState = { hasTable: true, table: { ...table, picked: [1, 2] } };
+    expect(inside.map((id) => reg.isEnabled(id, row))).toEqual([true, false, true, true]);
     await reg.execute('table.headerRow', s);
     await reg.execute('table.totalRow', s);
     await reg.execute('table.border.outside', s);
@@ -135,6 +141,30 @@ describe('table lines', () => {
       column: true,
       index: 0,
       by: 20,
+    });
+    // The right and the lower border size the last column and row.
+    const right = screen.getByTestId('table-line-col-1');
+    fireEvent.pointerDown(right, at(300, 60));
+    fireEvent.pointerUp(right, at(330, 60));
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ column: true, index: 1, by: 30 }),
+    );
+    const bottom = screen.getByTestId('table-line-row-1');
+    fireEvent.pointerDown(bottom, at(150, 110));
+    fireEvent.pointerUp(bottom, at(150, 125));
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ column: false, index: 1, by: 15 }),
+    );
+    const left = screen.getByTestId('table-line-col-start');
+    fireEvent.pointerDown(left, at(100, 60));
+    fireEvent.pointerUp(left, at(90, 60));
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'tableMoveLine',
+      id: 7,
+      column: true,
+      index: 0,
+      by: -10,
+      outer: true,
     });
     fireEvent.doubleClick(line);
     expect(run).toHaveBeenLastCalledWith({ cmd: 'tableFitColumn', id: 7, index: 0 });

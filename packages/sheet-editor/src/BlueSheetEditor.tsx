@@ -63,6 +63,7 @@ import { equationMenu, shapeEquations, SheetEquationDialog, type EquationBox } f
 import { clickTab, forOneSheet, groupable, groupedSheetHost, SheetGroup } from './sheetGroup';
 import { cellPlace, registerGridCommands } from './gridCommands';
 import { menuSpec, sheetMenuLookup } from './sheetMenus';
+import { dressMenu, pasteWays } from './sheetMenuKeys';
 import { useLockKeys } from './lockKeys';
 import { PasteNameDialog } from './pasteName';
 import {
@@ -211,7 +212,9 @@ import {
   MiniToolbar,
   MoreColorsHost,
   registryMenuLookup,
+  menuSearch,
   resolveMenu,
+  type PasteWay,
   ribbonMenuLookup,
   type SheetMenuContext,
   BackgroundRemovalMode,
@@ -798,6 +801,14 @@ const MENU_ASKS = new Set([
 /** A command of a context menu with its picture and its dots. */
 /** The menu of the selected objects: a chart alone has its own. */
 const objectMenu = (picks: readonly ObjectId[]): SheetMenuContext =>
+/** The pictures of Paste Options. */
+const PASTE_ICONS: Readonly<Record<string, string>> = {
+  'edit.pasteValues': 'paste.values',
+  'edit.pasteFormulas': 'paste.formulas',
+  'edit.pasteTranspose': 'paste.transpose',
+  'edit.pasteFormats': 'paste.formats',
+  'edit.pasteLink': 'paste.link',
+};
   picks.length === 1 && picks[0]! < 0 ? 'chart' : 'shape';
 const menuLook = (e: MenuEntry | undefined): MenuEntry | undefined =>
   e && {
@@ -9804,23 +9815,6 @@ function SheetEditorInner({
     e && id === 'insert.link' && gridLink.place()?.link
       ? { ...e, label: t('contextMenu.editLink') }
       : e;
-  const sheetMenu = useContextMenu<SheetMenu>(
-    t('contextMenu.label'),
-    (m) =>
-      resolveMenu(menuSpec(SHEET_MENUS[m.context], m.context, viewMode !== 'normal'), (id) =>
-        // Only where there is something to do.
-        (id === 'equation.edit' && !shapeEquation) || (id === 'shape.editText' && shapeEquation)
-          ? undefined
-          : id === 'sheet.tabColor'
-            ? {
-                id,
-                label: t('contextMenu.tabColor'),
-                onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
-              }
-            : linkLook(id, sideLookup(id)),
-      ),
-    focusInput,
-  );
   const miniItems: RibbonItem[] = mini
     ? (() => {
         const items = ribbonTabs[0]?.groups.flatMap((g) => g.items) ?? [];
@@ -9920,6 +9914,46 @@ function SheetEditorInner({
             aria-label={t('sheetEditor.cellEditor')}
             style={{ fontSize: 11 * fontScale }}
             autoComplete="off"
+  const pasteWay = (id: string): PasteWay[] => {
+    const e = sideLookup(id);
+    return e
+      ? [
+          {
+            id,
+            label: e.label,
+            icon: <Icon name={PASTE_ICONS[id] ?? 'edit.paste'} size={20} />,
+            onSelect: e.onSelect,
+          },
+        ]
+      : [];
+  };
+  const menuLines = (m: SheetMenu) =>
+    resolveMenu(menuSpec(SHEET_MENUS[m.context], m.context, viewMode !== 'normal'), (id) =>
+      // Only where there is something to do.
+      (id === 'equation.edit' && !shapeEquation) || (id === 'shape.editText' && shapeEquation)
+        ? undefined
+        : id === 'sheet.tabColor'
+          ? {
+              id,
+              label: t('contextMenu.tabColor'),
+              onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
+            }
+          : linkLook(id, sideLookup(id)),
+    );
+  const sheetMenu = useContextMenu<SheetMenu>(
+    t('contextMenu.label'),
+    (m) =>
+      dressMenu(menuLines(m), {
+        heading: t('docCtx.pasteOptions'),
+        icon: <Icon name="edit.paste" size={16} />,
+        ways: pasteWays(m.context, !!copyMark && !copyMark.cut).flatMap(pasteWay),
+      }),
+    focusInput,
+    menuSearch(searchTabs, {
+      placeholder: t('docCtx.searchMenus'),
+      noResults: t('commandSearch.noResults'),
+    }),
+  );
             spellCheck={false}
             onFocus={() => {
               lastInput.current = 'cell';

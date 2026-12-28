@@ -21348,7 +21348,12 @@
       },
       "shape": {
         "altText": "Văn bản thay thế…",
-        "formatPane": "Định dạng đối tượng…"
+        "formatPane": "Định dạng đối tượng…",
+        "link": "Siêu liên kết…",
+        "openLink": "Mở siêu liên kết",
+        "removeLink": "Bỏ siêu liên kết",
+        "assignMacro": "Gán macro…",
+        "setDefault": "Đặt làm hình mặc định"
       },
       "menu": {
         "sort": "Sắp xếp",
@@ -26662,6 +26667,16 @@
       "title": "Dán tên",
       "names": "Các tên trong sổ tính",
       "list": "Ghi danh sách"
+    }
+  },
+  "sheetObjects": {
+    "macro": {
+      "title": "Gán macro",
+      "never": "Macro được lưu cùng đối tượng. BlueSheet không bao giờ chạy macro.",
+      "name": "Tên macro:",
+      "list": "Macro trong sổ tính này:",
+      "none": "Sổ tính này không có macro. Có thể gõ tên macro sẽ thêm sau.",
+      "remove": "Bỏ macro"
     }
   }
 }

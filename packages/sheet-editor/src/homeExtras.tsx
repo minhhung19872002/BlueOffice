@@ -13,6 +13,7 @@ import type {
   SheetRange,
   SpecialCells,
   SpecialKind,
+  SheetObjectLink,
 } from '@blueoffice/platform';
 import { Dialog, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
 import { useState } from 'react';
@@ -179,6 +180,8 @@ export interface GridTools {
   /** Opens the list of the entries of the column. */
   pickList: () => Promise<void>;
   openLink: (row: number, col: number) => Promise<void>;
+  /** Opens the link of an object. */
+  followLink: (link: SheetObjectLink) => Promise<void>;
   selectSheet: (by: 1 | -1) => void;
   switchWindow: (by: 1 | -1) => void;
 }
@@ -195,6 +198,8 @@ export class GridLink {
   };
   readonly openLink = async (row: number, col: number): Promise<void> =>
     this.tools?.openLink(row, col);
+  readonly followLink = async (link: SheetObjectLink): Promise<void> =>
+    this.tools?.followLink(link);
   readonly selectSheet = (by: 1 | -1): void => this.tools?.selectSheet(by);
   readonly switchWindow = (by: 1 | -1): void => this.tools?.switchWindow(by);
 

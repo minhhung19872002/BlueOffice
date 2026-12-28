@@ -4005,9 +4005,9 @@ fn draw_xy_plain(
                         if !s.shown(i) {
                             continue;
                         }
-                        let from = out.len();
+                        let first = out.len();
                         look.bar(bx, c, out);
-                        s.opts.finish(from, out);
+                        s.opts.finish(first, out);
                         // §21.2.2.49 data labels: at the outer end of a clustered bar, centred in
                         // a stacked one.
                         let total = if percent_of(p) { Some(v / 100.0) } else { None };

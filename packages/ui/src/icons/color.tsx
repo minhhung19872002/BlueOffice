@@ -313,6 +313,50 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorPastePicture',
     ),
   ),
+  'paste.values': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M12.2 13.4l1.4-1v6.4" />
+        <path d="M16 13.6a1.4 1.4 0 0 1 2.7.6c0 1.6-2.8 2.6-2.8 4.6h2.9" stroke={BLUE} />
+      </>,
+      'ColorPasteValues',
+    ),
+  ),
+  'paste.formulas': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M15.2 12.3c-1.6-.6-2.2.4-2.4 1.8l-.8 5M11.6 15h3" />
+        <path d="M16 15.4l2.8 3.4M18.8 15.4L16 18.8" stroke={BLUE} />
+      </>,
+      'ColorPasteFormulas',
+    ),
+  ),
+  'paste.transpose': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M12 12.5h3v3h-3z" fill={BLUE} stroke={BLUE} />
+        <path d="M17.5 12.5c1.6 1.4 1.6 4.8-1.6 6.3M17.9 19.2l-2.2-.3.6-2.1" />
+      </>,
+      'ColorPasteTranspose',
+    ),
+  ),
+  'paste.formats': own(
+    frame(
+      <>
+        {CLIPBOARD}
+        <path d="M9.5 9.5h11.5v12H9.5z" fill={PAGE} />
+        <path d="M12 12.5h6.5v2.8H12z" fill={BLUE} stroke={BLUE} />
+        <path d="M15.2 15.3v4" strokeWidth={2} />
+      </>,
+      'ColorPasteFormats',
+    ),
+  ),
   'paste.link': own(
     frame(
       <>

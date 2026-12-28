@@ -41,6 +41,16 @@ export const axisFields = (p: PivotInfo, outer = false): number[] =>
     return outer ? own.slice(0, -1) : own;
   });
 
+/** The field around `field`: the next one out on its axis (null: none). */
+export function fieldAround(p: PivotInfo | null, field: number | undefined): number | null {
+  if (!p || field === undefined) return null;
+  for (const axis of [p.rows, p.cols]) {
+    const own = axis.filter((f) => f >= 0);
+    if (own.includes(field)) return own[own.indexOf(field) - 1] ?? null;
+  }
+  return null;
+}
+
 /** The fields that can be grouped: columns of dates or numbers, not calculated ones. */
 export const canGroupField = (p: PivotInfo, field: number): boolean => {
   const f = p.fields[field];

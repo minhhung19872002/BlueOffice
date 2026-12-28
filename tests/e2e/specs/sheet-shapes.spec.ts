@@ -97,7 +97,7 @@ test('pictures and shapes of a file: select, move, size, order and delete', asyn
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
   // Group and Order are menus of their own.
-  await expect(menu.getByRole('menuitem')).toHaveCount(8);
+  await expect(menu.getByRole('menuitem')).toHaveCount(10);
   await page.keyboard.press('Escape');
 
   // Saved and opened again: the picture is where it was put.

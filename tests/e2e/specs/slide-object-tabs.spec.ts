@@ -326,7 +326,8 @@ test('Select Data and the Format tab of a chart: range, series, fill, outline, r
   await expect(page.getByTestId('handle-rot')).toHaveCount(0);
   await page.getByTestId('chart-element-box').selectOption('chartArea');
   await page.getByTestId('chart.shapeEffects-menu').click();
-  await cmd(page, 'chart.shadow.on').click();
+  await page.locator('[data-flyout="shadow"]').click();
+  await page.getByTestId('flyout-side').locator('[data-tile="45"]').click();
   await expect.poll(chart).toMatch(/<\/c:chart><c:spPr>[\s\S]*outerShdw/);
   await page.getByTestId('chart.textEffects-menu').click();
   await cmd(page, 'chart.textShadow.on').click();

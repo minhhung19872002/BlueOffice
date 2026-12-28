@@ -222,8 +222,8 @@ impl Fx {
             return;
         };
         self.behind(&all, bounds, out);
-        for (c, (polygons, line)) in drawn.into_iter().zip(shapes) {
-            self.wear(c, &polygons, line, out);
+        for (c, (polygons, line)) in drawn.into_iter().zip(&shapes) {
+            self.wear(c, polygons, *line, out);
         }
         if let Some(s) = self.shadow.as_ref().filter(|s| s.inner) {
             for p in &all {

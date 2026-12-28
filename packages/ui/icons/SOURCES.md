@@ -550,12 +550,16 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `page.themeEffects` | Bluestar — tự vẽ (`custom.tsx` ColorThemeEffects) |
 | `page.themeFonts` | Bluestar — tự vẽ (`custom.tsx` ColorThemeFonts) |
 | `page.themes` | Bluestar — tự vẽ (`custom.tsx` ColorSheetThemes) |
+| `paste.formats` | Bluestar — tự vẽ (`custom.tsx` ColorPasteFormats) |
+| `paste.formulas` | Bluestar — tự vẽ (`custom.tsx` ColorPasteFormulas) |
 | `paste.keep` | Bluestar — tự vẽ (`custom.tsx` ColorPasteKeep) |
 | `paste.link` | Bluestar — tự vẽ (`custom.tsx` ColorPasteLink) |
 | `paste.merge` | Bluestar — tự vẽ (`custom.tsx` ColorPasteMerge) |
 | `paste.picture` | Bluestar — tự vẽ (`custom.tsx` ColorPastePicture) |
 | `paste.styles` | Bluestar — tự vẽ (`custom.tsx` ColorPasteStyles) |
 | `paste.text` | Bluestar — tự vẽ (`custom.tsx` ColorPasteText) |
+| `paste.transpose` | Bluestar — tự vẽ (`custom.tsx` ColorPasteTranspose) |
+| `paste.values` | Bluestar — tự vẽ (`custom.tsx` ColorPasteValues) |
 | `picture.position` | Lucide (ISC) `Image` |
 | `pivot.calculatedField` | Lucide (ISC) `Sigma` |
 | `pivot.calculatedItem` | Lucide (ISC) `Sigma` |

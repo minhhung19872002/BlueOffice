@@ -63,6 +63,7 @@ import { equationMenu, shapeEquations, SheetEquationDialog, type EquationBox } f
 import { clickTab, forOneSheet, groupable, groupedSheetHost, SheetGroup } from './sheetGroup';
 import { cellPlace, registerGridCommands } from './gridCommands';
 import { menuSpec, sheetMenuLookup } from './sheetMenus';
+import { dressMenu, pasteWays } from './sheetMenuKeys';
 import { useLockKeys } from './lockKeys';
 import { PasteNameDialog } from './pasteName';
 import {
@@ -211,7 +212,9 @@ import {
   MiniToolbar,
   MoreColorsHost,
   registryMenuLookup,
+  menuSearch,
   resolveMenu,
+  type PasteWay,
   ribbonMenuLookup,
   type SheetMenuContext,
   BackgroundRemovalMode,
@@ -547,7 +550,13 @@ import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilte
 import { hexOf, SheetColorMenu, SheetRoot, useSheetTheme } from './themeColor';
 import { NameList } from './NameList';
 import { useChartFormatTab } from './chartFormatTab';
-import { axisFields, canGroupField, detailFields, registerPivotCommands } from './pivotCommands';
+import {
+  axisFields,
+  canGroupField,
+  detailFields,
+  fieldAround,
+  registerPivotCommands,
+} from './pivotCommands';
 import { PivotDetailDialog, PivotOptionsDialog, PivotPagesDialog } from './pivotOptions';
 import { lastMargins } from './lastMargins';
 import { useObjectPick } from './objectPick';
@@ -571,6 +580,12 @@ import { PIVOT_STYLE_OPTIONS, pivotTabs, tableDesignTab } from './contextTabs';
 import { ConnectionsDialog, RecentSourcesDialog } from './connections';
 import { ForecastDialog } from './forecast';
 import { LinkDialog, linkCommands, type CellLink } from './hyperlinks';
+import {
+  AssignMacroDialog,
+  ObjectLinks,
+  registerObjectCommands,
+  type ObjectDialog,
+} from './objectLinks';
 import { OutlineBar, outlineBarSize } from './outlineBar';
 import {
   PivotDialog,
@@ -786,6 +801,14 @@ const MENU_ICONS = new Set([
   'chart.selectData',
   'data.fromTable',
 ]);
+/** The pictures of Paste Options. */
+const PASTE_ICONS: Readonly<Record<string, string>> = {
+  'edit.pasteValues': 'paste.values',
+  'edit.pasteFormulas': 'paste.formulas',
+  'edit.pasteTranspose': 'paste.transpose',
+  'edit.pasteFormats': 'paste.formats',
+  'edit.pasteLink': 'paste.link',
+};
 /** Commands that ask first: their names end in dots in the context menus. */
 const MENU_ASKS = new Set([
   'cells.insert',
@@ -1010,6 +1033,7 @@ type DialogState =
   /** Create table: its range and whether the first row holds the names. */
   | { kind: 'table'; range: string; headers: boolean; style?: string; query?: boolean }
   | { kind: 'link'; row: number; col: number; link: CellLink | null; text: string; locked: boolean }
+  | ObjectDialog
   | { kind: 'recentSources' }
   | { kind: 'connections' }
   | { kind: 'forecast'; range: SheetRange; info: ForecastInfo }
@@ -2696,7 +2720,13 @@ function SheetEditorInner({
     const pictures = shapeObjects.filter((o) => o.object === 'picture').length;
     const text = shapeObjects.filter((o) => o.takesText).length;
     const drawn = shapeObjects.filter((o) => o.kind === 'shapeGroup').length;
-    return { pictures, shapes: drawn - pictures, text };
+    return {
+      pictures,
+      shapes: drawn - pictures,
+      text,
+      group: shapeObjects.some((o) => o.group),
+      link: shapeObjects[0]?.link ?? null,
+    };
   }, [shapeObjects]);
   const objectsTurn = shapeObjects.every((o) => o.kind === 'shapeGroup' && o.turns !== false);
   /** The shape the next drag over the cells draws. */
@@ -3148,6 +3178,7 @@ function SheetEditorInner({
   );
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());
+  const [objectLinks] = useState(() => new ObjectLinks());
   const goToRange = useCallback((to: SheetGoTo) => gridLink.show(to.sheet, [to]), [gridLink]);
   const spellShow = useCallback(
     (s: number, row: number, col: number) =>
@@ -4628,11 +4659,18 @@ function SheetEditorInner({
     const popup = (kind: string, id: string) => async () => setMenu({ kind, ...anchorOf(id) });
 
     // File
-    add('file.new', async (s) => {
-      const name = `${t('sheetEditor.untitled')}.xlsx`;
-      if (!(await leaving.ask())) return;
-      if (await load(() => s.host.newWorkbook(name), name)) saveState.reset(true);
-    });
+    add(
+      'file.new',
+      async (s) => {
+        // On the desktop every workbook has its own window.
+        if (platform.kind === 'desktop' && s.hasWorkbook)
+          return platform.window.openNew('?app=sheet&start=1&new=1').catch(fail);
+        const name = `${t('sheetEditor.untitled')}.xlsx`;
+        if (!(await leaving.ask())) return;
+        if (await load(() => s.host.newWorkbook(name), name)) saveState.reset(true);
+      },
+      { shortcut: 'Ctrl+N' },
+    );
     add(
       'file.open',
       async () => {
@@ -5642,6 +5680,7 @@ function SheetEditorInner({
     add(
       'insert.link',
       async (s) => {
+        if (s.shapes.length) return reg.execute('shape.link', s);
         const { row, col } = s.selection.active;
         const [link, cell] = await Promise.all([
           s.host.exec<CellLink | null>({ cmd: 'hyperlink', sheet: s.sheet, row, col }),
@@ -5654,8 +5693,17 @@ function SheetEditorInner({
         // The dialog shows the text, without the apostrophe that marks it as one.
         setDialog({ kind: 'link', row, col, link, text: input.replace(/^'/, ''), locked });
       },
-      { shortcut: 'Ctrl+K', ...has },
+      // A chart takes no link.
+      {
+        shortcut: 'Ctrl+K',
+        isEnabled: (s) => s.hasWorkbook && (s.chart === null || s.shapes.length > 0),
+      },
     );
+    registerObjectCommands(add, {
+      exec: (cmd) => exec(cmd),
+      open: (d) => setDialog(d),
+      follow: gridLink.followLink,
+    });
     add('insert.table', (s) => askTable(rangeOf(s.selection)), { shortcut: 'Ctrl+T', ...has });
     registerSparklineCommands(add, {
       range: rng,
@@ -5720,19 +5768,21 @@ function SheetEditorInner({
       const outer = [...activePivot.rows.slice(0, -1), ...activePivot.cols.slice(0, -1)];
       return outer.includes(f) ? f : null;
     };
-    // The innermost field has nothing below it yet: Expand asks for the field to add there.
-    const innermost = () =>
+    const onAxis = () =>
       !!activePivot &&
       activeField?.field !== undefined &&
-      axisFields(activePivot).includes(activeField.field) &&
-      detailFields(activePivot).length > 0;
+      axisFields(activePivot).includes(activeField.field);
+    // The innermost field has nothing below it yet: Expand asks for the field to add there.
+    const innermost = () => !!activePivot && onAxis() && detailFields(activePivot).length > 0;
     for (const state of ['expand', 'collapse'] as const) {
       add(
         `pivot.${state}Field`,
         async (s) => {
-          const f = outerField();
+          const f =
+            outerField() ??
+            (state === 'collapse' ? fieldAround(activePivot, activeField?.field) : null);
           if (f !== null) await drill(s.selection.active, state, f);
-          else if (activePivot && innermost())
+          else if (state === 'expand' && activePivot && innermost())
             setDialog({
               kind: 'pivotDetail',
               pivot: activePivot,
@@ -5741,7 +5791,8 @@ function SheetEditorInner({
         },
         {
           isEnabled: (s) =>
-            s.pivot !== null && (outerField() !== null || (state === 'expand' && innermost())),
+            s.pivot !== null &&
+            (outerField() !== null || (state === 'collapse' ? onAxis() : innermost())),
         },
       );
     }
@@ -8309,11 +8360,18 @@ function SheetEditorInner({
         if (!had) selectShapes([...picks, id]);
         shapeSel.grab(e, id, () => had && selectShapes(picks.filter((i) => i !== id)));
       } else {
+        const link = had || id < 0 ? null : await objectLinks.of(host, sheet, revision, id);
         if (!had) {
           selectShapes([id]);
-          holdShapeKeys();
+          if (!link) holdShapeKeys();
         }
-        shapeSel.grab(e, id, () => had && picks.length > 1 && selectShapes([id]));
+        shapeSel.grab(e, id, () => {
+          if (link) {
+            // A click on an object with a link follows it; Ctrl or the right button selects.
+            clearShape();
+            void openLinkTo(link);
+          } else if (had && picks.length > 1) selectShapes([id]);
+        });
       }
       focusInput();
     } else if (hit.kind === 'smartArt') {
@@ -8601,6 +8659,10 @@ function SheetEditorInner({
     hovering.current = true;
     try {
       const hit = await hitAt(e);
+      const link =
+        host && hit?.kind === 'shape' && !picks.includes(hit.index)
+          ? await objectLinks.of(host, sheet, revision, hit.index)
+          : null;
       setCursor(
         hit?.kind === 'columnEdge'
           ? 'col-resize'
@@ -8609,7 +8671,9 @@ function SheetEditorInner({
             : hit?.kind === 'filterButton' || hit?.kind === 'chart' || hit?.kind === 'smartArt'
               ? 'pointer'
               : hit?.kind === 'shape'
-                ? 'move'
+                ? link
+                  ? 'pointer'
+                  : 'move'
                 : painter
                   ? 'copy'
                   : 'cell',
@@ -8652,11 +8716,11 @@ function SheetEditorInner({
   };
 
   // Mouse-up ends drags anywhere on the page.
-  /** Opens the link of a cell: a place of the workbook or an address (the platform checks it). */
-  const followLink = async (row: number, col: number) => {
-    const link = await host
-      ?.exec<CellLink | null>({ cmd: 'hyperlink', sheet, row, col })
-      .catch(() => null);
+  /** Opens a link: a place of the workbook or an address (the platform checks it). */
+  const openLinkTo = async (
+    link: Omit<CellLink, 'display'> | null | undefined,
+    { row, col } = selection.active,
+  ) => {
     if (link?.target) {
       await platform.shell
         .openExternal?.(link.target)
@@ -8669,6 +8733,11 @@ function SheetEditorInner({
       else setStatus(t('sheetLink.refused', { target: link.location }));
     }
   };
+  const followLink = async (row: number, col: number) =>
+    openLinkTo(
+      await host?.exec<CellLink | null>({ cmd: 'hyperlink', sheet, row, col }).catch(() => null),
+      { row, col },
+    );
   useEffect(() => {
     gridLink.attach({
       selectRanges,
@@ -8683,6 +8752,7 @@ function SheetEditorInner({
       type: (s, text) => proposeFormula(s.selection.active, text, text.length, text.length),
       pickList: openPickList,
       openLink: (row, col) => followLink(row, col),
+      followLink: (link) => openLinkTo(link),
       selectSheet: (by) => {
         const tabs = groupable(info?.sheets ?? []);
         const now = grouped.length > 1 ? grouped : [sheet];
@@ -9804,23 +9874,6 @@ function SheetEditorInner({
     e && id === 'insert.link' && gridLink.place()?.link
       ? { ...e, label: t('contextMenu.editLink') }
       : e;
-  const sheetMenu = useContextMenu<SheetMenu>(
-    t('contextMenu.label'),
-    (m) =>
-      resolveMenu(menuSpec(SHEET_MENUS[m.context], m.context, viewMode !== 'normal'), (id) =>
-        // Only where there is something to do.
-        (id === 'equation.edit' && !shapeEquation) || (id === 'shape.editText' && shapeEquation)
-          ? undefined
-          : id === 'sheet.tabColor'
-            ? {
-                id,
-                label: t('contextMenu.tabColor'),
-                onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
-              }
-            : linkLook(id, sideLookup(id)),
-      ),
-    focusInput,
-  );
   const miniItems: RibbonItem[] = mini
     ? (() => {
         const items = ribbonTabs[0]?.groups.flatMap((g) => g.items) ?? [];
@@ -9861,6 +9914,46 @@ function SheetEditorInner({
       ],
     },
   ];
+  const pasteWay = (id: string): PasteWay[] => {
+    const e = sideLookup(id);
+    return e
+      ? [
+          {
+            id,
+            label: e.label,
+            icon: <Icon name={PASTE_ICONS[id] ?? 'edit.paste'} size={20} />,
+            onSelect: e.onSelect,
+          },
+        ]
+      : [];
+  };
+  const menuLines = (m: SheetMenu) =>
+    resolveMenu(menuSpec(SHEET_MENUS[m.context], m.context, viewMode !== 'normal'), (id) =>
+      // Only where there is something to do.
+      (id === 'equation.edit' && !shapeEquation) || (id === 'shape.editText' && shapeEquation)
+        ? undefined
+        : id === 'sheet.tabColor'
+          ? {
+              id,
+              label: t('contextMenu.tabColor'),
+              onSelect: () => setTabMenu({ sheet: m.sheet ?? sheet, x: m.x, y: m.y }),
+            }
+          : linkLook(id, sideLookup(id)),
+    );
+  const sheetMenu = useContextMenu<SheetMenu>(
+    t('contextMenu.label'),
+    (m) =>
+      dressMenu(menuLines(m), {
+        heading: t('docCtx.pasteOptions'),
+        icon: <Icon name="edit.paste" size={16} />,
+        ways: pasteWays(m.context, !!copyMark && !copyMark.cut).flatMap(pasteWay),
+      }),
+    focusInput,
+    menuSearch(searchTabs, {
+      placeholder: t('docCtx.searchMenus'),
+      noResults: t('commandSearch.noResults'),
+    }),
+  );
 
   const r = rangeOf(selection);
   const pageSelection = useMemo(
@@ -12247,6 +12340,44 @@ function SheetEditorInner({
               cmd: 'batch',
               cmds: linkCommands(sheet, dialog.row, dialog.col, link, text),
             });
+          }}
+        />
+      )}
+      {dialog?.kind === 'objectLink' && (
+        <LinkDialog
+          object
+          link={dialog.link}
+          text=""
+          textLocked
+          sheets={info?.sheets.map((x) => x.name) ?? []}
+          onClose={common.onClose}
+          onRemove={() => {
+            common.onClose();
+            void exec({
+              cmd: 'setShapeLink',
+              sheet: dialog.on.sheet,
+              indexes: dialog.on.indexes,
+            });
+          }}
+          onApply={(link) => {
+            common.onClose();
+            void exec({
+              cmd: 'setShapeLink',
+              sheet: dialog.on.sheet,
+              indexes: dialog.on.indexes,
+              ...link,
+            });
+          }}
+        />
+      )}
+      {dialog?.kind === 'assignMacro' && (
+        <AssignMacroDialog
+          names={dialog.names}
+          name={dialog.name}
+          onClose={common.onClose}
+          onApply={(name) => {
+            common.onClose();
+            void exec({ cmd: 'assignMacro', ...dialog.on, name });
           }}
         />
       )}

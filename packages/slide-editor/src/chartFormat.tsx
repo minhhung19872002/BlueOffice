@@ -11,7 +11,7 @@ import type {
 } from '@blueoffice/platform';
 import { Icon, StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
-import { DASHES } from './format/fields';
+import { DASHES, dashFace } from './format/dashes';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
 import { EffectsMenu } from './fxMenus';
 import styles from './ribbonTabs.module.css';
@@ -134,14 +134,7 @@ function LineDashes({
           data-testid={`chart-dash-${id}`}
           onClick={() => onPick(id)}
         >
-          <svg width="120" height="12" aria-hidden="true">
-            <path
-              d="M0 6h120"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeDasharray={dash.replace(/\d+/g, (n) => String(Number(n) * 2)) || undefined}
-            />
-          </svg>
+          {dashFace(dash, 120)}
         </button>
       ))}
     </div>
@@ -441,32 +434,26 @@ export function chartStyleGroups(c: ChartStyleContext, element: string): RibbonG
             </>
           ),
         ),
-        drop(
-          'chart.shapeEffects',
-          t('slideRibbon.shapeEffects'),
-          'slide.effects',
-          [],
-          {
-            size: 'small',
-            labelled: true,
-            enabled: !!look,
-            menuContent: (close) => (
-              <EffectsMenu
-                c={{
-                  t,
-                  palette: c.palette,
-                  exec: () => undefined,
-                  run: (cmd) => {
-                    const change = chartEffectOf(cmd);
-                    if (change) send(chartLookPatch(element, change));
-                  },
-                }}
-                of="chart"
-                close={close}
-              />
-            ),
-          },
-        ),
+        drop('chart.shapeEffects', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
+          size: 'small',
+          labelled: true,
+          enabled: !!look,
+          menuContent: (close) => (
+            <EffectsMenu
+              c={{
+                t,
+                palette: c.palette,
+                exec: () => undefined,
+                run: (cmd) => {
+                  const change = chartEffectOf(cmd);
+                  if (change) send(chartLookPatch(element, change));
+                },
+              }}
+              of="chart"
+              close={close}
+            />
+          ),
+        }),
       ],
     },
     {

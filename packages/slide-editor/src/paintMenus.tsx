@@ -18,13 +18,12 @@ import { Icon, requestMoreColors } from '@blueoffice/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Flyout, type FlyoutEntry } from './flyout';
 import styles from './flyout.module.css';
+import { DASHES, dashFace } from './format/dashes';
 import {
-  DASHES,
   PICTURE,
   PRESET_GRADIENTS,
   TILE,
   TextureTiles,
-  dashFace,
   gradientCss,
 } from './format/FormatShapePane';
 import { ShapeColorMenu } from './format/ShapeColorMenu';

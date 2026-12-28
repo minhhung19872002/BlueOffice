@@ -21348,7 +21348,12 @@
       },
       "shape": {
         "altText": "Alt Text…",
-        "formatPane": "Format Object…"
+        "formatPane": "Format Object…",
+        "link": "Hyperlink…",
+        "openLink": "Open Hyperlink",
+        "removeLink": "Remove Hyperlink",
+        "assignMacro": "Assign Macro…",
+        "setDefault": "Set as Default Shape"
       },
       "menu": {
         "sort": "Sort",
@@ -26662,6 +26667,16 @@
       "title": "Paste Name",
       "names": "Names of the workbook",
       "list": "Write the List"
+    }
+  },
+  "sheetObjects": {
+    "macro": {
+      "title": "Assign Macro",
+      "never": "The macro is saved with the object. BlueSheet never runs macros.",
+      "name": "Macro name:",
+      "list": "Macros in this workbook:",
+      "none": "This workbook has no macros. You can type the name of one you will add later.",
+      "remove": "Remove Macro"
     }
   }
 }

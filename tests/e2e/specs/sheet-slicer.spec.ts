@@ -43,6 +43,8 @@ test('BlueSheet: a table slicer filters the table rows', async ({ page }) => {
   await confirmCreateTable(page);
   await goTo(page, 'A2');
   await page.locator('[data-command="insert.slicer"]').click();
+  await page.getByTestId('frame-field-0').check();
+  await page.getByTestId('frame-insert-ok').click();
   const slicer = page.getByTestId('slicer');
   await expect(slicer).toBeVisible();
   await expect(slicer.getByRole('button', { name: 'Bắc' })).toHaveAttribute('aria-pressed', 'true');

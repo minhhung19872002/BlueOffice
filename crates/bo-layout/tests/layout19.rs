@@ -80,3 +80,29 @@ fn a_list_label_lifts_the_line_once() {
     assert!(lifts[0] > 5.0, "{lifts:?}");
     assert!(lifts.iter().all(|&l| near(l, lifts[0])), "{lifts:?}");
 }
+
+/// Text in Aptos drawn with Carlito is as wide as Aptos is on average, not as Carlito.
+#[test]
+fn text_of_a_stand_in_font_is_widened() {
+    let width = |family: &str| {
+        let props = RunProps {
+            font: Some(family.into()),
+            size: Some(HalfPoints(24)),
+            ..RunProps::default()
+        };
+        let text = "the quick brown fox jumps over the lazy dog";
+        let p = Paragraph::new(ParaProps::default(), vec![Run::text(text, props)]);
+        let doc = Document {
+            sections: vec![Section::new(vec![Block::Paragraph(p)])],
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        l.pages[0].lines[0]
+            .fragments
+            .iter()
+            .map(|f| f.width)
+            .sum::<f32>()
+    };
+    let factor = width("Aptos") / width("Calibri");
+    assert!((factor - 1.043).abs() < 0.002, "{factor}");
+}

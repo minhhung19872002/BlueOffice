@@ -48,6 +48,8 @@ export const MARGINS: Record<string, [number, number, number, number]> = {
   narrow: [720, 720, 720, 720],
   moderate: [1440, 1440, 1080, 1080],
   wide: [1440, 1440, 2880, 2880],
+  // Facing pages: inside and outside instead of left and right.
+  mirrored: [1440, 1440, 1800, 1440],
 };
 
 function unitOf(language: string) {

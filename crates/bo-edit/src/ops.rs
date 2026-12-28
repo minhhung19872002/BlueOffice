@@ -131,6 +131,20 @@ pub enum Op {
         /// New settings.
         new: bo_model::PagesSettings,
     },
+    /// Replace one header or footer of section `index` (§17.10.5 headerReference); `None`: the
+    /// section has none of its own.
+    HeaderFooter {
+        /// Section.
+        index: usize,
+        /// Header, or footer.
+        header: bool,
+        /// First page, even pages or the others.
+        variant: crate::section::HfVariant,
+        /// Previous content.
+        old: Option<Vec<Block>>,
+        /// New content.
+        new: Option<Vec<Block>>,
+    },
     /// Replace the default tab stop interval (§17.15.1.25 defaultTabStop; `None`: 720).
     DefaultTabStop {
         /// Previous interval.
@@ -226,6 +240,19 @@ impl Op {
                 old: *new,
                 new: *old,
             },
+            Op::HeaderFooter {
+                index,
+                header,
+                variant,
+                old,
+                new,
+            } => Op::HeaderFooter {
+                index: *index,
+                header: *header,
+                variant: *variant,
+                old: new.clone(),
+                new: old.clone(),
+            },
             Op::DefaultTabStop { old, new } => Op::DefaultTabStop {
                 old: *new,
                 new: *old,
@@ -275,6 +302,7 @@ impl Op {
             {
                 changes.mark_headers(*index);
             }
+            Op::HeaderFooter { index, .. } => changes.mark_headers(*index),
             // §17.15.1.35 evenAndOddHeaders only selects which header a page shows.
             Op::EvenAndOddHeaders { .. } => changes.mark_headers(0),
             // Data parts are not laid out (bound controls change through `Blocks`).
@@ -386,6 +414,25 @@ impl Op {
                     return Err(EditError::Conflict);
                 }
                 doc.pages = *new;
+            }
+            Op::HeaderFooter {
+                index,
+                header,
+                variant,
+                old,
+                new,
+            } => {
+                let s = doc.sections.get_mut(*index).ok_or(EditError::BadPath)?;
+                let set = if *header {
+                    &mut s.headers
+                } else {
+                    &mut s.footers
+                };
+                let slot = crate::section::hf_slot_mut(set, *variant);
+                if *slot != *old {
+                    return Err(EditError::Conflict);
+                }
+                slot.clone_from(new);
             }
             Op::DefaultTabStop { old, new } => {
                 if doc.default_tab_stop != *old {

@@ -188,6 +188,11 @@ pub enum TableEdit {
     },
     /// Delete the selected cells; the following cells shift left.
     DeleteCell,
+    /// Empty cells where the selected ones are; these and the ones below shift down, into as
+    /// many new rows at the end.
+    InsertCellDown,
+    /// Delete the selected cells; the ones below them shift up.
+    DeleteCellUp,
     /// Delete the whole table.
     DeleteTable,
     /// Merge the selected cells into one (gridSpan / vMerge).
@@ -545,6 +550,28 @@ fn empty_cell(like: &Cell, cols: u32, width: Option<Twips>) -> Cell {
     Cell {
         props,
         blocks: vec![Block::Paragraph(empty_para_like(like))],
+    }
+}
+
+/// The cells of row `to` in the grid columns `g0..=g1` take the content of those of row `from`
+/// (`None`: they become empty) and keep their own width.
+fn shift_cells(t: &mut Table, to: usize, from: Option<usize>, (g0, g1): (usize, usize)) {
+    let places: Vec<(usize, usize)> = starts(&t.rows[to])
+        .into_iter()
+        .enumerate()
+        .filter(|&(i, s)| s <= g1 && s + span(&t.rows[to].cells[i]) > g0)
+        .collect();
+    for (i, s) in places {
+        let above = from.and_then(|r| {
+            let row = &t.rows[r];
+            cell_covering(row, s).map(|j| row.cells[j].clone())
+        });
+        let old = &t.rows[to].cells[i];
+        let mut new = above.unwrap_or_else(|| empty_cell(old, old.props.grid_span, None));
+        new.props.grid_span = old.props.grid_span;
+        new.props.width = old.props.width;
+        new.props.v_merge = None;
+        t.rows[to].cells[i] = new;
     }
 }
 
@@ -1242,7 +1269,7 @@ impl Session {
                     let n = old.rows.len().saturating_sub(1);
                     return self.track_delete_cells(&at, old, (0, n), (g0, g1));
                 }
-                TableEdit::DeleteCell => {
+                TableEdit::DeleteCell | TableEdit::DeleteCellUp => {
                     return self.track_delete_cells(&at, old, (r0, r1), (g0, g1));
                 }
                 TableEdit::MergeCells => {
@@ -1423,6 +1450,30 @@ impl Session {
                 } else {
                     let r = at.row.min(t.rows.len() - 1);
                     caret = Some((r, at.cell.min(t.rows[r].cells.len().saturating_sub(1))));
+                }
+            }
+            TableEdit::InsertCellDown => {
+                let n = r1 - r0 + 1;
+                let Some(last) = t.rows.last().cloned() else {
+                    return Ok(self.selection);
+                };
+                for _ in 0..n {
+                    let mut row = last.clone();
+                    row.cells = (row.cells.iter())
+                        .map(|c| empty_cell(c, c.props.grid_span, None))
+                        .collect();
+                    t.rows.push(row);
+                }
+                for r in (r0..t.rows.len()).rev() {
+                    let from = (r >= r0 + n).then(|| r - n);
+                    shift_cells(&mut t, r, from, (g0, g1));
+                }
+            }
+            TableEdit::DeleteCellUp => {
+                let n = r1 - r0 + 1;
+                for r in r0..t.rows.len() {
+                    let from = (r + n < t.rows.len()).then_some(r + n);
+                    shift_cells(&mut t, r, from, (g0, g1));
                 }
             }
             TableEdit::DeleteTable => remove_table = true,
@@ -1783,6 +1834,8 @@ impl Session {
                 | TableEdit::DeleteRow
                 | TableEdit::DeleteColumn
                 | TableEdit::DeleteCell
+                | TableEdit::InsertCellDown
+                | TableEdit::DeleteCellUp
                 | TableEdit::MergeCells
                 | TableEdit::SplitCell
                 | TableEdit::Sort { .. }

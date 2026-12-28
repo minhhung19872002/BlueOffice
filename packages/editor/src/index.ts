@@ -217,7 +217,7 @@ export {
 } from './print/PrintPanel';
 export { filePlace, type FilePlaceAccess } from './FilePlace';
 export { PageTiles, type PageTilesProps } from './print/PageTiles';
-export { PrintPicture, PrintTile } from './print/PrintTile';
+export { lengthText, PrintPicture, PrintTile } from './print/PrintTile';
 export { PrintMargins, type MarginSide, type PageMargins } from './print/PrintMargins';
 // Read aloud shared with BlueSheet / BlueSlide (CORE-LANG-003).
 export {

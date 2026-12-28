@@ -7,7 +7,8 @@
 use std::fmt;
 
 use crate::ast::{
-    BinaryOp, Expr, UnaryOp, PERCENT_PRECEDENCE, PREFIX_PRECEDENCE, SPILL_PRECEDENCE,
+    BinaryOp, Expr, StructItem, StructRef, UnaryOp, PERCENT_PRECEDENCE, PREFIX_PRECEDENCE,
+    SPILL_PRECEDENCE,
 };
 use crate::lexer::{Lexer, Tok, Token};
 use crate::reference::{RefKind, Reference};
@@ -277,7 +278,10 @@ impl Parser {
             Tok::Struct(s) => Expr::Structured(s),
             Tok::Func(name) => {
                 self.expect(&Tok::LParen, "expected '('")?;
-                let args = self.args()?;
+                let mut args = self.args()?;
+                if name == "LAMBDA" {
+                    name_optional(&mut args);
+                }
                 Expr::Call { name, args }
             }
             Tok::LParen => {
@@ -381,6 +385,30 @@ impl Parser {
             }
         }
     }
+}
+
+/// The optional parameters of a `LAMBDA`, `[name]`, read as columns of the table around the
+/// cell, become names with their brackets.
+fn name_optional(args: &mut [Expr]) {
+    let Some((_, params)) = args.split_last_mut() else {
+        return;
+    };
+    for p in params {
+        let Expr::Structured(StructRef { table: None, items }) = p else {
+            continue;
+        };
+        if let [StructItem::Column(name)] = items.as_slice() {
+            *p = Expr::Name {
+                sheet: None,
+                name: format!("[{name}]"),
+            };
+        }
+    }
+}
+
+/// `name` of an optional parameter written `[name]`.
+pub(crate) fn optional_parameter(name: &str) -> Option<&str> {
+    name.strip_prefix('[')?.strip_suffix(']')
 }
 
 /// Build a binary node, folding `A1:B2`-style ranges written with separate

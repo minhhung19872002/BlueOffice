@@ -5,7 +5,7 @@
 //! * `recommendCharts { sheet, range, width?, height?, limit? }` → `{ shape, charts }`: chart
 //!   types ranked by [`bo_sheet::chart_recommend`] with an SVG preview of each, drawn by the
 //!   shared chart renderer from the chart `insertChart` would insert.
-//! * `recommendPivots { sheet, range, limit? }` → `{ range, fields, records, pivots }`: fields to
+//! * `recommendPivots { sheet, range, limit? }` → `{ sheet, range, fields, records, pivots }`: fields to
 //!   put into rows and values, each with the first lines of the report ([`super::quick_pivot`]).
 //! * `quickAnalysis { sheet, range }` → the data shape, the numeric rows and columns, and
 //!   whether the row below / the column right of the range are free for totals.
@@ -118,8 +118,20 @@ impl SheetEngine {
                 range,
                 limit,
             } => {
-                let r = current_region(self.sheet(sheet)?, range.range());
-                super::quick_pivot::recommend(self.wb()?, sheet, r, limit.unwrap_or(8))
+                let wb = self.wb()?;
+                let ws = self.sheet(sheet)?;
+                let at = range.range().first;
+                // Within a report, its own source is what new reports are made of.
+                let (from, r) = ws
+                    .pivots
+                    .iter()
+                    .find(|p| p.location.contains(at))
+                    .and_then(|p| wb.pivot_caches.iter().find(|c| c.cache_id == p.cache_id))
+                    .and_then(|c| bo_sheet::pivot::cache_source(wb, c))
+                    .unwrap_or_else(|| (sheet, current_region(ws, range.range())));
+                let mut out = super::quick_pivot::recommend(wb, from, r, limit.unwrap_or(8))?;
+                out["sheet"] = json!(from);
+                Ok(out)
             }
             QuickCommand::QuickAnalysis { sheet, range } => {
                 let wb = self.wb()?;

@@ -4,28 +4,36 @@ import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CellPreviewContext } from '../src/cellPreview';
-import { FontNameBox, FontSizeBox, SheetFontsContext } from '../src/fontBoxes';
+import {
+  FontNameBox,
+  FontSizeBox,
+  SheetFontsContext,
+  ThemeFontsContext,
+  type ThemeFonts,
+} from '../src/fontBoxes';
 
 afterEach(cleanup);
 
-const setup = () => {
+const setup = (theme: ThemeFonts | null = null) => {
   const calls = { show: vi.fn(), name: vi.fn(), size: vi.fn(), done: vi.fn() };
   render(
     <I18nextProvider i18n={createI18n('en-US')}>
       <CellPreviewContext.Provider value={calls.show}>
         <SheetFontsContext.Provider value={['Arial', 'Calibri', 'Tahoma']}>
-          <FontNameBox
-            value="Calibri"
-            preview={(fontName) => ({ cmd: 'names', fontName }) as never}
-            onApply={calls.name}
-            onDone={calls.done}
-          />
-          <FontSizeBox
-            value={11}
-            preview={(fontSize) => ({ cmd: 'names', fontSize }) as never}
-            onApply={calls.size}
-            onDone={calls.done}
-          />
+          <ThemeFontsContext.Provider value={theme}>
+            <FontNameBox
+              value="Calibri"
+              preview={(style) => ({ cmd: 'names', ...style }) as never}
+              onApply={calls.name}
+              onDone={calls.done}
+            />
+            <FontSizeBox
+              value={11}
+              preview={(fontSize) => ({ cmd: 'names', fontSize }) as never}
+              onApply={calls.size}
+              onDone={calls.done}
+            />
+          </ThemeFontsContext.Provider>
         </SheetFontsContext.Provider>
       </CellPreviewContext.Provider>
     </I18nextProvider>,
@@ -44,7 +52,7 @@ it('the pointer previews, leaving ends it, a click applies', () => {
   fireEvent.mouseEnter(option('Calibri'));
   expect(calls.show).toHaveBeenLastCalledWith(null);
   fireEvent.click(option('Arial'));
-  expect(calls.name).toHaveBeenCalledExactlyOnceWith('Arial');
+  expect(calls.name).toHaveBeenCalledExactlyOnceWith({ fontName: 'Arial' });
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(calls.done).toHaveBeenCalledOnce();
 });
@@ -66,4 +74,18 @@ it('the arrow keys preview, Escape puts everything back, Enter applies', () => {
   fireEvent.change(box, { target: { value: 'big' } });
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(calls.size).toHaveBeenCalledOnce();
+});
+
+it('the fonts of the theme head the list and follow the theme', () => {
+  const calls = setup({ major: 'Cambria', minor: 'Calibri' });
+  fireEvent.mouseDown(screen.getByTestId('sheet-font-name-open'));
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+    'Cambria (Headings)',
+    'Calibri (Body)',
+    'Arial',
+    'Calibri',
+    'Tahoma',
+  ]);
+  fireEvent.click(screen.getByRole('option', { name: 'Cambria (Headings)' }));
+  expect(calls.name).toHaveBeenCalledExactlyOnceWith({ fontName: 'Cambria', fontScheme: 'major' });
 });

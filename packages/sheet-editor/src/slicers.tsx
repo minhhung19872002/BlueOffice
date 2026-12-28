@@ -695,23 +695,30 @@ function Footer({
 }
 
 /**
- * Insert › Slicer / Timeline for a pivot table: the fields to make frames for (one slicer per
+ * Insert › Slicer / Timeline for a pivot table (Slicer also for a table): the fields to make frames for (one slicer per
  * ticked field; a timeline takes date fields only).
  */
 export function InsertFramesDialog({
   pivot,
+  columns,
   kind,
   onInsert,
   onClose,
 }: {
-  pivot: PivotInfo;
+  /** The report; `null`: the `columns` of a table are offered. */
+  pivot: PivotInfo | null;
+  columns?: readonly string[];
   kind: 'slicer' | 'timeline';
   /** Insert a frame for every field; rejects with the engine's message. */
   onInsert: (fields: number[]) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const fields = kind === 'slicer' ? slicerFields(pivot) : timelineFields(pivot);
+  const fields = !pivot
+    ? (columns ?? []).map((_, i) => i)
+    : kind === 'slicer'
+      ? slicerFields(pivot)
+      : timelineFields(pivot);
   const [picked, setPicked] = useState<number[]>([]);
   const [error, setError] = useState('');
   const ok = async () => {
@@ -749,7 +756,7 @@ export function InsertFramesDialog({
                   setPicked((p) => (e.target.checked ? [...p, i] : p.filter((x) => x !== i)))
                 }
               />
-              {pivot.fields[i]?.column ?? pivot.fields[i]?.name}
+              {pivot ? (pivot.fields[i]?.column ?? pivot.fields[i]?.name) : columns?.[i]}
             </label>
           ))}
         </div>

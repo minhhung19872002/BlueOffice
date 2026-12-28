@@ -219,6 +219,8 @@ pub struct FlatShape {
     /// What a flat shape cannot describe (a chart), drawn as the slide shows it: commands in
     /// points with the shape's box at the origin (only when flattened with fonts).
     pub drawing: Option<bo_render::PageList>,
+    /// The chart in `drawing`, with the colours of the theme its series take in turn.
+    pub chart: Option<Box<(bo_model::sheet::Chart, [u32; 6])>>,
 }
 
 /// A gradient fill (§20.1.8.33 gradFill) with its colours resolved.
@@ -978,6 +980,7 @@ fn node(
                 adjust,
                 vacant: false,
                 drawing: None,
+                chart: None,
             };
             if let Some(fonts) = fonts.as_deref_mut().filter(|_| only_equation(&shape)) {
                 // Drawn as a chart is, for programs that do not show equations.
@@ -1241,12 +1244,18 @@ fn node(
                     let mut commands = Vec::new();
                     super::draw_chart_frame(cx, &chart, r.2, r.3, None, fonts, &mut commands);
                     let (px, py, pw, ph) = place(&frame, r);
+                    let accents = std::array::from_fn(|i| {
+                        let accent = bo_model::slide::Color::scheme(&format!("accent{}", i + 1));
+                        let c = cx.color(&accent, None);
+                        u32::from_be_bytes([0, c.0, c.1, c.2])
+                    });
                     #[allow(clippy::cast_possible_truncation)]
                     out.push(FlatShape {
                         name: f.nv.name.clone(),
                         id: f.nv.id,
                         alt: alt_of(&f.nv),
                         link: link_of(cx, &f.nv.cnv_extra),
+                        chart: Some(Box::new((chart, accents))),
                         geometry: "rect".into(),
                         x: px,
                         y: py,

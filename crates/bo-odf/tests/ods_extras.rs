@@ -324,6 +324,7 @@ fn spaces_of_a_linked_cell_are_outside_its_link() {
             row: 0,
             col: 0,
             formula: None,
+            matrix: None,
             style: None,
             link_title: None,
         }],

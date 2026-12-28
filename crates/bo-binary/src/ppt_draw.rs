@@ -2267,7 +2267,7 @@ pub(crate) mod tests {
             (&out[1].group, &out[1].group_looks),
             (&vec![2000], &vec![look])
         );
-        assert_eq!(out[0].group_looks, Vec::new());
+        assert_eq!(out[0].group_looks, []);
     }
 
     #[test]

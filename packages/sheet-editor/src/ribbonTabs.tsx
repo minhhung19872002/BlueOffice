@@ -5,7 +5,8 @@
  * command; a menu lists the commands that share its subject.
  */
 import { ALIGN_COMMANDS, TURN_COMMANDS } from './arrange';
-import type { DrawState } from '@blueoffice/editor';
+import { lengthText, type DrawState } from '@blueoffice/editor';
+import { lastMargins } from './lastMargins';
 import type { SheetHost, ThemePart } from '@blueoffice/platform';
 import { hasIcon, Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import {
@@ -234,6 +235,8 @@ export const arrangeItems = (b: ReturnType<typeof ribbonButtons>): RibbonItem[] 
 ];
 
 export interface TabContext extends RibbonTools {
+  /** The language measures are written in. */
+  language: string;
   host: SheetHost | null;
   /** The app can look for its own updates. */
   updates: boolean;
@@ -405,6 +408,16 @@ function pageTab(c: TabContext): RibbonTab {
     };
   };
   const props = { sheet: c.sheet, revision: c.revision, exec: c.exec };
+  const own = lastMargins();
+  const widths = ([left, right, top, bottom]: readonly number[]) => {
+    const text = (v = 0) => lengthText(v * 72, c.language);
+    return c.t('print.layout.marginsDetail', {
+      top: text(top),
+      bottom: text(bottom),
+      left: text(left),
+      right: text(right),
+    });
+  };
   return {
     id: 'page',
     label: c.t('sheetEditor.tabPage'),
@@ -419,7 +432,12 @@ function pageTab(c: TabContext): RibbonTab {
         'pageSetup',
         [
           b.drop(b.big('page.margins'), [
-            ...b.menu(...Object.keys(MARGIN_PRESETS).map((x) => `page.${x}`)),
+            ...(own
+              ? [b.make('page.marginsCustom', 'small', { description: widths(own.margins) })]
+              : []),
+            ...Object.entries(MARGIN_PRESETS).map(([x, m]) =>
+              b.make(`page.${x}`, 'small', { description: widths(m) }),
+            ),
             ...b.menu('page.marginsTab'),
           ]),
           b.drop(b.big('page.orientation'), b.menu('page.portrait', 'page.landscape')),
@@ -505,6 +523,7 @@ function formulasTab(c: TabContext): RibbonTab {
   };
   const { host } = c;
   const names = b.named('formulas.useInFormula');
+  const pasteName = b.named('formulas.pasteName');
   const useInFormula: RibbonItem = {
     ...names,
     menuOnly: true,
@@ -518,6 +537,10 @@ function formulasTab(c: TabContext): RibbonTab {
               onPick={(n) => {
                 close();
                 c.insertName(n);
+              }}
+              onMore={() => {
+                close();
+                pasteName.onSelect();
               }}
             />
           ),
@@ -623,7 +646,14 @@ function dataTab(c: TabContext): RibbonTab {
       ]),
       b.group('queries', [
         b.big('data.refreshAll', {
-          menu: b.menu('data.refreshAll', 'data.refresh', 'pivot.refreshAll', 'data.properties'),
+          menu: b.menu(
+            'data.refreshAll',
+            'data.refresh',
+            'data.refreshStatus',
+            'data.cancelRefresh',
+            'pivot.refreshAll',
+            'data.properties',
+          ),
         }),
         b.named('data.queries'),
         b.named('data.properties'),
@@ -806,9 +836,19 @@ function viewTab(c: TabContext): RibbonTab {
             b.make(
               'view.freezePanes',
               'small',
-              c.frozen ? { label: c.t('sheetRibbon.cmd.view.unfreeze') } : undefined,
+              c.frozen
+                ? {
+                    label: c.t('sheetRibbon.cmd.view.unfreeze'),
+                    description: c.t('sheetRibbon.freezeHint.off'),
+                  }
+                : { description: c.t('sheetRibbon.freezeHint.panes') },
             ),
-            ...b.menu('view.freezeTopRow', 'view.freezeFirstCol'),
+            b.make('view.freezeTopRow', 'small', {
+              description: c.t('sheetRibbon.freezeHint.row'),
+            }),
+            b.make('view.freezeFirstCol', 'small', {
+              description: c.t('sheetRibbon.freezeHint.column'),
+            }),
           ]),
           b.named('window.split'),
           b.named('window.hide'),

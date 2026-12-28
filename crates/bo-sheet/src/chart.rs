@@ -1449,7 +1449,25 @@ fn nice_step(range: f64, ticks: f64) -> f64 {
     k * mag
 }
 
+/// A number without a format of its own as the axis, the labels and the data table say it: as a cell of
+/// the format General does (measured: 5.005, 9.333333333, 4.5E+43), small round ones in full
+/// (0.000005).
 fn fmt_num(v: f64, locale: &Locale) -> String {
+    let whole = (v * 1e9).round();
+    if v.abs() < 1e-4 && whole != 0.0 && (v * 1e9 - whole).abs() < 1e-6 {
+        let s = format!("{:.9}", whole / 1e9);
+        return s
+            .trim_end_matches('0')
+            .replace('.', &locale.decimal.to_string());
+    }
+    crate::numfmt::format_general(v, locale)
+}
+
+/// `v` with at most two decimals (shares, bins).
+fn short_num(v: f64, locale: &Locale) -> String {
+    if v.abs() >= 1e11 {
+        return crate::numfmt::format_general(v, locale);
+    }
     let s = if (v - v.round()).abs() < 1e-9 {
         format!("{}", v.round() as i64)
     } else {
@@ -6075,7 +6093,17 @@ mod tests {
             wb.sheets[0].charts[0].plots[0].series[0].values[0],
             Some(99.0)
         );
-        assert_eq!(fmt_num(2.5, &Locale::VI_VN), "2,5");
+        for (v, text) in [
+            (2.5, "2,5"),
+            (5.005, "5,005"),
+            (28.0 / 3.0, "9,333333333"),
+            (0.000_005, "0,000005"),
+            (-0.000_18, "-0,00018"),
+            (4.5e43, "4,5E+43"),
+            (0.0, "0"),
+        ] {
+            assert_eq!(fmt_num(v, &Locale::VI_VN), text);
+        }
         assert_eq!(nice_step(470.0, 5.0), 100.0);
     }
 

@@ -125,9 +125,14 @@ export function registerTableCommands<S extends TableState>(
     totalLabel: () => string;
     openRename: () => void;
     openResize: () => void;
+    openAltText: () => void;
     openTotals: () => void;
     /** Remove Duplicates over the table range. */
     openDedupe: (range: SheetRange) => void;
+    /** The columns to make slicers for. */
+    openSlicers: (table: TableInfo) => void;
+    /** Asks before a step that takes the table (or its query) away. */
+    confirm: (what: 'convert' | 'unlink', run: () => unknown) => void;
   },
 ): void {
   const on = (s: S) => s.hasWorkbook && s.table !== null;
@@ -145,10 +150,13 @@ export function registerTableCommands<S extends TableState>(
     };
   add('tableDesign.rename', async () => deps.openRename(), { isEnabled: on });
   add('tableDesign.resize', async () => deps.openResize(), { isEnabled: on });
+  add('tableDesign.altText', async () => deps.openAltText(), { isEnabled: on });
   add(
     'tableDesign.convert',
     async (s) => {
-      if (s.table) await deps.exec({ cmd: 'tableConvert', sheet: s.sheet, table: s.table.index });
+      const table = s.table?.index;
+      if (table !== undefined)
+        deps.confirm('convert', () => deps.exec({ cmd: 'tableConvert', sheet: s.sheet, table }));
     },
     { isEnabled: on },
   );
@@ -161,13 +169,9 @@ export function registerTableCommands<S extends TableState>(
   );
   add(
     'tableDesign.slicer',
-    (s) =>
-      deps.exec({
-        cmd: 'insertSlicer',
-        sheet: s.sheet,
-        row: s.selection.active.row,
-        col: s.selection.active.col,
-      }),
+    async (s) => {
+      if (s.table) deps.openSlicers(s.table);
+    },
     { isEnabled: (s) => on(s) && !!s.table?.headerRow },
   );
   add('tableDesign.totals', async () => deps.openTotals(), {
@@ -482,6 +486,58 @@ export function TableNameDialog({
             {error}
           </p>
         )}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Table › Alternative Text ([MS-XLSX] `x14:table`): what the table is about. */
+export function TableAltTextDialog({
+  sheet,
+  table,
+  exec,
+  onClose,
+}: {
+  sheet: number;
+  table: TableInfo;
+  exec: (cmd: SheetCommand) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [altTitle, setTitle] = useState(table.altTitle ?? '');
+  const [altText, setText] = useState(table.altText ?? '');
+  const ok = async () => {
+    const r = await exec({ cmd: 'tableUpdate', sheet, table: table.index, altTitle, altText });
+    if (r !== null) onClose();
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('tableDesign.altTitle')}
+      testId="table-alt"
+      width={380}
+      footer={<Footer t={t} onCancel={onClose} onOk={() => void ok()} testId="table-alt-ok" />}
+    >
+      <div className={styles.form}>
+        <label>
+          {t('tableDesign.altName')}
+          <input
+            data-testid="table-alt-title"
+            value={altTitle}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        <label>
+          {t('tableDesign.altText')}
+          <textarea
+            rows={4}
+            data-testid="table-alt-text"
+            value={altText}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        <p className={styles.hint}>{t('tableDesign.altHint')}</p>
       </div>
     </Dialog>
   );

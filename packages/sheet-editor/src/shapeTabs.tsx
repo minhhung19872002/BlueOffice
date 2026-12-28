@@ -448,6 +448,8 @@ export interface ShapeFormat {
   dialogs: ReactNode;
   /** Content of the Format Shape pane. */
   pane: ReactNode;
+  /** Colours of the workbook's theme. */
+  palette: PaletteLoader;
 }
 
 /** The two tabs, their dialogs and the Format Shape pane for the selected objects. */
@@ -916,5 +918,10 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
       ],
     });
   }
-  return { tabs: tabs.length ? tabs : NO_TABS, dialogs: picture.dialogs, pane };
+  return {
+    tabs: tabs.length ? tabs : NO_TABS,
+    dialogs: picture.dialogs,
+    pane,
+    palette: loadPalette,
+  };
 }

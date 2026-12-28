@@ -111,6 +111,8 @@ export interface EditorState {
   fieldCodes: boolean;
   /** Edit Points (`outline`) or Edit Wrap Points of the selected object. */
   pointEdit: 'outline' | 'wrap' | null;
+  /** Gallery the dialog "Save Selection" offers first. */
+  saveGallery: string | null;
   /** Modal dialog. */
   dialog:
     | 'pageSetup'
@@ -122,6 +124,8 @@ export interface EditorState {
     | 'tableProperties'
     | 'insertTable'
     | 'tableSort'
+    | 'insertCells'
+    | 'deleteCells'
     | 'caption'
     | 'crossReference'
     | 'footnotes'
@@ -135,7 +139,6 @@ export interface EditorState {
     | 'equation'
     | 'equationOptions'
     | 'mathAutoCorrect'
-    | 'saveEquation'
     | 'drawGrid'
     | 'field'
     | 'editField'
@@ -159,6 +162,13 @@ export interface EditorState {
     | 'autoCorrect'
     | 'adminFormat'
     | 'pageBorders'
+    | 'fillEffects'
+    | 'compareDocuments'
+    | 'combineDocuments'
+    | 'customColors'
+    | 'customFonts'
+    | 'customSpacing'
+    | 'saveStyleSet'
     | 'watermark'
     | 'saveBlock'
     | 'blocksOrganizer'
@@ -233,6 +243,8 @@ export interface EditorState {
   navPane: 'headings' | 'pages' | 'results' | null;
   /** Open task panes besides navigation (CORE-UI-006), in opening order. */
   taskPanes: DocTaskPane[];
+  /** Compare › Show Source Documents. */
+  sourceDocs: 'original' | 'revised' | 'both' | null;
   /** The Comments pane takes the keyboard for a new comment. */
   writeComment: boolean;
   /** Formatting marks (¶ · →) shown. */
@@ -267,6 +279,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   merge: null,
   panel: null,
   dialog: null,
+  saveGallery: null,
   pointEdit: null,
   painter: 'off',
   fonts: [],
@@ -305,6 +318,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   focusedReader: null,
   navPane: null,
   taskPanes: [],
+  sourceDocs: null,
   writeComment: false,
   showMarks: false,
   gridlines: false,

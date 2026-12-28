@@ -157,6 +157,14 @@ fn page_of_pages(size: u32) -> Vec<Run> {
 fn headers() -> Vec<(&'static str, &'static str, Vec<Block>)> {
     vec![
         (
+            "Đầu trang – Trống",
+            "Một ô giữ chỗ bên trái",
+            vec![block(para(
+                vec![run("[Nhập nội dung]", 20, false, false)],
+                Alignment::Left,
+            ))],
+        ),
+        (
             "Đầu trang – Ba cột",
             "Ba ô giữ chỗ: trái, giữa, phải",
             vec![block(three_parts(
@@ -211,6 +219,14 @@ fn headers() -> Vec<(&'static str, &'static str, Vec<Block>)> {
 
 fn footers() -> Vec<(&'static str, &'static str, Vec<Block>)> {
     vec![
+        (
+            "Chân trang – Trống",
+            "Một ô giữ chỗ bên trái",
+            vec![block(para(
+                vec![run("[Nhập nội dung]", 20, false, false)],
+                Alignment::Left,
+            ))],
+        ),
         (
             "Chân trang – Ba cột",
             "Ba ô giữ chỗ: trái, giữa, phải",
@@ -1247,8 +1263,8 @@ mod tests {
         let parts = parts();
         let count = |g: &str| parts.iter().filter(|p| p.props.gallery == g).count();
         assert_eq!(count("coverPg"), 3);
-        assert_eq!(count("hdrs"), 4);
-        assert_eq!(count("ftrs"), 4);
+        assert_eq!(count("hdrs"), 5);
+        assert_eq!(count("ftrs"), 5);
         assert_eq!(count("pgNumB") + count("pgNumT"), 8);
         assert_eq!(count("pgNumMargins"), 2);
         assert_eq!(count("txtBox"), 3);

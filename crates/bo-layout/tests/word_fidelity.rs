@@ -1659,11 +1659,7 @@ fn autofit_columns_do_not_depend_on_the_alignment() {
         t.props.width = None;
         let l = run(&doc(vec![Block::Table(t)]));
         // Where the text of the second column starts.
-        lines(&l, 0)
-            .iter()
-            .filter(|x| x.source == LineSource::Body(3))
-            .flat_map(|x| x.fragments.iter().map(|f| f.x))
-            .fold(f32::MAX, f32::min)
+        lines(&l, 3)[0].fragments[0].x
     };
     let left = widths(None);
     assert!(near(widths(Some(Alignment::Center)), left));
@@ -1687,14 +1683,7 @@ fn cell_widths_win_over_the_grid() {
             }
         }
         let l = run(&doc(vec![Block::Table(t)]));
-        let x = |i: u32| {
-            lines(&l, 0)
-                .iter()
-                .find(|x| x.source == LineSource::Body(i))
-                .unwrap()
-                .fragments[0]
-                .x
-        };
+        let x = |i: u32| lines(&l, i)[0].fragments[0].x;
         x(2) - x(1)
     };
     assert!((second(None, [2999, 2999]) - 149.95).abs() < 0.01);
@@ -1711,31 +1700,35 @@ fn a_page_does_not_end_inside_a_word() {
     let text = "considerable understanding representatives communication environmental \
                 establishment development international professional administration "
         .repeat(12);
-    let mut seen = 0;
-    for fill in 30..50 {
+    // Whether the last line of the first page and the first line of the second end inside a word.
+    let around = |mode: u16, fill: u32| {
         let mut blocks: Vec<Block> = (0..fill).map(|_| para("f", 0, 0, SINGLE)).collect();
         blocks.push(para(&text, 0, 0, SINGLE));
-        let last = |mode: u16| {
-            let mut d = doc(blocks.clone());
-            d.hyphenation.auto = true;
-            d.compat_mode = Some(mode);
-            let l = run(&d);
-            let ends: Vec<(usize, bool)> = l.pages[0]
-                .lines
-                .iter()
-                .filter(|x| x.source == LineSource::Body(fill))
-                .map(|x| x.fragments.last().is_some_and(|f| f.text.ends_with('-')))
-                .enumerate()
-                .collect();
-            (ends.len(), ends.last().is_some_and(|e| e.1))
+        let mut d = doc(blocks);
+        d.hyphenation.auto = true;
+        d.compat_mode = Some(mode);
+        let l = run(&d);
+        let cut = |x: &Line| x.fragments.last().is_some_and(|f| f.text.ends_with('-'));
+        let of = |page: usize| {
+            let lines = l.pages.get(page)?.lines.iter();
+            Some(
+                lines
+                    .filter(|x| x.source == LineSource::Body(fill))
+                    .map(cut),
+            )
         };
-        let (old, new) = (last(14), last(15));
-        if old.0 >= 4 && old.1 {
-            seen += 1;
-            assert_eq!(new.0, old.0 - 1, "{fill}");
-        } else if old.0 >= 4 {
-            assert_eq!(new, old, "{fill}");
+        Some((of(0)?.last()?, of(1)?.next()?))
+    };
+    let (mut older, mut seen) = (0, 0);
+    for fill in 25..50 {
+        if let Some((true, false)) = around(14, fill) {
+            older += 1;
+        }
+        if let Some((last, moved)) = around(15, fill) {
+            assert!(!last || moved, "{fill}: the page ends inside a word");
+            seen += usize::from(moved);
         }
     }
+    assert!(older > 0, "mode 14 has no such rule");
     assert!(seen > 0);
 }

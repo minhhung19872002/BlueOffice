@@ -382,6 +382,7 @@
       "addins": "Phần bổ trợ"
     },
     "slide": {
+      "selectAll": "Chọn tất cả",
       "new": "Trang chiếu mới",
       "layout": "Bố cục",
       "duplicate": "Nhân bản trang chiếu",
@@ -1155,6 +1156,7 @@
       "newStyle": "Kiểu bảng mới"
     },
     "chart": {
+      "font": "Phông chữ biểu đồ",
       "edit": "Sửa dữ liệu biểu đồ",
       "type": {
         "column": "Đổi thành biểu đồ cột",
@@ -10812,6 +10814,14 @@
     }
   },
   "contextMenu": {
+    "menu_chartData": "Sửa dữ liệu",
+    "menu_changePicture": "Đổi ảnh",
+    "picture_fromFile": "Từ tệp…",
+    "picture_fromClipboard": "Từ bảng tạm",
+    "picture_fromIcon": "Từ biểu tượng…",
+    "table_selectTable": "Chọn bảng",
+    "chart_formatPart": "Định dạng {{part}}…",
+    "quickBar": "Thanh công cụ hình",
     "review_newComment": "Chú thích mới",
     "fields_edit": "Sửa trường…",
     "shape_formatPane": "Định dạng hình…",
@@ -12342,6 +12352,7 @@
       "insert": "Chèn bảng"
     },
     "font": {
+      "theme": "Phông của chủ đề",
       "title": "Phông chữ",
       "face": "Phông",
       "style": "Kiểu",

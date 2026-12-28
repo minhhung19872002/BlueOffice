@@ -71,6 +71,7 @@ import {
   useCustomShortcuts,
   useRibbonCustomization,
   type OpenContextMenu,
+  chartElementName,
   ChartFormatPane,
   registerChartElementCommands,
   SelectDataDialog,
@@ -429,9 +430,11 @@ import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
 import { chartTabs, pictureTab, smartArtTabs, transposed } from './objectTabs';
 import { shapeFormatGroups } from './shapeTab';
-import { BulletsDialog } from './bullets';
+import { BULLETS, BulletsDialog, NUMBERS } from './bullets';
+import { ChartFontDialog } from './chartFont';
 import { CommentMarkers, registerCommentTools, useCommentTools } from './commentTools';
-import { registerMenuCommands, withSubmenus } from './slideMenus';
+import { listLines, registerMenuCommands, withSubmenus } from './slideMenus';
+import { shapeBarItems } from './slideQuickBar';
 import { DrawLayer, registerShapeLibrary, rememberShape, type LineTool } from './shapeLibrary';
 import { ViewDialogs, registerViewTools, useViewTools, windowItems } from './viewTools';
 import { TableLines } from './tableLines';
@@ -923,6 +926,7 @@ function SlideEditorInner({
   const [chartFormatOpen, setChartFormatOpen] = useState(false);
   /** The chart element the Format tab and the pane show. */
   const [chartElement, setChartElement] = useState('chartArea');
+  const [chartFontOpen, setChartFontOpen] = useState(false);
   const [altText, setAltText] = useState<SlideShapeFormat | null>(null);
   /** BlueScript pane (CORE-SCRIPT-001). */
   const [scriptOpen, setScriptOpen] = useState(false);
@@ -3776,6 +3780,11 @@ function SlideEditorInner({
     // History and selection.
     simple('edit.undo', { cmd: 'undo' }, (s) => s.canUndo, 'Ctrl+Z');
     simple('edit.redo', { cmd: 'redo' }, (s) => s.canRedo, 'Ctrl+Y');
+    reg.register({
+      id: 'slide.selectAll',
+      isEnabled: deck,
+      run: () => setSlideSel(Array.from({ length: count }, (_, i) => i)),
+    });
     simple('edit.selectAll', { cmd: 'selectAll' }, deck, 'Ctrl+A');
     // Find (Ctrl+F) and Replace (Ctrl+H) in the texts of the deck.
     reg.register({
@@ -4678,6 +4687,7 @@ function SlideEditorInner({
     const chart = (s: SlideEditorState) => !!s.isChart;
     reg.register({ id: 'chart.edit', isEnabled: chart, run: () => openChart() });
     reg.register({ id: 'chart.changeType', isEnabled: chart, run: () => openChart('type') });
+    reg.register({ id: 'chart.font', isEnabled: chart, run: () => setChartFontOpen(true) });
     reg.register({ id: 'chart.saveTemplate', isEnabled: chart, run: () => setSaveTemplate(true) });
     // These two work on the cells of the open data window.
     const cells = (s: SlideEditorState) => chart(s) && !!s.chartData;
@@ -5600,7 +5610,7 @@ function SlideEditorInner({
         } else if (mod && k === 'd') exec('slide.duplicate');
         else if (mod && !e.shiftKey && k === 'a') {
           // Ctrl+A in the slide panel: every slide.
-          setSlideSel(Array.from({ length: count }, (_, i) => i));
+          exec('slide.selectAll');
         } else if (mod && (up || e.key === 'ArrowDown') && many) {
           const sel = selectedSlides();
           const first = sel[0]!;
@@ -6156,6 +6166,15 @@ function SlideEditorInner({
   const allRibbonTabs = addins.applyTabs(
     withMediaTabs(ribbonTabs, mediaTools.tabs, selectedClip?.kind === 'video'),
   );
+  const listMenu = (kind: 'bullet' | 'number') =>
+    listLines(kind === 'bullet' ? BULLETS : NUMBERS, {
+      now: edit?.format?.bullet,
+      label: (sample) => t('listLibrary.item', { sample }),
+      none: t('slideBullets.none'),
+      more: t('slideBullets.more'),
+      onPick: (bullet) => run({ cmd: 'formatText', format: { kind: 'bullet', bullet } }),
+      onMore: () => exec(kind === 'bullet' ? 'format.bulletsDialog' : 'format.numberingDialog'),
+    });
   // Commands on no tab (Delete…) keep their entry in the context menus.
   const menuLookup = ribbonMenuLookup(
     [...allRibbonTabs, searchOnlyTab(ribbonContext)],
@@ -6166,7 +6185,13 @@ function SlideEditorInner({
       (id) => exec(id),
     ),
   );
-  const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), (m) => {
+  /** The small toolbar: over selected text, or over the menu of a shape. */
+  const [mini, setMini] = useState<{ x: number; y: number; shape?: boolean } | null>(null);
+  const menuClosed = () => {
+    // A click in the bar closes the menu only.
+    if (!document.querySelector('[data-testid="mini-toolbar"]:hover')) setMini(null);
+  };
+  const resolveSlideMenu = (m: SlideMenu) => {
     const onLink = !!linkOf(m.action);
     const copied = ctrl.shapesCopy;
     const onTabs = allRibbonTabs.flatMap((tb) => tb.groups.flatMap((g) => g.items));
@@ -6177,6 +6202,12 @@ function SlideEditorInner({
       icon: (n) => (hasIcon(n) ? <Icon name={n} size={16} /> : undefined),
       layout: layout ? { label: layout.label, items: layout.menu ?? [] } : null,
       diagrams: diagrams ? { label: diagrams.label, items: diagrams.menu ?? [] } : null,
+      lists: { bullets: listMenu('bullet'), numbering: listMenu('number') },
+      chartPart: t('contextMenu.chart_formatPart', {
+        part: state.chartElements
+          ? chartElementName(chartElement, state.chartElements, t)
+          : t('chartFormat.element.chartArea'),
+      }),
       paste: {
         label: t('slideView.pasteOptions'),
         choices: copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [],
@@ -6201,7 +6232,8 @@ function SlideEditorInner({
           )
         : null;
     return synonyms ? [...lines, { separator: true } as const, synonyms] : lines;
-  });
+  };
+  const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), resolveSlideMenu, menuClosed);
   /** Opens a menu; the text menu of an edited text first looks the word at the caret up. */
   const openSlideMenu = async (m: SlideMenu, word?: string | null) => {
     thesMenu.prepare(
@@ -6209,6 +6241,7 @@ function SlideEditorInner({
     );
     const action = (await ctrl.run({ cmd: 'actionInfo' }))?.action;
     slideMenu.open({ ...m, action });
+    if (m.context === 'shape') setMini({ x: m.x, y: m.y, shape: true });
   };
   useEffect(() => {
     ribbonTabsRef.current = allRibbonTabs;
@@ -6252,7 +6285,6 @@ function SlideEditorInner({
   };
 
   // Mini toolbar over text selected with the mouse in a shape (CORE-UI-003).
-  const [mini, setMini] = useState<{ x: number; y: number } | null>(null);
   const homeItems = new Map<string, RibbonItem>(
     ribbonTabs.flatMap((tb) =>
       tb.groups.flatMap((g) =>
@@ -6728,7 +6760,17 @@ function SlideEditorInner({
       {objects.dialogs}
       {mediaTools.dialogs}
       {slideMenu.element}
-      {mini && miniItems.length > 0 && !slideMenu.menu && editing && (
+      {mini?.shape && (
+        <MiniToolbar
+          x={mini.x}
+          y={mini.y}
+          items={shapeBarItems(ribbonTabs)}
+          label={t('contextMenu.quickBar')}
+          overMenu
+          onClose={() => setMini(null)}
+        />
+      )}
+      {mini && !mini.shape && miniItems.length > 0 && !slideMenu.menu && editing && (
         <MiniToolbar
           x={mini.x}
           y={mini.y}
@@ -8160,6 +8202,14 @@ function SlideEditorInner({
           onClose={() => setChartDialog(null)}
           onApply={applyChart}
           preview={previewChart}
+        />
+      )}
+      {chartFontOpen && state.chartElements && (
+        <ChartFontDialog
+          text={state.chartElements.text}
+          fonts={FONTS}
+          onApply={(elements) => run({ cmd: 'setChart', elements })}
+          onClose={() => setChartFontOpen(false)}
         />
       )}
       {saveTemplate && (

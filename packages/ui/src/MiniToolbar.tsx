@@ -11,6 +11,8 @@ export interface MiniToolbarProps {
   items: RibbonItem[];
   label: string;
   onClose: () => void;
+  /** Stands over (or under) the context menu that is open, instead of at the point. */
+  overMenu?: boolean;
 }
 
 /** Pointer distance (px) from the bar where it starts fading, and where it closes. */
@@ -40,7 +42,7 @@ export function rectDistance(
  * the pointer moves away and closes when it is far, on typing, on a click elsewhere or Escape.
  * Popovers opened from it (font list, colours) keep it open.
  */
-export function MiniToolbar({ x, y, items, label, onClose }: MiniToolbarProps) {
+export function MiniToolbar({ x, y, items, label, onClose, overMenu }: MiniToolbarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const [opacity, setOpacity] = useState(1);
@@ -61,6 +63,29 @@ export function MiniToolbar({ x, y, items, label, onClose }: MiniToolbarProps) {
       top: top < 4 ? y + 20 : top,
     });
   }, [x, y]);
+
+  useEffect(() => {
+    if (!overMenu) return undefined;
+    // The menu moves into the window first.
+    const frame = requestAnimationFrame(() => {
+      const el = ref.current;
+      const r = document.querySelector('[role="menu"][data-bo-popover]')?.getBoundingClientRect();
+      if (!el || !r) return;
+      const [w, h] = [el.offsetWidth, el.offsetHeight];
+      const [vw, vh] = [window.innerWidth || 1024, window.innerHeight || 768];
+      const over = r.top - h - 8;
+      const under = r.bottom + 8;
+      const left = Math.max(4, Math.min(r.left, vw - w - 4));
+      if (over >= 4) setPos({ left, top: over });
+      else if (under + h <= vh - 4) setPos({ left, top: under });
+      // A menu as high as the window: beside it.
+      else {
+        const beside = r.right + 8 + w <= vw ? r.right + 8 : r.left - w - 8;
+        setPos({ left: Math.max(4, beside), top: Math.max(4, r.top) });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [x, y, overMenu]);
 
   useEffect(() => {
     const inPopover = (t: EventTarget | null) =>

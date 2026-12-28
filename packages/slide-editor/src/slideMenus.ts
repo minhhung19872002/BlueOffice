@@ -3,7 +3,7 @@
  * Paste Options, and what runs on the selected object.
  */
 import type { CommandRegistry } from '@blueoffice/editor';
-import type { SlideCommand } from '@blueoffice/platform';
+import type { SlideBulletFormat, SlideCommand } from '@blueoffice/platform';
 import {
   resolveMenu,
   SLIDE_MENU_OPTIONAL,
@@ -38,6 +38,10 @@ export interface SlideMenuExtras {
   layout: { label: string; items: readonly RibbonItem[] } | null;
   /** Convert to SmartArt: the diagrams the text can become. */
   diagrams?: { label: string; items: readonly RibbonItem[] } | null;
+  /** The libraries of Bullets and Numbering, shown as submenus. */
+  lists?: { bullets: MenuLine[]; numbering: MenuLine[] };
+  /** The selected part of a chart, for the last entry of its menu. */
+  chartPart?: string;
   paste: {
     label: string;
     choices: readonly SlidePasteChoice[];
@@ -52,7 +56,7 @@ export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
   return (id) => {
     /** With the picture of its button. */
     const drawn = (e: MenuEntry): MenuEntry => {
-      const icon = x.icon?.(e.iconName ?? SUBMENU_ICONS[e.id] ?? e.id);
+      const icon = x.icon?.(MENU_ICONS[e.id] ?? e.iconName ?? e.id);
       return icon ? { ...e, icon } : e;
     };
     if (id === 'slide.layout') {
@@ -75,6 +79,15 @@ export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
         })),
       );
     }
+    const list = LISTS[id];
+    if (list && x.lists) {
+      const e = base(id);
+      return e && drawn({ ...sub(id, e.label, x.lists[list]), enabled: e.enabled });
+    }
+    if (id === 'chart.format' && x.chartPart) {
+      const e = base(id);
+      return e && drawn({ ...e, label: x.chartPart });
+    }
     const spec = SLIDE_SUBMENUS[id];
     if (spec) {
       const lines = resolveMenu(spec, (k) => {
@@ -91,15 +104,71 @@ export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
   };
 }
 
-const SUBMENU_ICONS: Record<string, string> = {
+const LISTS: Partial<Record<string, 'bullets' | 'numbering'>> = {
+  'format.bullets': 'bullets',
+  'format.numbering': 'numbering',
+};
+
+/** Pictures of entries that open a submenu or whose button has none. */
+const MENU_ICONS: Record<string, string> = {
+  'chart.font': 'format.fontDialog',
+  'chart.format': 'slide.formatObject',
+  'chart.saveTemplate': 'slide.chartTemplate',
+  'design.formatBackground': 'slide.background',
+  'format.objectPane': 'slide.formatObject',
+  'format.sizePane': 'slide.sizePosition',
+  'picture.adjust': 'slide.formatObject',
+  'picture.change': 'insert.picture',
+  'picture.changeClipboard': 'slide.paste.picture',
+  'picture.changeIcon': 'insert.icon',
+  'section.add': 'slide.section',
+  'shape.editPoints': 'slide.editPoints',
+  'shape.editText': 'slide.editText',
+  'slide.selectAll': 'edit.selectAll',
+  'table.select.table': 'doc.tableSelect',
+  'view.gridSettings': 'doc.tableGrid',
+  'menu.changePicture': 'doc.changePicture',
+  'menu.chartData': 'sheet.chart.editData',
   'menu.back': 'arrange.back',
   'menu.front': 'arrange.front',
   'menu.group': 'arrange.group',
   'menu.smartart': 'insert.smartart',
   'menu.tableDelete': 'table.deleteTable',
   'menu.tableInsert': 'table.insertRowBelow',
-  'menu.tableSelect': 'table.select',
 };
+
+/** A library of bullets as the lines of a submenu. */
+export function listLines(
+  choices: readonly { id: string; sample: readonly string[]; bullet: SlideBulletFormat }[],
+  x: {
+    now: SlideBulletFormat | undefined;
+    label: (sample: string) => string;
+    none: string;
+    more: string;
+    onPick: (b: SlideBulletFormat) => void;
+    onMore: () => void;
+  },
+): MenuLine[] {
+  const kind = x.now?.kind ?? 'none';
+  const on = (b: SlideBulletFormat) =>
+    b.kind === kind && (b.kind === 'number' ? b.scheme === x.now?.scheme : b.char === x.now?.char);
+  return [
+    {
+      id: 'list.none',
+      label: x.none,
+      checked: kind === 'none',
+      onSelect: () => x.onPick({ kind: 'none' }),
+    },
+    ...choices.map((c) => ({
+      id: `list.${c.id}`,
+      label: x.label(c.sample.join(' ')),
+      checked: on(c.bullet),
+      onSelect: () => x.onPick(c.bullet),
+    })),
+    { separator: true } as const,
+    { id: 'list.more', label: x.more, onSelect: x.onMore },
+  ];
+}
 
 const sub = (id: string, label: string, submenu: MenuLine[]): MenuEntry => ({
   id,
@@ -111,6 +180,7 @@ const sub = (id: string, label: string, submenu: MenuLine[]): MenuEntry => ({
 
 /** Commands whose ribbon button says less than a menu does ("Comment", "Merge"). */
 const MENU_NAMES: Record<string, string> = {
+  'chart.font': 'format.fontDialog',
   'format.altText': 'picture.altText',
   'format.fontDialog': 'format.fontDialog',
   'format.objectPane': 'shape.formatPane',
@@ -118,7 +188,9 @@ const MENU_NAMES: Record<string, string> = {
   'format.sizePane': 'picture.sizeDialog',
   'insert.link': 'insert.link',
   'picture.adjust': 'picture.adjust',
-  'picture.change': 'picture.change',
+  'picture.change': 'picture.fromFile',
+  'picture.changeClipboard': 'picture.fromClipboard',
+  'picture.changeIcon': 'picture.fromIcon',
   'review.newComment': 'review.newComment',
   'section.add': 'section.add',
   'shape.setDefault': 'shape.setDefault',
@@ -131,6 +203,7 @@ const MENU_NAMES: Record<string, string> = {
   'table.distributeCols': 'table.distributeColumns',
   'table.distributeRows': 'table.distributeRows',
   'table.merge': 'table.mergeCells',
+  'table.select.table': 'table.selectTable',
   'table.split': 'table.splitCell',
 };
 

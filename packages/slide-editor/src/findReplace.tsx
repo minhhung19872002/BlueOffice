@@ -7,7 +7,12 @@
  * undo step and tells how many were changed.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { SlideCommand, SlideEditResult, SlideShapeInfo } from '@blueoffice/platform';
+import type {
+  SlideCommand,
+  SlideEditResult,
+  SlideOutline,
+  SlideShapeInfo,
+} from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useRef, useState } from 'react';
 import styles from './views.module.css';
@@ -72,12 +77,38 @@ type Run = (cmd: SlideCommand) => Promise<SlideEditResult | null>;
 
 const searchable = (s: SlideShapeInfo) => s.editableText && s.kind !== 'table' && !!s.text;
 
-/** The text shapes of slide `i` (the slide becomes the current one). */
+/** The text shapes of slide `i` (the slide becomes the current one, with all of it selected). */
 async function shapesOf(run: Run, i: number): Promise<SlideShapeInfo[]> {
   await run({ cmd: 'goTo', slide: i });
   const all = await run({ cmd: 'selectAll' });
-  await run({ cmd: 'select', ids: [] });
   return (all?.selection ?? []).filter(searchable);
+}
+
+/**
+ * Whether slide `i` can hold a match, from the texts of the whole deck in one answer: going to
+ * every slide of a long deck takes seconds. The texts are those of `shapesOf` and more (objects
+ * inside groups).
+ */
+async function slidesWith(
+  run: Run,
+  count: number,
+  query: string,
+  opts: FindOptions,
+): Promise<(i: number) => boolean> {
+  // Texts of spaces only are not in the answer.
+  if (!query.trim()) return () => true;
+  const all = (await run({
+    cmd: 'slideOutline',
+    from: 0,
+    to: count - 1,
+  })) as unknown as SlideOutline | null;
+  if (!all?.slides) return () => true;
+  const some = new Set(
+    all.slides
+      .filter((s) => s.shapes.some((x) => findInText(x.text ?? '', query, opts).length > 0))
+      .map((s) => s.index),
+  );
+  return (i) => some.has(i);
 }
 
 /**
@@ -95,7 +126,11 @@ export async function findNext(
 ): Promise<FindHit | null> {
   if (!query || count <= 0) return null;
   const start = Math.max(0, Math.min(after ? after.slide : from, count - 1));
+  const has = await slidesWith(run, count, query, opts);
+  let visited = -1;
   const hitsOf = async (slide: number) => {
+    if (!has(slide)) return { hits: [], order: new Map<number, number>() };
+    visited = slide;
     const shapes = await shapesOf(run, slide);
     const order = new Map(shapes.map((s, i) => [s.id, i]));
     const hits = shapes.flatMap((s) =>
@@ -121,7 +156,10 @@ export async function findNext(
   }
   // Wrapped: what is before the last hit on its slide.
   found ??= first.hits.find((h) => !isAfter(h));
-  await run({ cmd: 'goTo', slide: found ? found.slide : start });
+  // `select` takes the place of what `shapesOf` selected.
+  if (!found || visited !== found.slide) {
+    await run({ cmd: 'goTo', slide: found ? found.slide : start });
+  }
   if (found) await run({ cmd: 'select', ids: [found.id] });
   return found ?? null;
 }
@@ -160,7 +198,9 @@ export async function replaceAll(
   const since = (await run({ cmd: 'historyLen' }))?.history;
   let n = 0;
   try {
+    const has = await slidesWith(run, count, query, opts);
     for (let i = 0; i < count; i++) {
+      if (!has(i)) continue;
       for (const s of await shapesOf(run, i)) {
         const r = replaceInText(s.text ?? '', query, replacement, opts);
         if (!r.count) continue;

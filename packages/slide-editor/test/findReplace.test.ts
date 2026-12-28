@@ -30,6 +30,13 @@ function fakeDeck(slides: [number, string][][]) {
     }) as unknown as SlideEditResult;
   const run = async (cmd: SlideCommand) => {
     log.push(cmd);
+    if (cmd.cmd === 'slideOutline') {
+      const texts = slides.map((s, index) => ({
+        index,
+        shapes: s.map(([id, text]) => ({ id, name: `s${id}`, kind: 'shape', text })),
+      }));
+      return { slides: texts } as unknown as SlideEditResult;
+    }
     if (cmd.cmd === 'goTo') {
       current = cmd.slide;
       selected = [];
@@ -86,6 +93,29 @@ describe('find and replace', () => {
     expect(d.selected()).toEqual([1]);
     expect(await findNext(d.run, 3, 1, null, 'zebra', plain)).toBeNull();
     expect(d.current()).toBe(1);
+  });
+
+  it('goes only to slides that hold a match', async () => {
+    const deck: [number, string][][] = Array.from({ length: 300 }, (_, i) => [
+      [1, `Slide ${i + 1}`],
+      [2, i === 249 ? 'a Fox' : 'foxes'],
+    ]);
+    const d = fakeDeck(deck);
+    const went = () => d.log.flatMap((c) => (c.cmd === 'goTo' ? [c.slide] : []));
+    const whole = { matchCase: false, wholeWord: true };
+    expect((await findNext(d.run, 300, 3, null, 'fox', whole))?.slide).toBe(249);
+    expect(went()).toEqual([249]);
+    expect(d.selected()).toEqual([2]);
+    d.log.length = 0;
+    expect(await findNext(d.run, 300, 7, null, 'fox', { ...whole, matchCase: true })).toBeNull();
+    expect(d.current()).toBe(7);
+    d.log.length = 0;
+    expect(await replaceAll(d.run, 300, 5, 'fox', 'cat', whole)).toBe(1);
+    expect(went()).toEqual([249, 5]);
+    expect(d.slides[249]![1]![1]).toBe('a cat');
+    // Spaces alone are not told by the outline: every slide is looked at.
+    d.slides[2]![0]![1] = '  ';
+    expect((await findNext(d.run, 300, 1, null, '  ', plain))?.slide).toBe(2);
   });
 
   it('replace changes the hit, replace all changes the deck as one undo step', async () => {

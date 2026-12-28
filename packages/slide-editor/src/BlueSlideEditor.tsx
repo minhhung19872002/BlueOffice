@@ -295,6 +295,7 @@ import {
 } from './editing';
 import { actsOnSelection, pressAgain, typeKey } from './keysAhead';
 import { FindReplaceDialog, findNext } from './findReplace';
+import { useShowThumb } from './showThumb';
 import { KeyMemory } from './keyMemory';
 import { SmartArtNodeEditor } from './SmartArtNodeEditor';
 import {
@@ -3794,7 +3795,7 @@ function SlideEditorInner({
           const last = keyMemory.find;
           if (!last) return setFindMode('find');
           const { query, opts } = last;
-          const run = (c: SlideCommand) => ctrl.run(c);
+          const run = (c: SlideCommand) => ctrl[c.cmd === 'slideOutline' ? 'query' : 'run'](c);
           const hit = await findNext(run, s.count ?? 0, s.current, last.hit, query, opts);
           keyMemory.searched({ query, opts, hit });
           setStatus(
@@ -6480,6 +6481,7 @@ function SlideEditorInner({
   );
 
   const shown = Math.min(current, Math.max(0, count - 1));
+  useShowThumb(thumbsEl, shown, view);
   // Section headers (SLIDE-VIEW-001) before their slides; collapsed sections hide them.
   const entries = paneEntries(count, edit?.sections);
   const sectionHeader = (k: number, sec: NonNullable<SlideEditResult['sections']>[number]) => (
@@ -6866,7 +6868,7 @@ function SlideEditorInner({
         onSearch={(f) => keyMemory.searched(f)}
         mode={findMode}
         onClose={() => setFindMode(null)}
-        run={(c) => ctrl.run(c)}
+        run={(c) => ctrl[c.cmd === 'slideOutline' ? 'query' : 'run'](c)}
         count={count}
         current={current}
         onError={fail}

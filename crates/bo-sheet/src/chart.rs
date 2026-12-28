@@ -5534,6 +5534,12 @@ fn ex_entries(
                     .collect()
             })
             .unwrap_or_default(),
+        // A funnel shows its first series only.
+        ChartKind::Funnel => ss
+            .iter()
+            .take(1)
+            .map(|s| (s.name.clone(), s.color))
+            .collect(),
         _ => ss.iter().map(|s| (s.name.clone(), s.color)).collect(),
     }
 }

@@ -354,6 +354,11 @@ fn a_wide_margin_at_the_binding_is_no_indent() {
     for p in paras(&d) {
         assert!(p.indent.0.abs() < 2.0, "{p:?}");
     }
+    // A note in that margin is not squeezed between the edge and the text.
+    let noted = page(130.0) + &at("F1", 8.0, 72.0, 700.0, "Date of it");
+    let d = found(&[page(72.0), noted, page(72.0), page(130.0)]);
+    let note = |b: &&Block| matches!(b, Block::Table(t) if t.xs[1] - t.xs[0] < 30.0);
+    assert!(!blocks(&d).iter().any(note), "{:#?}", blocks(&d));
 }
 
 #[test]

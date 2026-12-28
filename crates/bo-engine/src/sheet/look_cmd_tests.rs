@@ -50,7 +50,8 @@ fn colours_fonts_and_effects_change_one_part_each() {
     assert_eq!(v["themes"].as_array().unwrap().len(), 4);
     assert_eq!(
         v["current"],
-        json!({ "colors": null, "fonts": null, "effects": null })
+        json!({ "colors": null, "fonts": null, "effects": null,
+            "major": "Calibri", "minor": "Calibri" })
     );
     run(
         &mut e,
@@ -78,7 +79,8 @@ fn colours_fonts_and_effects_change_one_part_each() {
     let v = run(&mut e, json!({ "cmd": "workbookThemes" }));
     assert_eq!(
         v["current"],
-        json!({ "colors": "bamboo", "fonts": "sunset", "effects": "lifted" })
+        json!({ "colors": "bamboo", "fonts": "sunset", "effects": "lifted",
+            "major": "Arial", "minor": "Arial" })
     );
     // Saved and read back.
     let bytes = e.save("xlsx", 0).unwrap();

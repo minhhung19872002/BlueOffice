@@ -8009,7 +8009,15 @@
     "altTitle": "Alternative text of the table",
     "altName": "Title",
     "altText": "Description",
-    "altHint": "Screen readers read these texts to people who cannot see the table."
+    "altHint": "Screen readers read these texts to people who cannot see the table.",
+    "convertWarn": {
+      "title": "Convert to Range",
+      "message": "The table becomes plain cells; values and looks stay. Go on?"
+    },
+    "unlinkWarn": {
+      "title": "Unlink",
+      "message": "The table keeps its rows but can no longer be refreshed from its source. Go on?"
+    }
   },
   "sheetSlicer": {
     "insertTimeline": "Timeline",
@@ -17628,7 +17636,9 @@
     "valueFilterTitle": "Value Filter ({0})",
     "showLabel": "Show items for which the label",
     "showValue": "Show items for which",
-    "and": "and"
+    "and": "and",
+    "detailTitle": "Show Detail",
+    "detailOf": "Add this field below the items:"
   },
   "slideR22": {
     "bg": {

@@ -92,12 +92,16 @@ export const NO_MODES: GridModes = { select: null, end: false };
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const MOVES = new Set([...ARROWS, 'Home', 'End', 'PageUp', 'PageDown']);
 
+/** End, then Enter: the last cell with something in it in the row. */
+export const ROW_END = 'RowEnd';
+
 /** Key `e` in these modes. */
 export function throughModes(e: MoveKey, modes: GridModes): MoveKey {
-  if (!MOVES.has(e.key)) return e;
+  const rowEnd = modes.end && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (!MOVES.has(e.key) && !rowEnd) return e;
   const jump = modes.end && (ARROWS.has(e.key) || e.key === 'Home');
   return {
-    key: modes.end && e.key === 'Home' ? 'End' : e.key,
+    key: rowEnd ? ROW_END : modes.end && e.key === 'Home' ? 'End' : e.key,
     ctrlKey: e.ctrlKey || jump,
     metaKey: e.metaKey,
     altKey: e.altKey,

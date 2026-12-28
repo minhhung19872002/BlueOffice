@@ -9,6 +9,7 @@ import {
   NO_MODES,
   otherKeyCommand,
   tableStep,
+  ROW_END,
   throughModes,
 } from '../src/sheetKeys';
 import { menuSpec, sheetMenuLookup, SIDE_MENUS } from '../src/sheetMenus';
@@ -47,6 +48,8 @@ describe('keys beside the shortcuts of the commands', () => {
     expect(nextModes(key('F8'), extend).select).toBeNull();
     const end = nextModes(key('End'), NO_MODES);
     expect(throughModes(key('ArrowDown'), end).ctrlKey).toBe(true);
+    expect(throughModes(key('Enter'), end).key).toBe(ROW_END);
+    expect(throughModes(key('Enter'), NO_MODES).key).toBe('Enter');
     // Shift is held before the arrow; the arrow ends the mode.
     expect(nextModes(key('Shift'), end)).toBe(end);
     expect(nextModes(key('ArrowDown'), end).end).toBe(false);

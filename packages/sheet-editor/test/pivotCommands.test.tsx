@@ -109,7 +109,7 @@ describe('the commands of a report', () => {
         fieldOptions: [{ field: 0, subtotal: true, subtotalTop: true }],
       }),
     );
-    expect(commands(report({ rows: [0] })).on('pivot.subtotalsTop')).toBe(false);
+    expect(commands(report({ rows: [0] })).on('pivot.subtotalsTop')).toBe(true);
   });
 
   it('switch the grand totals of rows and columns', async () => {

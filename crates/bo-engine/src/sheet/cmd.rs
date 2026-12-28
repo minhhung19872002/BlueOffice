@@ -4732,7 +4732,7 @@ impl SheetEngine {
                                     .columns
                                     .get((col - r.first.col) as usize)
                                     .map_or(1, |c| c.id);
-                                (t.id, id, CellRef::new(r.first.row, r.last.col + 2))
+                                (t.id, id, super::slicer_cmd::beside(ws, r))
                             })
                         })
                     })

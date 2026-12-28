@@ -4,6 +4,7 @@ import type { PivotInfo, PivotLabels, PivotOptions, SheetHost } from '@blueoffic
 import { Dialog, DialogButtons, DialogField, DialogGroup, DialogTabs } from '@blueoffice/ui';
 import { useState } from 'react';
 import { areasOf } from './pivot-dialogs';
+import { detailFields } from './pivotCommands';
 import styles from './SheetEditor.module.css';
 
 type Tab = 'layout' | 'totals' | 'display' | 'print' | 'alt';
@@ -245,14 +246,31 @@ export function PivotOptionsDialog({ host, sheet, pivot: p, labels, onClose, onD
   );
 }
 
-/** Show Report Filter Pages: which report filter gets a sheet for every item. */
-export function PivotPagesDialog({ host, sheet, pivot: p, labels, onClose, onDone }: Props) {
-  const { t } = useTranslation();
-  const [field, setField] = useState(p.filters[0]?.field ?? 0);
+/** A list of fields to pick one from. */
+function FieldPick({
+  pivot: p,
+  fields,
+  title,
+  label,
+  testId,
+  run,
+  onClose,
+  onDone,
+}: {
+  pivot: PivotInfo;
+  fields: number[];
+  title: string;
+  label: string;
+  testId: string;
+  run: (field: number) => Promise<unknown>;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [field, setField] = useState(fields[0] ?? 0);
   const [error, setError] = useState('');
   const ok = async () => {
     try {
-      await host.exec({ cmd: 'pivotShowPages', sheet, index: p.index, field, labels });
+      await run(field);
       await onDone();
       onClose();
     } catch (e) {
@@ -265,22 +283,22 @@ export function PivotPagesDialog({ host, sheet, pivot: p, labels, onClose, onDon
       dense
       width={360}
       onOpenChange={(v) => !v && onClose()}
-      title={t('sheetRibbon.cmd.pivot.showPages')}
-      testId="pivot-pages-dialog"
-      footer={<DialogButtons testId="pivot-pages-ok" onOk={() => void ok()} onCancel={onClose} />}
+      title={title}
+      testId={`${testId}-dialog`}
+      footer={<DialogButtons testId={`${testId}-ok`} onOk={() => void ok()} onCancel={onClose} />}
     >
-      <DialogField text={t('sheetEditor.pivot.pagesOf')} above>
+      <DialogField text={label} above>
         <select
-          size={Math.max(4, Math.min(8, p.filters.length))}
+          size={Math.max(4, Math.min(8, fields.length))}
           data-autofocus
-          data-testid="pivot-pages-field"
+          data-testid={`${testId}-field`}
           value={field}
           onChange={(e) => setField(Number(e.target.value))}
           onDoubleClick={() => void ok()}
         >
-          {p.filters.map((f) => (
-            <option key={f.field} value={f.field}>
-              {p.fields[f.field]?.name}
+          {fields.map((f) => (
+            <option key={f} value={f}>
+              {p.fields[f]?.name}
             </option>
           ))}
         </select>
@@ -291,5 +309,58 @@ export function PivotPagesDialog({ host, sheet, pivot: p, labels, onClose, onDon
         </p>
       )}
     </Dialog>
+  );
+}
+
+/** Expand Field on the innermost field: the field that gives its items details. */
+export function PivotDetailDialog({
+  host,
+  sheet,
+  pivot: p,
+  labels,
+  axis,
+  onClose,
+  onDone,
+}: Props & { axis: 'rows' | 'cols' }) {
+  const { t } = useTranslation();
+  return (
+    <FieldPick
+      pivot={p}
+      fields={detailFields(p)}
+      title={t('sheetPvt.detailTitle')}
+      label={t('sheetPvt.detailOf')}
+      testId="pivot-detail"
+      run={(field) => {
+        const areas = areasOf(p);
+        return host.exec({
+          cmd: 'pivotUpdate',
+          sheet,
+          index: p.index,
+          labels,
+          ...areas,
+          filters: areas.filters.filter((f) => f.field !== field),
+          [axis]: [...areas[axis], field],
+        });
+      }}
+      onClose={onClose}
+      onDone={onDone}
+    />
+  );
+}
+
+/** Show Report Filter Pages: the report filter whose items get a sheet each. */
+export function PivotPagesDialog({ host, sheet, pivot: p, labels, onClose, onDone }: Props) {
+  const { t } = useTranslation();
+  return (
+    <FieldPick
+      pivot={p}
+      fields={p.filters.map((f) => f.field)}
+      title={t('sheetRibbon.cmd.pivot.showPages')}
+      label={t('sheetEditor.pivot.pagesOf')}
+      testId="pivot-pages"
+      run={(field) => host.exec({ cmd: 'pivotShowPages', sheet, index: p.index, field, labels })}
+      onClose={onClose}
+      onDone={onDone}
+    />
   );
 }

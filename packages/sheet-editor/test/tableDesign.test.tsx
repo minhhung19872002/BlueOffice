@@ -135,6 +135,11 @@ describe('commands', () => {
         openAltText: () => opened.push('altText'),
         openTotals: () => opened.push('totals'),
         openDedupe: (r) => opened.push(`dedupe:${r.r0},${r.c0},${r.r1},${r.c1}`),
+        openSlicers: (x) => opened.push(`slicers:${x.name}`),
+        confirm: (what, run) => {
+          opened.push(`confirm:${what}`);
+          run();
+        },
       },
     );
     return { cmds, exec, opened };
@@ -185,11 +190,16 @@ describe('commands', () => {
     await cmds.get('tableDesign.convert')?.run(s);
     expect(exec).toHaveBeenLastCalledWith({ cmd: 'tableConvert', sheet: 2, table: 0 });
     await cmds.get('tableDesign.slicer')?.run(s);
-    expect(exec).toHaveBeenLastCalledWith({ cmd: 'insertSlicer', sheet: 2, row: 1, col: 1 });
     await cmds.get('tableDesign.removeDuplicates')?.run(s);
     await cmds.get('tableDesign.rename')?.run(s);
     await cmds.get('tableDesign.totals')?.run(s);
-    expect(opened).toEqual(['dedupe:0,0,4,1', 'rename', 'totals']);
+    expect(opened).toEqual([
+      'confirm:convert',
+      `slicers:${table().name}`,
+      'dedupe:0,0,4,1',
+      'rename',
+      'totals',
+    ]);
     // Automatic options flip the current value.
     expect(cmds.get('tableDesign.autoCalc')?.isChecked?.(s)).toBe(false);
     await cmds.get('tableDesign.autoCalc')?.run(s);

@@ -71,6 +71,7 @@ import {
   nextModes,
   NO_MODES,
   otherKeyCommand,
+  ROW_END,
   tableStep,
   throughModes,
   type GridModes,
@@ -546,8 +547,8 @@ import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilte
 import { hexOf, SheetColorMenu, SheetRoot, useSheetTheme } from './themeColor';
 import { NameList } from './NameList';
 import { chartFormatTab } from './chartFormatTab';
-import { axisFields, groupable, registerPivotCommands } from './pivotCommands';
-import { PivotOptionsDialog, PivotPagesDialog } from './pivotOptions';
+import { axisFields, canGroupField, detailFields, registerPivotCommands } from './pivotCommands';
+import { PivotDetailDialog, PivotOptionsDialog, PivotPagesDialog } from './pivotOptions';
 import { lastMargins } from './lastMargins';
 import { useObjectPick } from './objectPick';
 import { FontNameBox, FontSizeBox, useSheetFonts, useThemeFonts } from './fontBoxes';
@@ -1063,6 +1064,8 @@ type DialogState =
   | { kind: 'pasteName' }
   | { kind: 'pivotOptions'; pivot: PivotInfo }
   | { kind: 'pivotPages'; pivot: PivotInfo }
+  /** The field to add below the innermost one of an axis. */
+  | { kind: 'pivotDetail'; pivot: PivotInfo; axis: 'rows' | 'cols' }
   | { kind: 'pivotCalc'; pivot: PivotInfo }
   | { kind: 'pivotCalcItem'; pivot: PivotInfo }
   | { kind: 'pivotMove'; pivot: PivotInfo }
@@ -1071,6 +1074,10 @@ type DialogState =
   | { kind: 'pivotSource'; pivot: PivotInfo }
   /** Slicers / timelines to insert over the fields of a pivot table. */
   | { kind: 'frameInsert'; pivot: PivotInfo; frames: 'slicer' | 'timeline' }
+  /** Slicers to insert over the columns of a table. */
+  | { kind: 'tableSlicers'; table: TableInfo }
+  /** Asks before the table becomes plain cells or loses its query. */
+  | { kind: 'tableWarn'; what: 'convert' | 'unlink'; run: () => unknown }
   /** Options and report connections of a slicer / timeline of the sheet. */
   | { kind: 'frameOptions'; frames: 'slicer' | 'timeline'; index: number }
   | { kind: 'message'; title: string; message: string };
@@ -5707,6 +5714,8 @@ function SheetEditorInner({
         });
         setDialog({ kind: 'dedupe' });
       },
+      openSlicers: (table) => setDialog({ kind: 'tableSlicers', table }),
+      confirm: (what, run) => setDialog({ kind: 'tableWarn', what, run }),
     });
     // In a pivot table: slicers over its fields; otherwise for the table column of the cell.
     add(
@@ -5714,6 +5723,10 @@ function SheetEditorInner({
       async (s) => {
         if (activePivot) {
           setDialog({ kind: 'frameInsert', pivot: activePivot, frames: 'slicer' });
+          return;
+        }
+        if (s.table?.headerRow) {
+          setDialog({ kind: 'tableSlicers', table: s.table });
           return;
         }
         await exec({
@@ -5739,14 +5752,29 @@ function SheetEditorInner({
       const outer = [...activePivot.rows.slice(0, -1), ...activePivot.cols.slice(0, -1)];
       return outer.includes(f) ? f : null;
     };
+    // The innermost field has nothing below it yet: Expand asks for the field to add there.
+    const innermost = () =>
+      !!activePivot &&
+      activeField?.field !== undefined &&
+      axisFields(activePivot).includes(activeField.field) &&
+      detailFields(activePivot).length > 0;
     for (const state of ['expand', 'collapse'] as const) {
       add(
         `pivot.${state}Field`,
         async (s) => {
           const f = outerField();
           if (f !== null) await drill(s.selection.active, state, f);
+          else if (activePivot && innermost())
+            setDialog({
+              kind: 'pivotDetail',
+              pivot: activePivot,
+              axis: activePivot.rows.includes(activeField!.field!) ? 'rows' : 'cols',
+            });
         },
-        { isEnabled: (s) => s.pivot !== null && outerField() !== null },
+        {
+          isEnabled: (s) =>
+            s.pivot !== null && (outerField() !== null || (state === 'expand' && innermost())),
+        },
       );
     }
     add('pivot.showDetails', (s) => drillDown(s.selection.active.row, s.selection.active.col), {
@@ -6065,7 +6093,7 @@ function SheetEditorInner({
           !!activePivot &&
           activeField?.field !== undefined &&
           axisFields(activePivot).includes(activeField.field) &&
-          groupable(activePivot, activeField.field),
+          canGroupField(activePivot, activeField.field),
       },
     );
     const styleOf = (p: PivotInfo): PivotStyle =>
@@ -6363,7 +6391,8 @@ function SheetEditorInner({
     add(
       'tableDesign.unlink',
       async (s) => {
-        if (s.table?.query) await queryUnlink(s.table.query);
+        const query = s.table?.query;
+        if (query) setDialog({ kind: 'tableWarn', what: 'unlink', run: () => queryUnlink(query) });
       },
       { isEnabled: (s) => !!s.table?.query },
     );
@@ -6506,9 +6535,9 @@ function SheetEditorInner({
     // The choices of the Margins, Orientation and Size menus.
     add(
       'page.marginsCustom',
-      (s) => {
+      async (s) => {
         const m = lastMargins();
-        return m && exec({ cmd: 'setPageSetup', sheet: s.sheet, ...m });
+        if (m) await exec({ cmd: 'setPageSetup', sheet: s.sheet, ...m });
       },
       { isEnabled: (s) => s.hasWorkbook && !!lastMargins() },
     );
@@ -7226,6 +7255,15 @@ function SheetEditorInner({
           ? { row: summary?.frozenRows ?? 0, col: summary?.frozenCols ?? 0 }
           : { row: from.row, col: 0 },
       );
+      return true;
+    }
+    if (key === ROW_END) {
+      e.preventDefault();
+      const { row } = shownCell(e.shiftKey ? position.focus : position.active, merges);
+      const col = Math.min((last?.lastCol ?? 0) + 1, MAX_COL);
+      void query<CellPos>({ cmd: 'dataEdge', sheet, row, col, dir: 'left' }).then((p) => {
+        if (p) to({ row: p.row, col: p.col });
+      });
       return true;
     }
     if (key === 'End' && ctrl && !e.altKey) {
@@ -9666,6 +9704,7 @@ function SheetEditorInner({
       },
       chartFormatTab({
         t,
+        tr: t,
         item: ribbonItem,
         language: i18n.language,
         sheet,
@@ -12272,6 +12311,19 @@ function SheetEditorInner({
           }}
         />
       )}
+      {dialog?.kind === 'tableWarn' && (
+        <ConfirmDialog
+          title={t(`tableDesign.${dialog.what}Warn.title`)}
+          message={t(`tableDesign.${dialog.what}Warn.message`)}
+          testId="table-warning"
+          onClose={common.onClose}
+          onOk={() => {
+            const { run } = dialog;
+            common.onClose();
+            void run();
+          }}
+        />
+      )}
       {dialog?.kind === 'replaceWarn' && (
         <ConfirmDialog
           title={t('sheetEditor.replaceWarn.title')}
@@ -12935,11 +12987,10 @@ function SheetEditorInner({
           query={query}
           onBlank={() => setDialog({ kind: 'pivot' })}
           onClose={common.onClose}
-          onInsert={async (range, pick) => {
+          onInsert={async (source, pick) => {
             const made = await exec<{ sheet: number; index: number }>({
               cmd: 'pivotCreate',
-              sheet,
-              range,
+              ...source,
               dest: null,
               labels: pivotLabels,
               rows: pick.rows,
@@ -12969,6 +13020,14 @@ function SheetEditorInner({
       {dialog?.kind === 'pivotPages' && (
         <PivotPagesDialog {...common} pivot={dialog.pivot} labels={pivotLabels} />
       )}
+      {dialog?.kind === 'pivotDetail' && (
+        <PivotDetailDialog
+          {...common}
+          pivot={dialog.pivot}
+          axis={dialog.axis}
+          labels={pivotLabels}
+        />
+      )}
       {dialog?.kind === 'pivotOptions' && (
         <PivotOptionsDialog {...common} pivot={dialog.pivot} labels={pivotLabels} />
       )}
@@ -12996,6 +13055,23 @@ function SheetEditorInner({
                   field,
                   labels: pivotLabels,
                 });
+            } finally {
+              await refreshInfo();
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === 'tableSlicers' && host && (
+        <InsertFramesDialog
+          pivot={null}
+          columns={dialog.table.columns.map((c) => c.name)}
+          kind="slicer"
+          onClose={() => setDialog(null)}
+          onInsert={async (columns) => {
+            const { r0, c0 } = dialog.table.range;
+            try {
+              for (const c of columns)
+                await host.exec({ cmd: 'insertSlicer', sheet, row: r0, col: c0 + c });
             } finally {
               await refreshInfo();
             }

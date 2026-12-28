@@ -12,6 +12,8 @@ import { shapesDrop } from './shapeTabs';
 import styles from './SheetEditor.module.css';
 
 export interface ChartFormatDeps extends RibbonTools {
+  /** `t` as the names of the chart elements take it. */
+  tr: Parameters<typeof chartElementName>[2];
   language: string;
   sheet: number;
   chart: number;
@@ -61,7 +63,7 @@ export function chartFormatTab(d: ChartFormatDeps): RibbonTab {
                 {elements &&
                   ids.map((id) => (
                     <option key={id} value={id}>
-                      {chartElementName(id, elements, t)}
+                      {chartElementName(id, elements, d.tr)}
                     </option>
                   ))}
               </select>

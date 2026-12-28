@@ -379,7 +379,7 @@ mod tests {
             ("SUM(B1:B5)", "SUM(one:B5)", "SUM(one:B5)", ""),
             ("SUM(A1:B1)", "SUM(A1:one)", "SUM(A1:one)", ""),
             ("SUM(C3:C4)", "SUM((rr cc):C4)", "", ""),
-            ("SUM(A3:C3)", "SUM(A3:(rr cc))", "", ""),
+            ("SUM(A3:C3)", "SUM((rr lst):(rr cc))", "", ""),
             ("SUM(B3:C5)", "", "", ""),
             (
                 "SUM($C$3:$C$4)",

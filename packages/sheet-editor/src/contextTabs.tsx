@@ -11,7 +11,7 @@ import type {
   TableInfo,
   TableStyleEntry,
 } from '@blueoffice/platform';
-import type { RibbonItem, RibbonTab } from '@blueoffice/ui';
+import { Icon, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useState } from 'react';
 import { styleLabel } from './pivot-dialogs';
 import styles from './SheetEditor.module.css';
@@ -340,6 +340,8 @@ export function tableDesignTab(
       ]),
       b.group('tableData', [
         b.big('data.refresh', {
+          icon: <Icon name="data.refreshAll" size={32} />,
+          iconName: 'data.refreshAll',
           menu: b.menu(
             'data.refresh',
             'data.refreshAll',

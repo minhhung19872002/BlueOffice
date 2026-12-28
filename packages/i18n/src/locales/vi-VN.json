@@ -8009,7 +8009,15 @@
     "altTitle": "Văn bản thay thế của bảng",
     "altName": "Tiêu đề",
     "altText": "Mô tả",
-    "altHint": "Trình đọc màn hình đọc các chữ này cho người không nhìn thấy bảng."
+    "altHint": "Trình đọc màn hình đọc các chữ này cho người không nhìn thấy bảng.",
+    "convertWarn": {
+      "title": "Chuyển thành vùng ô",
+      "message": "Bảng trở thành các ô thường, giá trị và định dạng giữ nguyên. Tiếp tục?"
+    },
+    "unlinkWarn": {
+      "title": "Bỏ liên kết",
+      "message": "Bảng giữ các hàng nhưng không làm mới được từ nguồn nữa. Tiếp tục?"
+    }
   },
   "sheetSlicer": {
     "insertTimeline": "Timeline",
@@ -17628,7 +17636,9 @@
     "valueFilterTitle": "Lọc theo giá trị ({0})",
     "showLabel": "Hiện các mục có nhãn",
     "showValue": "Hiện các mục có",
-    "and": "và"
+    "and": "và",
+    "detailTitle": "Hiện chi tiết",
+    "detailOf": "Thêm trường này bên dưới các mục:"
   },
   "slideR22": {
     "bg": {

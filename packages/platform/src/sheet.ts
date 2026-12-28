@@ -1042,6 +1042,8 @@ export interface PivotInfo {
     derived: boolean;
     /** Dates (date number format or date grouping). */
     date: boolean;
+    /** Every item is a number (a date counts as one). */
+    numbers?: boolean;
     group: PivotGroupInfo | null;
   }[];
   rows: number[];

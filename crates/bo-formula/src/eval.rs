@@ -756,9 +756,10 @@ impl Ctx<'_> {
                     return out;
                 }
                 let mut vals: Vec<Value> = args.iter().map(|a| self.eval(a)).collect();
-                let fits = match spec.exact {
-                    true => self.one_cell_only(name, &mut vals, lift),
-                    false => Ok(()),
+                let fits = if spec.exact {
+                    self.one_cell_only(name, &mut vals, lift)
+                } else {
+                    Ok(())
                 };
                 fits.and_then(|()| self.apply_lifted(f, vals, lift))
             }

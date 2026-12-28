@@ -163,3 +163,17 @@ fn a_chart_has_an_alternative_text() {
     let mut none = set(&mut again, "");
     assert_eq!(descr(&mut none), Value::Null);
 }
+
+#[test]
+fn reports_recommended_within_a_report_use_its_source() {
+    let mut e = report(&[0], &[]);
+    let at = info(&mut e, 1)["location"].clone();
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "recommendPivots", "sheet": 1, "range": at }),
+    )
+    .unwrap();
+    assert_eq!(r["sheet"], 0, "{r}");
+    assert_eq!(r["range"], json!({ "r0": 0, "c0": 0, "r1": 3, "c1": 2 }));
+    assert_eq!(r["fields"], json!(["Area", "Kind", "Qty"]));
+}

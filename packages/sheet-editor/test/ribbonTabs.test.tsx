@@ -20,6 +20,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
   return sheetRibbonTabs({
     t: (key, options) => i18n.t(key, options ?? {}),
     item: (id, label, icon, size) => ({ id, label, icon, size, onSelect: () => undefined }),
+    language,
     host: {} as TabContext['host'],
     updates: false,
     sheet: 0,
@@ -269,7 +270,7 @@ describe('menus found beside the reference', () => {
     expect(labels('page.printArea')).toContain('Add to Print Area');
     expect(labels('review.checkDocument')).toEqual([
       'Check Accessibility',
-      'Alt Text',
+      'Alt Text…',
       'Unmerge Cells',
     ]);
   });

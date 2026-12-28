@@ -8,7 +8,9 @@
 
 use crate::cellwrap::{stack_around, CellRoom, CellWrap};
 use crate::drawing::Float;
-use crate::paragraph::{layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone};
+use crate::paragraph::{
+    layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone, MEASURE_WIDTH,
+};
 use crate::style::{para_props, ListCounters};
 use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, PageItem};
 use crate::{LayoutError, RevisionView};
@@ -1749,15 +1751,18 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
             vec![avail / n as f32; n]
         };
     }
-    // A table without a width of its own takes its columns from the cells' preferred
-    // widths when every single-column cell of a grid column asks for the same one and the
-    // grid says otherwise (§17.4.72 tcW over §17.4.16 gridCol; black-box: a 4000-twip tcW
-    // in a 8640-twip grid column draws a 200 pt cell, fixed or autofit; with tblW 8640
-    // the table width wins).
-    if matches!(
-        t.props.width,
-        None | Some(TableWidth::Auto | TableWidth::Dxa(Twips(0)))
-    ) {
+    // The columns are those the single-column cells ask for when the grid says otherwise
+    // (§17.4.72 tcW over §17.4.16 gridCol; black-box: a 4000-twip tcW in a 8640-twip grid
+    // column draws a 200 pt cell, fixed or autofit; layout round 20: from one twip on, and
+    // the widest when the cells of a column differ by up to 2 pt), and are then scaled to
+    // the table's own width when it has one (3040 of 7040 twips in a table of 7000: 3022).
+    let own = match t.props.width {
+        None | Some(TableWidth::Auto | TableWidth::Dxa(Twips(0))) => None,
+        Some(TableWidth::Dxa(w)) => Some(w.to_pt()),
+        Some(TableWidth::Pct(_)) => Some(-1.0),
+    };
+    let stored: f32 = grid.iter().sum();
+    if own.is_none_or(|w| (w - stored).abs() < 0.03) {
         let mut asked: Vec<Option<Option<f32>>> = vec![None; grid.len()];
         for (row, places) in t.rows.iter().zip(&geo.rows) {
             for (cell, place) in row.cells.iter().zip(places) {
@@ -1771,17 +1776,23 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
                 let slot = &mut asked[place.start];
                 *slot = match *slot {
                     None => Some(w),
-                    Some(prev) if prev.zip(w).is_some_and(|(a, b)| (a - b).abs() < 0.05) => {
-                        Some(prev)
+                    Some(prev) if prev.zip(w).is_some_and(|(a, b)| (a - b).abs() < 2.01) => {
+                        Some(prev.zip(w).map(|(a, b)| a.max(b)))
                     }
                     Some(_) => Some(None),
                 };
             }
         }
-        for (g, a) in grid.iter_mut().zip(&asked) {
-            if let Some(Some(w)) = a {
-                if (*w - *g).abs() > 1.0 {
+        if own.is_none() || asked.iter().all(|a| matches!(a, Some(Some(_)))) {
+            for (g, a) in grid.iter_mut().zip(&asked) {
+                if let Some(Some(w)) = a {
                     *g = *w;
+                }
+            }
+            let asked: f32 = grid.iter().sum();
+            if own.is_some() && asked > 0.0 && (asked - stored).abs() > 0.01 {
+                for g in &mut grid {
+                    *g *= stored / asked;
                 }
             }
         }
@@ -1911,7 +1922,7 @@ fn content_widths(
                 }
                 None => &cell.blocks,
             };
-            let st = measure_stack(ctx, blocks, 20_000.0, body)?;
+            let st = measure_stack(ctx, blocks, MEASURE_WIDTH, body)?;
             let (lo, hi) = (longest_word(&st.bands), widest_line(&st.bands));
             min[pl.start] = min[pl.start].max(lo + ml + mr);
             max[pl.start] = max[pl.start].max(hi + ml + mr);
@@ -2016,7 +2027,7 @@ fn measure_blocks(
 /// Line length of a vertical cell whose row has no set height: its longest line,
 /// at least as long as the stack is thick (an empty cell keeps a square shape).
 fn natural_length(ctx: &mut Ctx<'_>, blocks: &[Block], body: bool) -> Result<f32, LayoutError> {
-    let (w, h) = measure_blocks(ctx, blocks, 2000.0, body)?;
+    let (w, h) = measure_blocks(ctx, blocks, MEASURE_WIDTH, body)?;
     Ok((w + 0.5).max(h).max(6.0))
 }
 
@@ -2137,7 +2148,7 @@ pub(crate) fn measure_table(
         for c in &row.cells {
             let n = c.props.grid_span.max(1) as usize;
             if c.props.v_merge != Some(VMerge::Continue) && g + n <= cols {
-                let (wide, _) = measure_blocks(ctx, &c.blocks, 20_000.0, false)?;
+                let (wide, _) = measure_blocks(ctx, &c.blocks, MEASURE_WIDTH, false)?;
                 if n == 1 {
                     max_widths[g] = max_widths[g].max(wide + ml + mr);
                 } else {

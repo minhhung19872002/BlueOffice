@@ -819,5 +819,9 @@ mod list_counter_tests {
         d.numbering.abstracts[0].levels[2].is_lgl = true;
         let got = labels(&d, &[(id, 0), (id, 0), (id, 1), (id, 2), (id, 2)]);
         assert_eq!(got, ["I.", "II.", "II.a.", "2.1.1.", "2.1.2."]);
+        // A number with a leading zero keeps it.
+        d.numbering.abstracts[0].levels[1].format = NumFormat::DecimalZero;
+        d.numbering.abstracts[0].levels[1].is_lgl = true;
+        assert_eq!(labels(&d, &[(id, 0), (id, 1)]), ["I.", "1.01."]);
     }
 }

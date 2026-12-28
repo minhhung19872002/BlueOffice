@@ -2396,6 +2396,14 @@ fn layout_uncached(
                 justify && space_count == 0 && auto <= 0.0 && start_x > line_left + 0.01;
             let offset = if last_tab.is_some() {
                 0.0
+            } else if inp.width >= MEASURE_WIDTH && inp.width < MEASURE_WIDTH + 1.0 {
+                // Only the width of the line counts: it starts at the left whatever its
+                // alignment.
+                if rtl {
+                    slack.max(0.0)
+                } else {
+                    0.0
+                }
             } else if lone_word_right {
                 slack
             } else {
@@ -2722,11 +2730,17 @@ fn layout_uncached(
     })
 }
 
+/// Width of the box in which the natural width of a content is measured (columns sized by
+/// their content, vertical cells): nothing wraps in it, and no line is aligned to its far
+/// edge or its middle.
+pub(crate) const MEASURE_WIDTH: f32 = 19_000.0;
+
 /// Slack allowed when a word is tested against the line's room (points). The reference
 /// word processor moves a word down once it passes the right edge by 0.006 pt (black-box:
 /// a framed paragraph whose `hSpace` moves from 198 to 200 twips pushes the line's last
-/// word down), so only float rounding is tolerated here.
-const FIT_EPS: f32 = 0.003;
+/// word down), so only float rounding is tolerated here. Layout round 20: 224 lines whose
+/// room is a whole number of twips fit at +0.0000 pt and break from +0.0008 pt on.
+const FIT_EPS: f32 = 0.0005;
 
 /// Split `word` at an automatic hyphenation point (ECMA-376 Part 1, §17.15.1.10)
 /// so that its first part and a hyphen fit after `cur` in a line `max` wide: the

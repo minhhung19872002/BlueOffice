@@ -13,7 +13,7 @@ use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, ColumnDef, Columns,
     Document, Emu, HalfPoints, Image, Level, LineSpacing, Num, NumFormat, NumRef, Numbering,
     PageSetup, ParaProps, Paragraph, Run, RunContent, RunProps, Section, SectionBreak, Style,
-    StyleKind, TabAlign, TabLeader, TabStop, Table, Twips, Wrap,
+    StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Wrap,
 };
 use bo_text::FontManager;
 
@@ -1571,4 +1571,74 @@ fn single_words_beside_a_picture_go_right_and_long_words_move_below_it() {
             ))
             .collect::<Vec<_>>()
     );
+}
+
+/// Columns sized by their content (§17.4.53 autofit) take the width of the text of a centred
+/// or right-aligned paragraph, not its place in the line (layout round 20: a table with a
+/// centred heading row had its short columns 18 pt too wide).
+#[test]
+fn autofit_columns_do_not_depend_on_the_alignment() {
+    let widths = |align: Option<Alignment>| {
+        let mut t = Table::simple(2, 2, Twips(4000));
+        let long = "a long name of a thing that wraps in its column ".repeat(4);
+        for (r, row) in t.rows.iter_mut().enumerate() {
+            for (c, cell) in row.cells.iter_mut().enumerate() {
+                cell.props.width = None;
+                let text = match (r, c) {
+                    (0, _) => "No",
+                    (_, 0) => "1",
+                    _ => long.as_str(),
+                };
+                let mut b = para(text, 0, 0, SINGLE);
+                if let (0, Block::Paragraph(p)) = (r, &mut b) {
+                    p.props.align = align;
+                }
+                cell.blocks = vec![b];
+            }
+        }
+        t.props.width = None;
+        let l = run(&doc(vec![Block::Table(t)]));
+        // Where the text of the second column starts.
+        lines(&l, 0)
+            .iter()
+            .filter(|x| x.source == LineSource::Body(3))
+            .flat_map(|x| x.fragments.iter().map(|f| f.x))
+            .fold(f32::MAX, f32::min)
+    };
+    let left = widths(None);
+    assert!(near(widths(Some(Alignment::Center)), left));
+    assert!(near(widths(Some(Alignment::Right)), left));
+}
+
+/// Preferred cell widths (§17.4.72 tcW) win over the grid from one twip on, the widest of a
+/// column when they differ a little, and are scaled to a table width of its own (measured in
+/// layout round 20, modes 14 and 15).
+#[test]
+fn cell_widths_win_over_the_grid() {
+    let second = |own: Option<i32>, asked: [i32; 2]| {
+        let mut t = Table::simple(2, 3, Twips(2000));
+        t.grid = vec![Twips(2000), Twips(3000), Twips(2000)];
+        t.props.width = own.map(|w| TableWidth::Dxa(Twips(w)));
+        t.props.fixed_layout = true;
+        for (row, a) in t.rows.iter_mut().zip(asked) {
+            for (cell, w) in row.cells.iter_mut().zip([2000, a, 2000]) {
+                cell.props.width = Some(TableWidth::Dxa(Twips(w)));
+                cell.blocks = vec![para("x", 0, 0, SINGLE)];
+            }
+        }
+        let l = run(&doc(vec![Block::Table(t)]));
+        let x = |i: u32| {
+            lines(&l, 0)
+                .iter()
+                .find(|x| x.source == LineSource::Body(i))
+                .unwrap()
+                .fragments[0]
+                .x
+        };
+        x(2) - x(1)
+    };
+    assert!((second(None, [2999, 2999]) - 149.95).abs() < 0.01);
+    assert!((second(None, [3010, 3000]) - 150.5).abs() < 0.01);
+    assert!((second(None, [2990, 3000]) - 150.0).abs() < 0.01);
+    assert!((second(Some(7000), [3040, 3040]) - 350.0 * 3040.0 / 7040.0).abs() < 0.01);
 }

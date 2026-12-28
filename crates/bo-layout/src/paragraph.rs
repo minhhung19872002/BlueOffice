@@ -2396,6 +2396,14 @@ fn layout_uncached(
                 justify && space_count == 0 && auto <= 0.0 && start_x > line_left + 0.01;
             let offset = if last_tab.is_some() {
                 0.0
+            } else if inp.width >= MEASURE_WIDTH && inp.width < MEASURE_WIDTH + 1.0 {
+                // Only the width of the line counts: it starts at the left whatever its
+                // alignment.
+                if rtl {
+                    slack.max(0.0)
+                } else {
+                    0.0
+                }
             } else if lone_word_right {
                 slack
             } else {
@@ -2722,11 +2730,17 @@ fn layout_uncached(
     })
 }
 
+/// Width of the box in which the natural width of a content is measured (columns sized by
+/// their content, vertical cells): nothing wraps in it, and no line is aligned to its far
+/// edge or its middle.
+pub(crate) const MEASURE_WIDTH: f32 = 19_000.0;
+
 /// Slack allowed when a word is tested against the line's room (points). The reference
 /// word processor moves a word down once it passes the right edge by 0.006 pt (black-box:
 /// a framed paragraph whose `hSpace` moves from 198 to 200 twips pushes the line's last
-/// word down), so only float rounding is tolerated here.
-const FIT_EPS: f32 = 0.003;
+/// word down), so only float rounding is tolerated here. Layout round 20: 224 lines whose
+/// room is a whole number of twips fit at +0.0000 pt and break from +0.0008 pt on.
+const FIT_EPS: f32 = 0.0005;
 
 /// Split `word` at an automatic hyphenation point (ECMA-376 Part 1, §17.15.1.10)
 /// so that its first part and a hyphen fit after `cur` in a line `max` wide: the
@@ -2781,23 +2795,41 @@ fn hyphenate(
     if h.no_caps && letters.bytes().all(|b| b.is_ascii_uppercase()) {
         return None;
     }
-    let mut parts = Vec::new();
-    for &at in &crate::hyphen::points(letters) {
+    // The line with the part of the word tried last; the parts are tried from the longest on,
+    // and the next shorter one is only measured when the decision needs it.
+    let mut trial = cur.to_vec();
+    let try_at = |at: usize, trial: &mut Vec<Piece>, fonts: &mut FontManager| {
         let (head, tail) = split_word(word, n_text, at, styles, fonts)?;
-        let last = head.pieces.last()?;
-        let hyphen = hyphen_piece(last, styles, fonts).width;
-        let mut trial = cur.to_vec();
+        let hyphen = hyphen_piece(head.pieces.last()?, styles, fonts).width;
+        trial.truncate(cur.len());
         trial.extend(head.pieces.iter().cloned());
-        let (_, ink) = position(&trial, start_x, tab);
-        parts.push((ink + hyphen, trial, head, tail));
-    }
-    while let Some((ink, trial, head, tail)) = parts.pop() {
-        let room = if !squeeze || cur.is_empty() {
-            max
-        } else if let Some((shorter, ..)) = parts.last() {
+        let (_, ink) = position(trial, start_x, tab);
+        Some((ink + hyphen, head, tail))
+    };
+    let points = crate::hyphen::points(letters);
+    let mut shorter = None;
+    for (i, &at) in points.iter().enumerate().rev() {
+        let (ink, head, tail) = match shorter.take() {
+            Some(part) => part,
+            None => try_at(at, &mut trial, fonts)?,
+        };
+        if ink <= max + 0.01 {
+            return Some((head, tail));
+        }
+        if !squeeze || cur.is_empty() {
+            continue;
+        }
+        let room = if i > 0 {
             // Kept when that narrows the spaces by at most half of what the next shorter
             // part would widen them.
-            max + (Inner::of(&trial).spaces(&trial).1 * 0.25).min(0.5 * (max - shorter).max(0.0))
+            let most = Inner::of(&trial).spaces(&trial).1 * 0.25;
+            if ink > max + most + 0.01 {
+                continue;
+            }
+            let next = try_at(points[i - 1], &mut trial, fonts)?;
+            let room = max + most.min(0.5 * (max - next.0).max(0.0));
+            shorter = Some(next);
+            room
         } else {
             max + squeeze_room(&trial, ink - ink0)
         };

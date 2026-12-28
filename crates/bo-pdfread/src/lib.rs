@@ -189,7 +189,9 @@ pub use optimize10::{
 pub use pagerefs27::portfolio29::{ContentsLine, FolioFile, FolioFolder, FolioView};
 pub use pages_edit::{LabelRange, LabelStyle};
 pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
-pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
+pub use paragraph::{
+    text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, StyledText, TextBlock,
+};
 pub use paragraph_push::PushMode;
 pub use place33::PagePlace;
 pub use print40::{Imposition, SheetItem};

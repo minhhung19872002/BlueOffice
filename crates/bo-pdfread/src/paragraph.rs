@@ -26,6 +26,7 @@ mod paragraph31;
 #[path = "paragraph40.rs"]
 mod paragraph40;
 pub use paragraph31::BlockState;
+pub use paragraph40::StyledText;
 
 /// How the lines of a block line up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

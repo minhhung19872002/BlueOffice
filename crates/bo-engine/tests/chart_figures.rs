@@ -122,7 +122,7 @@ fn cells(wb: &Workbook, reference: &str) -> Vec<String> {
     (r0..=r1)
         .map(|r| match &sheet.unwrap().cell(r, c).unwrap().value {
             CellValue::Number(v) => v.to_string(),
-            CellValue::Text(t) => t.to_string(),
+            CellValue::Text(t) => t.clone(),
             v => format!("{v:?}"),
         })
         .collect()

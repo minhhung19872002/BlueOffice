@@ -126,26 +126,53 @@ pub(crate) fn pack(source: &Source<'_>, doc: &Document, objects: &[Image], drawn
     }
 }
 
-/// Put the pictures in the place of their objects in `blocks`.
+/// Put the pictures in the place of their objects in `blocks`. A floating shape that can go as
+/// such stays one, its picture is its media.
 pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
-    if drawn.is_empty() {
+    // From the outside in: what is in a box is part of what the box is known by.
+    for b in blocks {
+        match b {
+            Block::Paragraph(p) => {
+                for c in p.runs.iter_mut().flat_map(|r| &mut r.content) {
+                    if let RunContent::Image(i) = c {
+                        put_picture(doc, i, drawn);
+                    }
+                }
+            }
+            Block::Table(t) => {
+                for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                    replace(doc, &mut c.blocks, drawn);
+                }
+            }
+            Block::Opaque(_) => {}
+        }
+    }
+}
+
+fn put_picture(doc: &mut Document, i: &mut Image, drawn: &Drawn) {
+    let key = bo_model::fingerprint(&*i);
+    let d = drawn.get(&key);
+    let name = format!("/drawn/{key:x}.png");
+    if let Some(d) = d {
+        doc.media.insert(name.clone(), d.png.clone());
+        if let Some(p) = &d.package {
+            doc.media.insert(bo_rtf::package_name(&name), p.clone());
+        }
+    }
+    if i.anchor.is_some() && crate::live::shape_of(i).is_some() {
+        if d.is_some() {
+            i.media = name;
+        }
+        if let Some(text) = i.shape.as_mut().and_then(|s| s.text.as_mut()) {
+            replace(doc, text, drawn);
+        }
         return;
     }
-    crate::parts::retain_images(blocks, &mut |i| {
-        let key = bo_model::fingerprint(&*i);
-        if let Some(d) = drawn.get(&key) {
-            let name = format!("/drawn/{key:x}.png");
-            doc.media.insert(name.clone(), d.png.clone());
-            if let Some(p) = &d.package {
-                doc.media.insert(bo_rtf::package_name(&name), p.clone());
-            }
-            i.media = name;
-            (i.width, i.height) = (d.width, d.height);
-            (i.shape, i.crop, i.format, i.ole) = (None, None, None, None);
-            i.rotation = 0;
-        }
-        true
-    });
+    let Some(d) = d else { return };
+    i.media = name;
+    (i.width, i.height) = (d.width, d.height);
+    (i.shape, i.crop, i.format, i.ole) = (None, None, None, None);
+    i.rotation = 0;
 }
 
 /// The objects of a copy that has nothing else.
@@ -306,5 +333,28 @@ impl crate::Session {
             );
         }
         self.drawn = drawn;
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use bo_model::{Emu, Image};
+
+    /// An image of `w` by `h` points that shows nothing.
+    pub(crate) fn blank(w: f32, h: f32) -> Image {
+        Image {
+            media: String::new(),
+            width: Emu::from_pt(w),
+            height: Emu::from_pt(h),
+            anchor: None,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            label: None,
+            src: None,
+        }
     }
 }

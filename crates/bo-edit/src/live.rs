@@ -376,6 +376,231 @@ pub(crate) fn vml(i: &Image, s: &Shape, about: &str, place: &str) -> Vml {
     }
 }
 
+/// `0xRRGGBB` as the number of a colour in the properties of drawing objects.
+fn bgr(rgb: u32) -> u32 {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    u32::from_be_bytes([0, b, g, r])
+}
+
+fn rgb(c: bo_model::Color) -> u32 {
+    u32::from_be_bytes([0, c.r, c.g, c.b])
+}
+
+/// A part of one as a fixed point number.
+fn fixed(v: f64) -> i64 {
+    (v * 65_536.0).round() as i64
+}
+
+/// The corners and the parts of `e`: `pVerticies` and `pSegmentInfo` ([MS-ODRAW] §2.2.42
+/// MSOPATHINFO: the kind in the upper three bits, how many below).
+fn segments(e: &Evaluated) -> (String, String) {
+    let mut points: Vec<(i64, i64)> = Vec::new();
+    let mut parts: Vec<u16> = Vec::new();
+    for p in &e.paths {
+        let mut at = (0.0, 0.0);
+        for s in &p.segs {
+            match cubic(*s, &mut at) {
+                Seg::Move(x, y) => {
+                    points.push((unit(x), unit(y)));
+                    parts.push(0x4000);
+                }
+                Seg::Line(x, y) => {
+                    points.push((unit(x), unit(y)));
+                    parts.push(0x0001);
+                }
+                Seg::Cubic(a, b, c, d, x, y) => {
+                    points.extend([(a, b), (c, d), (x, y)].map(|(x, y)| (unit(x), unit(y))));
+                    parts.push(0x2001);
+                }
+                Seg::Close => parts.push(0x6001),
+                Seg::Quad(..) => {}
+            }
+        }
+        let (unfilled, undrawn) = bare(p);
+        if unfilled {
+            parts.push(0xAA00);
+        }
+        if undrawn {
+            parts.push(0xAB00);
+        }
+        parts.push(0x8000);
+    }
+    let mut places = format!("8;{}", points.len());
+    for (x, y) in &points {
+        let _ = write!(places, ";({x},{y})");
+    }
+    let mut kinds = format!("2;{}", parts.len());
+    for p in &parts {
+        let _ = write!(kinds, ";{p}");
+    }
+    (places, kinds)
+}
+
+/// The properties of `s`, the shape of `i`, as a drawing object of RTF.
+pub(crate) fn properties(i: &Image, s: &Shape) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut put = |name, value: String| out.push((name, value));
+    let style = s.style.as_deref();
+    match outline(i, s) {
+        Outline::Rect if s.text.is_some() => put("shapeType", "202".into()),
+        Outline::Rect => put("shapeType", "1".into()),
+        Outline::Round(r) => {
+            put("shapeType", "2".into());
+            put("adjustValue", ((r * 21_600.0).round() as i64).to_string());
+        }
+        Outline::Oval => put("shapeType", "3".into()),
+        Outline::Paths(e) => {
+            put("shapeType", "0".into());
+            put("geoLeft", "0".into());
+            put("geoTop", "0".into());
+            put("geoRight", unit(pt(i.width)).max(1).to_string());
+            put("geoBottom", unit(pt(i.height)).max(1).to_string());
+            // Of any kind of parts.
+            put("shapePath", "4".into());
+            let (points, parts) = segments(&e);
+            put("pVerticies", points);
+            put("pSegmentInfo", parts);
+        }
+    }
+    put("fFlipH", i32::from(s.flip_h).to_string());
+    put("fFlipV", i32::from(s.flip_v).to_string());
+    if i.rotation != 0 {
+        put(
+            "rotation",
+            fixed(f64::from(i.rotation) / 60_000.0).to_string(),
+        );
+    }
+    let gradient = (style.and_then(|t| t.gradient.as_ref())).filter(|g| g.stops.len() > 1);
+    put(
+        "fFilled",
+        i32::from(gradient.is_some() || s.fill.is_some()).to_string(),
+    );
+    if let Some((g, (first, last))) =
+        gradient.and_then(|g| Some((g, (g.stops.first()?, g.stops.last()?))))
+    {
+        put(
+            "fillType",
+            if g.kind == "linear" || g.kind.is_empty() {
+                "7"
+            } else {
+                "6"
+            }
+            .into(),
+        );
+        put("fillColor", bgr(first.color).to_string());
+        put("fillBackColor", bgr(last.color).to_string());
+        put("fillOpacity", fixed(part(first.alpha)).to_string());
+        put("fillBackOpacity", fixed(part(last.alpha)).to_string());
+        put("fillAngle", (i64::from(fill_angle(g)) * 65_536).to_string());
+        put("fillFocus", "100".into());
+        if g.stops.len() > 2 {
+            let mut all = format!("8;{}", g.stops.len());
+            for s in &g.stops {
+                let _ = write!(all, ";({},{})", bgr(s.color), fixed(part(s.pos)));
+            }
+            put("fillShadeColors", all);
+        }
+    } else if let Some(c) = s.fill {
+        put("fillColor", bgr(rgb(c)).to_string());
+        if let Some(a) = style.and_then(|t| t.fill_alpha) {
+            put("fillOpacity", fixed(part(a)).to_string());
+        }
+    }
+    put("fLine", i32::from(s.line.is_some()).to_string());
+    if let Some(l) = &s.line {
+        put("lineColor", bgr(rgb(l.color)).to_string());
+        put("lineWidth", l.width.0.max(0).to_string());
+        if let Some(a) = style.and_then(|t| t.line_alpha) {
+            put("lineOpacity", fixed(part(a)).to_string());
+        }
+        let dash = [
+            "sysDash",
+            "sysDot",
+            "sysDashDot",
+            "sysDashDotDot",
+            "",
+            "dot",
+            "dash",
+            "lgDash",
+            "dashDot",
+            "lgDashDot",
+            "lgDashDotDot",
+        ];
+        let known = (l.dash.as_deref()).filter(|d| !d.is_empty());
+        if let Some(n) = known.and_then(|d| dash.iter().position(|x| *x == d)) {
+            put("lineDashing", (n + 1).to_string());
+        }
+        if let Some(f) = style.and_then(|t| t.line_format.as_ref()) {
+            for (a, kind, width, length) in [
+                (
+                    &f.head,
+                    "lineStartArrowhead",
+                    "lineStartArrowWidth",
+                    "lineStartArrowLength",
+                ),
+                (
+                    &f.tail,
+                    "lineEndArrowhead",
+                    "lineEndArrowWidth",
+                    "lineEndArrowLength",
+                ),
+            ] {
+                let Some(a) = a else { continue };
+                let all = ["", "triangle", "stealth", "diamond", "oval", "arrow"];
+                let Some(n) = all.iter().position(|x| *x == a.kind).filter(|n| *n > 0) else {
+                    continue;
+                };
+                let size = |v: &str| match v {
+                    "sm" => "0",
+                    "lg" => "2",
+                    _ => "1",
+                };
+                put("fArrowheadsOK", "1".into());
+                put(kind, n.to_string());
+                put(width, size(&a.w).into());
+                put(length, size(&a.len).into());
+            }
+            let compound = ["sng", "dbl", "thickThin", "thinThick", "tri"];
+            if let Some(n) = compound.iter().position(|x| *x == f.compound) {
+                put("lineStyle", n.to_string());
+            }
+            if let Some(n) = ["rnd", "sq"].iter().position(|x| *x == f.cap) {
+                put("lineEndCapStyle", n.to_string());
+            }
+            if let Some(n) = ["bevel", "miter", "round"]
+                .iter()
+                .position(|x| *x == f.join)
+            {
+                put("lineJoinStyle", n.to_string());
+            }
+        }
+    }
+    if s.text.is_some() {
+        let names = ["dxTextLeft", "dyTextTop", "dxTextRight", "dyTextBottom"];
+        for (name, v) in names.into_iter().zip(s.insets) {
+            put(name, v.0.max(0).to_string());
+        }
+        let anchor = match s.anchor {
+            TextAnchor::Top => "0",
+            TextAnchor::Center => "1",
+            TextAnchor::Bottom => "2",
+        };
+        put("anchorText", anchor.into());
+        match style.and_then(|t| t.vert.as_deref()) {
+            Some("vert") => put("txflTextFlow", "3".into()),
+            Some("vert270") => put("txflTextFlow", "2".into()),
+            _ => {}
+        }
+        if style.is_some_and(|t| t.auto_fit) {
+            put("fFitShapeToText", "1".into());
+        }
+        if style.is_some_and(|t| t.no_wrap) {
+            put("WrapText", "2".into());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -393,6 +618,28 @@ mod tests {
             "m0,0l20,0l20,40l0,40xe"
         );
         assert!(freeform("<a:custGeom/", 1.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_shape_is_a_drawing_object() {
+        let mut i = crate::drawn::tests::blank(100.0, 50.0);
+        i.shape = Some(Box::new(Shape {
+            preset: "triangle".into(),
+            fill: Some(bo_model::Color { r: 1, g: 2, b: 3 }),
+            text: Some(Vec::new()),
+            insets: Shape::INSETS,
+            ..Shape::default()
+        }));
+        let all = properties(&i, i.shape.as_deref().unwrap());
+        let of = |n: &str| all.iter().find(|p| p.0 == n).map(|p| p.1.as_str());
+        assert_eq!(of("shapeType"), Some("0"));
+        assert_eq!(of("pVerticies"), Some("8;3;(0,1000);(1000,0);(2000,1000)"));
+        assert_eq!(of("pSegmentInfo"), Some("2;5;16384;1;1;24577;32768"));
+        assert_eq!(of("fillColor"), Some("197121"));
+        assert_eq!((of("fLine"), of("dxTextLeft")), (Some("0"), Some("91440")));
+        i.shape.as_mut().unwrap().preset = "roundRect".into();
+        let all = properties(&i, i.shape.as_deref().unwrap());
+        assert_eq!(all[1], ("adjustValue", "3600".to_owned()));
     }
 
     #[test]

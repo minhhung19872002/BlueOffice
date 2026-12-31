@@ -79,6 +79,10 @@ pub fn from_clip(
                 Err(_) => Other::Text(text),
             })
         }
+        RunContent::Image(i) => {
+            let s = crate::live::shape_of(i).filter(|_| i.anchor.is_some())?;
+            Some(Other::Shape(crate::live::properties(i, s)))
+        }
         _ => None,
     };
     Some(bo_rtf::write(&doc, &blocks, closed, &other))

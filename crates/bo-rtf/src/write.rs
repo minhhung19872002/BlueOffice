@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 
 mod comments;
 mod math;
+mod shapes;
 
 /// What content without a form of its own is in RTF.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +26,8 @@ pub enum Other {
         /// Its text, for readers that know no equations.
         text: String,
     },
+    /// A shape or text box: names and values of its properties, those of drawing objects.
+    Shape(Vec<(&'static str, String)>),
 }
 
 /// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` says what
@@ -51,6 +54,7 @@ pub fn write(
         started: BTreeSet::new(),
         in_note: false,
         lead: "",
+        shapes: 0,
         out: String::new(),
     };
     w.blocks(blocks, 0, closed);
@@ -99,6 +103,8 @@ struct Writer<'a> {
     in_note: bool,
     /// What the next paragraph starts with.
     lead: &'static str,
+    /// Shapes written so far.
+    shapes: usize,
     out: String,
 }
 
@@ -467,7 +473,18 @@ impl Writer<'_> {
                 escape(cached, &mut self.out);
                 self.out.push_str("}}");
             }
-            RunContent::Image(i) => self.picture(i),
+            RunContent::Image(i) => {
+                let shape = match (self.other)(c) {
+                    Some(Other::Shape(all)) => Some(all),
+                    _ => None,
+                };
+                // A chart stays one in the text only, and nothing floats in a note.
+                let packed = (self.doc.media).contains_key(&crate::package_name(&i.media));
+                let at = (i.anchor.as_ref()).filter(|_| !packed && !self.in_note);
+                if !at.is_some_and(|a| self.floating(i, a, shape.as_deref())) {
+                    self.picture(i);
+                }
+            }
             RunContent::FootnoteRef(id) => self.note(self.doc.footnotes.get(id), false),
             RunContent::EndnoteRef(id) => self.note(self.doc.endnotes.get(id), true),
             RunContent::CommentStart(id) => self.comment_edge(*id, true),
@@ -476,13 +493,15 @@ impl Writer<'_> {
             c => match (self.other)(c) {
                 Some(Other::Text(t)) => escape(&t, &mut self.out),
                 Some(Other::Math { xml, text }) => self.math(&xml, look, &text),
-                None => {}
+                Some(Other::Shape(_)) | None => {}
             },
         }
     }
 
     fn note(&mut self, blocks: Option<&Vec<Block>>, endnote: bool) {
-        let Some(blocks) = blocks else { return };
+        let Some(blocks) = blocks.filter(|_| !self.in_note) else {
+            return;
+        };
         self.out.push_str("\\chftn {\\footnote");
         if endnote {
             self.out.push_str("\\ftnalt");
@@ -492,32 +511,13 @@ impl Writer<'_> {
         self.out.push('}');
     }
 
-    /// A picture whose kind RTF has. One that is cropped is left out: the text would hand out
-    /// what was cut off.
+    /// A picture whose kind RTF has, in the text.
     fn picture(&mut self, i: &Image) {
-        let Some(bytes) = self.doc.media.get(&i.media).filter(|_| i.crop.is_none()) else {
-            return;
-        };
-        let kind = match bytes.as_slice() {
-            [0x89, b'P', b'N', b'G', ..] => "\\pngblip",
-            [0xFF, 0xD8, ..] => "\\jpegblip",
-            [1, 0, 0, 0, ..] if i.media.to_ascii_lowercase().ends_with(".emf") => "\\emfblip",
-            _ => return,
-        };
-        self.out.push_str("{\\*\\shppict{\\pict");
-        if let Some(p) = self.doc.media.get(&crate::package_name(&i.media)) {
-            // The drawing itself, as a property of the picture frame (shape type 75).
-            self.out.push_str(
-                "{\\*\\picprop{\\sp{\\sn shapeType}{\\sv 75}}{\\sp{\\sn metroBlob}{\\sv {\\*\\svb",
-            );
-            hex(p, &mut self.out);
-            self.out.push_str("}}}}");
+        if let Some(kind) = self.blip(i) {
+            self.out.push_str("{\\*\\shppict");
+            self.pict(i, kind);
+            self.out.push('}');
         }
-        self.out.push_str(kind);
-        self.put("picwgoal", (i.width.0 / 635).clamp(1, 31_680));
-        self.put("pichgoal", (i.height.0 / 635).clamp(1, 31_680));
-        hex(bytes, &mut self.out);
-        self.out.push_str("}}");
     }
 
     // -------------------------------------------------------------- tables

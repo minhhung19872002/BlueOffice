@@ -250,23 +250,11 @@ fn equations_are_equations() {
 
 #[test]
 fn objects_in_a_note_are_drawn_too() {
-    let shape = Image {
-        media: String::new(),
-        width: bo_model::Emu::from_pt(30.0),
-        height: bo_model::Emu::from_pt(20.0),
-        anchor: None,
-        crop: None,
-        rotation: 0,
-        description: String::new(),
-        shape: Some(Box::new(bo_model::Shape {
-            preset: "ellipse".into(),
-            ..bo_model::Shape::default()
-        })),
-        format: None,
-        ole: None,
-        label: None,
-        src: None,
-    };
+    let mut shape = crate::drawn::tests::blank(30.0, 20.0);
+    shape.shape = Some(Box::new(bo_model::Shape {
+        preset: "ellipse".into(),
+        ..bo_model::Shape::default()
+    }));
     let mut doc = Document::default();
     let note = Block::Paragraph(Paragraph {
         runs: vec![run(vec![
@@ -286,4 +274,63 @@ fn objects_in_a_note_are_drawn_too() {
     let rtf = copied(doc, vec![p, words("end")]);
     let note = rtf.split_once("{\\footnote").unwrap().1;
     assert!(note.contains("\\pngblip"), "{rtf}");
+}
+
+#[test]
+fn a_text_box_is_one_in_rtf() {
+    let mut inner = crate::drawn::tests::blank(5.0, 5.0);
+    inner.shape = Some(Box::new(bo_model::Shape {
+        preset: "ellipse".into(),
+        ..bo_model::Shape::default()
+    }));
+    let held = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![
+            RunContent::Text("in {the} box".into()),
+            RunContent::Image(Box::new(inner)),
+        ])],
+        ..Paragraph::default()
+    });
+    let mut i = crate::drawn::tests::blank(100.0, 50.0);
+    i.anchor = Some(bo_model::Anchor {
+        h_relative: "margin".into(),
+        v_relative: "paragraph".into(),
+        x: bo_model::Emu::from_pt(10.0),
+        wrap: bo_model::Wrap::Square,
+        ..bo_model::Anchor::default()
+    });
+    i.shape = Some(Box::new(bo_model::Shape {
+        preset: "rect".into(),
+        text: Some(vec![held]),
+        insets: bo_model::Shape::INSETS,
+        ..bo_model::Shape::default()
+    }));
+    let p = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![
+            RunContent::Text("a".into()),
+            RunContent::Image(Box::new(i)),
+        ])],
+        ..Paragraph::default()
+    });
+    let rtf = copied(Document::default(), vec![p, words("end")]);
+    for part in [
+        "{\\shp{\\*\\shpinst\\shpleft200\\shptop0\\shpright2200\\shpbottom1000",
+        "\\shpbxmargin\\shpbxignore\\shpbypara\\shpbyignore\\shpwr2\\shpwrk0",
+        "{\\sp{\\sn shapeType}{\\sv 202}}",
+        "{\\shptxt \\pard",
+        "in \\{the\\} box",
+        "\\par}}{\\shprslt {\\pict\\pngblip",
+    ] {
+        assert!(rtf.contains(part), "{part}: {rtf}");
+    }
+    // The one in the box, and the box for readers without drawing objects.
+    assert_eq!(rtf.matches("\\pngblip").count(), 2, "{rtf}");
+    let d = bo_rtf::read(rtf.as_bytes());
+    assert_eq!(
+        d.sections[0].blocks[0]
+            .as_paragraph()
+            .unwrap()
+            .plain_text()
+            .trim_end_matches('\u{FFFC}'),
+        "a"
+    );
 }

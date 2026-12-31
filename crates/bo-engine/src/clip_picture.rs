@@ -297,6 +297,8 @@ mod tests {
     }
 
     fn pictures(rtf: &[u8]) -> usize {
-        String::from_utf8_lossy(rtf).matches("{\\pict").count()
+        // A floating one is there twice: as itself, and for readers without drawing objects.
+        let rtf = String::from_utf8_lossy(rtf);
+        rtf.matches("{\\pict").count() - rtf.matches("{\\sn pib}").count()
     }
 }

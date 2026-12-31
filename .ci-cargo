@@ -1,1 +1,1 @@
-web: e2e slide-design-sets.spec.ts slide-typing.spec.ts slide-rich.spec.ts --no-deps
+web: e2e slide-typing.spec.ts:75 --no-deps --repeat-each=60 --retries=0

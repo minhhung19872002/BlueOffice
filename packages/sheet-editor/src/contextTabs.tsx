@@ -11,7 +11,7 @@ import type {
   TableInfo,
   TableStyleEntry,
 } from '@blueoffice/platform';
-import type { RibbonItem, RibbonTab } from '@blueoffice/ui';
+import { Icon, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useState } from 'react';
 import { styleLabel } from './pivot-dialogs';
 import styles from './SheetEditor.module.css';
@@ -65,6 +65,40 @@ function ActiveFieldBox({
   );
 }
 
+/** The report's name: Enter (or leaving the box) renames it, Escape puts the name back. */
+function PivotNameBox({
+  pivot,
+  rename,
+}: {
+  pivot: PivotInfo | null;
+  rename: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [typed, setTyped] = useState<string | null>(null);
+  const apply = () => {
+    const name = typed?.trim();
+    setTyped(null);
+    if (name && name !== pivot?.name) rename(name);
+  };
+  return (
+    <label className={styles.stackedField}>
+      <span>{t('sheetRibbon.pivotName')}</span>
+      <input
+        className={styles.ribbonBox}
+        data-testid="pivot-name"
+        value={typed ?? pivot?.name ?? ''}
+        onChange={(e) => setTyped(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={apply}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') apply();
+          else if (e.key === 'Escape') setTyped(null);
+        }}
+      />
+    </label>
+  );
+}
+
 export function pivotTabs(
   tools: RibbonTools,
   deps: {
@@ -74,6 +108,8 @@ export function pivotTabs(
     /** Built-in styles with their preview colours. */
     loadStyles: () => Promise<TableStyleEntry[]>;
     renameValue: (value: number, name: string) => void;
+    /** Gives the report another name. */
+    rename: (name: string) => void;
     run: (id: string) => void;
   },
 ): RibbonTab[] {
@@ -85,7 +121,16 @@ export function pivotTabs(
       context: 'pivot',
       label: t('sheetEditor.pivot.tab'),
       groups: [
-        b.group('pivotTable', [b.big('pivot.options')]),
+        b.group('pivotTable', [
+          {
+            id: 'pivot.name',
+            label: t('sheetRibbon.pivotName'),
+            size: 'small',
+            onSelect: () => undefined,
+            render: <PivotNameBox pivot={deps.pivot} rename={deps.rename} />,
+          },
+          b.named('pivot.options', { menu: b.menu('pivot.options', 'pivot.showPages') }),
+        ]),
         b.group('pivotField', [
           {
             id: 'pivot.activeField',
@@ -99,16 +144,46 @@ export function pivotTabs(
           b.named('pivot.expandField'),
           b.named('pivot.collapseField'),
         ]),
-        b.group('pivotGroup', [b.named('pivot.groupSelection'), b.named('pivot.ungroupSelection')]),
+        b.group('pivotGroup', [
+          b.named('pivot.groupSelection'),
+          b.named('pivot.ungroupSelection'),
+          b.named('pivot.groupField'),
+        ]),
         b.group('pivotFilter', [b.named('insert.slicer'), b.named('insert.timeline')]),
         b.group('pivotData', [
-          b.big('pivot.refresh', { menu: b.menu('pivot.refresh', 'pivot.refreshAll') }),
+          b.big('pivot.refresh', {
+            menu: b.menu(
+              'pivot.refresh',
+              'pivot.refreshAll',
+              'data.refreshStatus',
+              'data.cancelRefresh',
+            ),
+          }),
           b.big('pivot.changeSource'),
         ]),
-        b.group('pivotActions', [b.named('pivot.move'), b.named('pivot.delete')]),
+        b.group('pivotActions', [
+          b.drop(
+            b.named('pivot.clearMenu'),
+            b.menu('pivot.clearAll', 'pivot.clearFilters', 'pivot.delete'),
+          ),
+          b.drop(
+            b.named('pivot.selectMenu'),
+            b.menu(
+              'pivot.selectLabelsValues',
+              'pivot.selectValues',
+              'pivot.selectLabels',
+              'pivot.selectAll',
+            ),
+          ),
+          b.named('pivot.move'),
+        ]),
         b.group('pivotCalc', [b.named('pivot.calculatedField'), b.named('pivot.calculatedItem')]),
-        b.group('pivotTools', [b.big('pivot.chart')]),
-        b.group('pivotShow', [b.big('pivot.fieldList')]),
+        b.group('pivotTools', [b.big('pivot.chart'), b.big('insert.pivotRecommended')]),
+        b.group('pivotShow', [
+          b.named('pivot.fieldList'),
+          b.named('pivot.drillButtons'),
+          b.named('pivot.fieldHeaders'),
+        ]),
       ],
     },
     {
@@ -117,10 +192,13 @@ export function pivotTabs(
       label: t('sheetRibbon.pivotDesign'),
       groups: [
         b.group('pivotLayout', [
-          b.drop(b.big('pivot.subtotals'), b.menu('pivot.subtotalsShow', 'pivot.subtotalsHide')),
+          b.drop(
+            b.big('pivot.subtotals'),
+            b.menu('pivot.subtotalsHide', 'pivot.subtotalsBottom', 'pivot.subtotalsTop'),
+          ),
           b.drop(
             b.big('pivot.grandTotals'),
-            b.menu('pivot.grandTotalsRows', 'pivot.grandTotalsColumns'),
+            b.menu('pivot.grandOff', 'pivot.grandOn', 'pivot.grandRows', 'pivot.grandColumns'),
           ),
           b.drop(
             b.big('pivot.reportLayout'),
@@ -128,6 +206,8 @@ export function pivotTabs(
               'pivot.layoutCompact',
               'pivot.layoutOutline',
               'pivot.layoutTabular',
+              'pivot.repeatLabels',
+              'pivot.noRepeatLabels',
               'pivot.valuesOnRows',
             ),
           ),
@@ -257,6 +337,20 @@ export function tableDesignTab(
         b.named('tableDesign.removeDuplicates'),
         b.named('tableDesign.convert'),
         b.big('tableDesign.slicer'),
+      ]),
+      b.group('tableData', [
+        b.big('data.refresh', {
+          icon: <Icon name="data.refreshAll" size={32} />,
+          iconName: 'data.refreshAll',
+          menu: b.menu(
+            'data.refresh',
+            'data.refreshAll',
+            'data.refreshStatus',
+            'data.cancelRefresh',
+          ),
+        }),
+        b.named('data.properties'),
+        b.named('tableDesign.unlink'),
       ]),
       b.group(
         'tableOptions',

@@ -302,6 +302,8 @@ export interface SheetView {
  */
 export type SheetSaveFormat =
   | 'xlsx'
+  /** An `.xlsx` that remembers what the opened `.xls` / `.xlsb` has more (AutoRecover). */
+  | 'recovery'
   | 'csv'
   | 'ods'
   | 'html'
@@ -327,6 +329,8 @@ export interface SheetRange {
 export interface StylePatch {
   numFmt?: string;
   fontName?: string;
+  /** With `fontName`: the font follows the headings (`major`) or the text of the theme. */
+  fontScheme?: 'major' | 'minor';
   fontSize?: number;
   bold?: boolean;
   italic?: boolean;
@@ -794,7 +798,7 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
-  /** Collapsed item indices; left out in an update, they stay as they are. */
+  /** Collapsed item indices. */
   collapsed?: number[];
 }
 
@@ -895,7 +899,37 @@ export interface PivotStyle {
   lastColumn: boolean;
 }
 
-/** Report settings sent with `pivotUpdate` (omitted = unchanged). */
+/** Options of the whole report (`PivotOptions` of `bo-model`, §18.10.1.73). */
+export type PivotOptions = {
+  mergeItem: boolean;
+  indent: number;
+  pageOverThenDown: boolean;
+  pageWrap: number;
+  showError: boolean;
+  errorCaption: string;
+  showMissing: boolean;
+  missingCaption: string;
+  autofit: boolean;
+  preserveFormatting: boolean;
+  subtotalHiddenItems: boolean;
+  multipleFieldFilters: boolean;
+  customListSort: boolean;
+  showDrill: boolean;
+  showDataTips: boolean;
+  showHeaders: boolean;
+  gridDropZones: boolean;
+  fieldListSortAscending: boolean;
+  printDrill: boolean;
+  itemPrintTitles: boolean;
+  fieldPrintTitles: boolean;
+  altText: string;
+  altTextSummary: string;
+};
+
+/**
+ * Report settings sent with `pivotUpdate` (omitted = unchanged, also inside `fieldOptions`;
+ * `options` is sent whole).
+ */
 export type PivotSettings = {
   layout?: PivotLayout;
   rowGrandTotals?: boolean;
@@ -905,6 +939,9 @@ export type PivotSettings = {
   style?: PivotStyle;
   /** Several value fields listed down the rows (`dataOnRows`). */
   dataOnRows?: boolean;
+  /** New name of the PivotTable. */
+  name?: string;
+  options?: PivotOptions;
 };
 
 /** Grouping of a field as listed by `pivots`. */
@@ -1007,6 +1044,8 @@ export interface PivotInfo {
     derived: boolean;
     /** Dates (date number format or date grouping). */
     date: boolean;
+    /** Every item is a number (a date counts as one). */
+    numbers?: boolean;
     group: PivotGroupInfo | null;
   }[];
   rows: number[];
@@ -1029,6 +1068,7 @@ export interface PivotInfo {
   fieldFilters: PivotFieldFilter[];
   style: PivotStyle | null;
   dataOnRows: boolean;
+  options?: PivotOptions;
   /** Calculated items (`calculatedItems`). */
   calcItems: { field: number; name: string; formula: string }[];
 }
@@ -1318,7 +1358,15 @@ export type SheetCommand =
       hasHeader?: boolean;
       leftToRight?: boolean;
     }
-  | { cmd: 'sortColors'; sheet: number; range: SheetRange; key: number; leftToRight?: boolean }
+  /** `exact`: only these cells, not the table around them. */
+  | {
+      cmd: 'sortColors';
+      sheet: number;
+      range: SheetRange;
+      key: number;
+      leftToRight?: boolean;
+      exact?: boolean;
+    }
   | { cmd: 'sortLists' }
   | {
       cmd: 'advancedFilter';
@@ -1600,6 +1648,8 @@ export type SheetCommand =
   /** The registered map datasets (answer: `{ id, country, regions }[]`). */
   | { cmd: 'mapDatasets' }
   | { cmd: 'deleteChart'; sheet: number; index: number }
+  /** Alternative text of a chart (`''`: none). */
+  | { cmd: 'chartAltText'; sheet: number; index: number; descr: string }
   | SheetSmartArtCommand
   /** The objects over the cells, back to front (answer: `SheetDrawing[]`). */
   | { cmd: 'drawings'; sheet: number; view?: Omit<SheetView, 'sheet'> }
@@ -1623,9 +1673,22 @@ export type SheetCommand =
   /** Pictures, shapes, groups and charts in one step. */
   | ({ cmd: 'deleteObjects'; sheet: number } & SheetObjects)
   /** Objects for a clipboard (answer: `{ data, text }`); `cut` takes them away. */
-  | ({ cmd: 'copyShapes'; sheet: number; cut?: boolean } & SheetObjects)
+  | ({
+      cmd: 'copyShapes';
+      sheet: number;
+      cut?: boolean;
+      /** The file they are of: what charts need in another workbook goes along. */
+      name?: string;
+    } & SheetObjects)
   /** Copied objects at cell `at` or where they were (answer: `SheetObjects`). */
-  | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
+  | {
+      cmd: 'pasteShapes';
+      sheet: number;
+      data: string;
+      at?: [number, number];
+      /** They are of another workbook: charts read that one as a link. */
+      foreign?: boolean;
+    }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
   /** Answer: `SheetEquations`; without `index` the ready-made ones only. */
@@ -1881,6 +1944,14 @@ export type SheetCommand =
     }
   | { cmd: 'pivotChart'; sheet: number; index: number; kind?: string }
   | { cmd: 'pivotDelete'; sheet: number; index: number }
+  /** The report on a new sheet for every item of a report filter → `{ sheets }`. */
+  | {
+      cmd: 'pivotShowPages';
+      sheet: number;
+      index: number;
+      field: number;
+      labels?: PivotLabels;
+    }
   | { cmd: 'pivotMove'; sheet: number; index: number; dest: CellAt; labels?: PivotLabels }
   | {
       cmd: 'pivotChangeSource';
@@ -2656,6 +2727,8 @@ export interface ChartInfo {
   /** Cell holding the bottom-right corner. */
   to: [number, number];
   series: number;
+  /** Alternative text. */
+  descr?: string | null;
   /** `c:pivotSource` name of a pivot chart (`Sheet!Pivot`). */
   pivot?: string | null;
   /** Sheet and index of the pivot table a pivot chart plots (`null` when it is gone). */
@@ -2796,7 +2869,11 @@ export interface SheetHost {
     r1: number,
     c1: number,
   ): Promise<ScreenRect | null>;
-  contentSize(sheet: number): Promise<[number, number]>;
+  /**
+   * Width and height of the used area for the scroll bars. A third number other than 0: rows
+   * below the window are not fitted to their text yet, each call does some more of them.
+   */
+  contentSize(sheet: number): Promise<[number, number, number?]>;
   cell(sheet: number, row: number, col: number): Promise<CellDetails>;
   /** Sets inputs as one undo step. */
   setInputs(sheet: number, cells: [number, number, string][]): Promise<void>;
@@ -2941,7 +3018,7 @@ export class RpcSheetHost implements SheetHost {
     return this.call<ScreenRect | null>('rangeRect', ...v(view), r0, c0, r1, c1);
   }
   contentSize(sheet: number) {
-    return this.call<[number, number]>('contentSize', sheet);
+    return this.call<[number, number, number?]>('contentSize', sheet);
   }
   cell(sheet: number, row: number, col: number) {
     return this.call<CellDetails>('cell', sheet, row, col);

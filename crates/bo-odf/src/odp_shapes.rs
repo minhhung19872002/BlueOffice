@@ -11,7 +11,7 @@
 
 use crate::dom::{self, Element, Node};
 use crate::ns::{BO, DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
-use crate::package::OdfPackage;
+use crate::package::{link_from_document, OdfPackage};
 use crate::units::parse_length;
 use crate::{OdfError, Result, MIME_ODP};
 use std::collections::HashMap;
@@ -42,6 +42,16 @@ pub struct OdpDeck {
 /// A master page.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdpMaster {
+    /// `style:name` when it is written; empty: one is made. The format has no layouts: the
+    /// reference application names the pages of a master `Master1-Theme` and then
+    /// `Master1-Layout1-title-Title-Slide`, … and makes a master with these layouts of them.
+    pub name: String,
+    /// How many of the first shapes of a layout are those of its master, repeated.
+    pub of_master: usize,
+    /// A layout that does not show the shapes of its master.
+    pub hides_master: bool,
+    /// A layout with a background of its own.
+    pub own_background: bool,
     /// Its shapes and placeholders.
     pub shapes: Vec<OdpShape>,
     /// Its background: what the page style says.
@@ -295,6 +305,8 @@ pub struct OdpGroup {
 /// A shape, in EMU.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OdpShape {
+    /// A connector: what it holds on to.
+    pub connector: Option<crate::OdpConnector>,
     /// `draw:name`.
     pub name: String,
     /// Title and description for people who do not see it (§10.3.17 `svg:title`, §10.3.18
@@ -1318,6 +1330,22 @@ impl Styles {
                                 .collect(),
                             dur_ms: own("transition-duration").and_then(duration_ms),
                         });
+                    // §20.239 presentation:transition-style of effects without a SMIL type.
+                    let styled = match e.attr(PRESENTATION, "transition-style") {
+                        _ if smil("type").is_some() => None,
+                        Some("random") => Some(("random", "random")),
+                        Some("dissolve") => Some(("dissolve", "default")),
+                        Some("vertical-lines") => Some(("randomBarWipe", "vertical")),
+                        Some("horizontal-lines") => Some(("randomBarWipe", "horizontal")),
+                        Some("vertical-checkerboard") => Some(("checkerBoardWipe", "down")),
+                        Some("horizontal-checkerboard") => Some(("checkerBoardWipe", "across")),
+                        _ => None,
+                    };
+                    let smil = |a: &str| match (a, styled) {
+                        ("type", Some((t, _))) => Some(t),
+                        ("subtype", Some((_, s))) => Some(s),
+                        _ => smil(a),
+                    };
                     if smil("type").is_some() || advance.is_some() || original.is_some() {
                         p.transition = Some(OdpTransition {
                             smil_type: smil("type").unwrap_or_default().to_owned(),
@@ -1797,7 +1825,7 @@ impl Ctx<'_> {
                     p.link = e
                         .attr(XLINK, "href")
                         .filter(|h| !h.trim().is_empty())
-                        .map(str::to_owned);
+                        .map(|h| link_from_document(h).to_owned());
                     self.runs(e, &p, out, depth + 1);
                 }
                 Node::Element(e) if e.ns == TEXT && e.name == "note" => {}
@@ -1957,7 +1985,11 @@ impl Ctx<'_> {
                 "a" => {
                     self.shapes_with_ids(e, out, ids, depth + 1);
                     let href = e.attr(XLINK, "href").filter(|h| !h.trim().is_empty());
-                    clicked(&mut out[first..], href.map(str::to_owned).as_ref(), None);
+                    clicked(
+                        &mut out[first..],
+                        href.map(|h| link_from_document(h).to_owned()).as_ref(),
+                        None,
+                    );
                 }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "connector"
                 | "polygon" | "polyline" | "path" => {
@@ -2159,16 +2191,25 @@ impl Ctx<'_> {
                 s.flip_h = x2 < x1;
                 s.flip_v = y2 < y1;
                 s.geometry = "line".into();
-                // §19.156 draw:type of a connector; `standard` when it is not said.
+                s.connector = (e.name == "connector").then(|| crate::OdpConnector::read(e));
+                // §19.229 draw:type of a connector; `standard` when it is not said.
                 let kind = e.attr(DRAW, "type").unwrap_or("standard");
-                if e.name == "connector" && kind != "line" && cx > 0 && cy > 0 {
+                if e.name == "connector"
+                    && kind != "line"
+                    && (cx > 0 && cy > 0 || own_preset(e).is_some())
+                {
                     s.geometry = if kind == "curve" {
                         "curvedConnector3"
                     } else {
                         "bentConnector3"
                     }
                     .into();
-                    // §19.192 start-glue-point 0 and 2: it leaves upwards or downwards, as the
+                    if let Some((name, adjust)) = own_preset(e) {
+                        (s.geometry, s.adjust) = (name, adjust);
+                        crate::odp_connector::place(&mut s, e, (x1, y1), (x2, y2));
+                        (x, y, cx, cy) = (s.x, s.y, s.cx, s.cy);
+                    } else
+                    // §19.215 start-glue-point 0 and 2: it leaves upwards or downwards, as the
                     // preset turned by a quarter does.
                     if matches!(e.attr(DRAW, "start-glue-point"), Some("0" | "2")) {
                         s.rotation = 5_400_000;
@@ -2213,6 +2254,9 @@ impl Ctx<'_> {
                 } else if let Some(c) = e.child(DRAW, "object").and_then(|o| self.chart(o)) {
                     s.geometry = "chart".into();
                     s.chart = Some(c);
+                    // What it looks like, for a kind the reader has no chart for.
+                    let href = e.child(DRAW, "image").and_then(|i| i.attr(XLINK, "href"));
+                    s.image = href.and_then(|h| self.picture(h));
                 } else if let Some(m) = e.child(DRAW, "object").and_then(|o| self.formula(o)) {
                     s.math = Some(m);
                 } else if let Some(img) = e.child(DRAW, "image") {
@@ -2342,7 +2386,7 @@ fn click(e: &Element) -> (Option<String>, Option<String>) {
         Some("show") => (
             l.attr(XLINK, "href")
                 .filter(|h| !h.trim().is_empty())
-                .map(str::to_owned),
+                .map(|h| link_from_document(h).to_owned()),
             None,
         ),
         Some(a) => (None, SHOW_ACTIONS.contains(&a).then(|| a.to_owned())),
@@ -2585,6 +2629,15 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         let mut ids = Vec::new();
         ctx.shapes_with_ids(page, &mut slide.shapes, &mut ids, 0);
         slide.animations = crate::odp_anim::read_animations(page, &ids);
+        for c in slide.shapes.iter_mut().filter_map(|s| s.connector.as_mut()) {
+            for (end, name) in c.ends.iter_mut().zip(&mut c.names) {
+                let target = name.take().and_then(|n| ids.iter().find(|t| t.id == n));
+                *end = target.and_then(|t| match t.shapes[..] {
+                    [one] => Some(one),
+                    _ => None,
+                });
+            }
+        }
         slide.comments = page
             .elements()
             .filter(|e| e.name == "annotation" && (e.ns == OFFICE || e.ns == OFFICE_EXT))

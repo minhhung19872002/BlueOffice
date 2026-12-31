@@ -126,11 +126,15 @@ fn a_control_is_where_its_cells_are() {
     insert(&mut e, "checkBox", 3, "Ở đây", json!({}));
     let p = page(&mut e);
     let info = run(&mut e, json!({"cmd": "pageLayout", "sheet": 0}));
-    // Origin of A1 on the page: the margins (0.7 in, 0.75 in); B4 is one column and three
+    // Origin of A1 on the page: the margins (0.7 in, 0.75 in) and the 0.48 pt cells stand inside
+    // them; B4 is one column and three
     // rows further.
     let cells = &info["pages"][0]["cells"];
     let (x, y) = (cells["x"].as_f64().unwrap(), cells["y"].as_f64().unwrap());
-    assert!((x - 50.4).abs() < 1e-3 && (y - 54.0).abs() < 1e-3);
+    assert!(
+        (x - 50.88).abs() < 1e-3 && (y - 54.48).abs() < 1e-3,
+        "{x} {y}"
+    );
     let (col, row) = (
         cells["colW"][0][1].as_f64().unwrap(),
         cells["rowH"][0][1].as_f64().unwrap(),

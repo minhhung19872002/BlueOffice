@@ -3,7 +3,7 @@
 //! the reference spreadsheet on 870 column charts (eight lists of names, 3 to 100 of them, charts 180
 //! to 760 pt wide, labels of 9 and 14 pt).
 
-use super::{auto_layout, text_width, Align, LabelFn, TEXT};
+use super::{auto_layout, date_axis::Dates, text_width, Align, LabelFn, TEXT};
 use bo_render::Command;
 
 /// Cosine of 45°.
@@ -25,6 +25,10 @@ pub(super) enum Way {
 pub(super) struct Names {
     /// Every how many categories one is named (§21.2.2.208 tickLblSkip, automatic).
     pub every: usize,
+    /// The places that are named and have a mark on a date axis, instead of `every`.
+    pub marks: Option<Vec<usize>>,
+    /// The room of one name.
+    pub pitch: f64,
     pub way: Way,
     /// The lines of each name (one each unless level).
     pub lines: Vec<Vec<String>>,
@@ -89,6 +93,75 @@ pub(super) fn set(
             }
         })
         .collect();
+    // Turned by 45° where a line of text fits between two names.
+    lay(
+        shown,
+        every,
+        pitch,
+        every > 1,
+        line / C45,
+        height,
+        font,
+        label,
+    )
+}
+
+/// Sets the names of a date axis: those a step of [`Dates::steps`] apart.
+pub(super) fn set_dates(
+    dates: &Dates,
+    slot: f64,
+    height: f64,
+    font: f64,
+    label: &mut LabelFn<'_>,
+) -> Names {
+    let line = auto_layout::line(font);
+    let names = &dates.names;
+    let mut marks = vec![0];
+    let mut pitch = slot * names.len() as f64;
+    for step in dates.steps() {
+        let room = slot * dates.length(step);
+        let turned = room >= step.turned * line;
+        if !turned && room < step.level * line - 0.1 {
+            continue;
+        }
+        let at = dates.marks(step);
+        // 200 whole dates on 365 pt are a month apart, not 21 days, though those would fit.
+        let most = if step.narrow { 1.2 * line } else { room };
+        let level = |label: &mut LabelFn<'_>| {
+            at.iter()
+                .filter_map(|i| names.get(*i))
+                .all(|n| text_width(label, n, font) <= most)
+        };
+        if turned || level(label) {
+            (marks, pitch) = (at, room);
+            break;
+        }
+    }
+    let mut shown = vec![String::new(); names.len()];
+    for i in &marks {
+        if let (Some(to), Some(n)) = (shown.get_mut(*i), names.get(*i)) {
+            to.clone_from(n);
+        }
+    }
+    // Dates are turned by 90° up to a wider room than other names: 17.8 pt at 9 pt, not 18.3.
+    let mut n = lay(shown, 1, pitch, true, 1.65 * line, height, font, label);
+    n.marks = Some(marks);
+    n
+}
+
+/// Sets the names `shown` (the others are empty) in `pitch` points each.
+#[allow(clippy::too_many_arguments)]
+fn lay(
+    shown: Vec<String>,
+    every: usize,
+    pitch: f64,
+    skipped: bool,
+    slant_from: f64,
+    height: f64,
+    font: f64,
+    label: &mut LabelFn<'_>,
+) -> Names {
+    let line = auto_layout::line(font);
     let mut width = |t: &str| text_width(label, t, font);
     let widest = shown.iter().fold(0.0_f64, |w, n| w.max(width(n)));
     let word = shown
@@ -100,6 +173,8 @@ pub(super) fn set(
     if widest <= pitch {
         return Names {
             every,
+            marks: None,
+            pitch,
             way: Way::Level(1),
             lines: one(shown),
             below: level,
@@ -108,12 +183,14 @@ pub(super) fn set(
     }
     // Names of which some are left out are wrapped only with room to spare: 100 names "No 1"… at
     // 14 pt are with 9 pt labels, at 15.4 pt with 12 pt labels they are turned.
-    let spare = if every > 1 { 0.3 * font } else { 0.0 };
+    let spare = if skipped { 0.3 * font } else { 0.0 };
     if word + spare <= pitch {
         let lines: Vec<Vec<String>> = shown.iter().map(|n| wrap(n, pitch, font, label)).collect();
         let n = lines.iter().map(Vec::len).max().unwrap_or(1).max(1);
         return Names {
             every,
+            marks: None,
+            pitch,
             way: Way::Level(n),
             lines,
             below: level + (n - 1) as f64 * line,
@@ -123,7 +200,7 @@ pub(super) fn set(
     // Turned names take at most 43 % of the height.
     let most = 0.43 * height;
     let gap = level - line;
-    let slant = pitch >= line / C45;
+    let slant = pitch >= slant_from;
     let room = if slant { most / C45 - line } else { most }.max(font);
     let shown: Vec<String> = shown.iter().map(|n| cut(n, room, font, label)).collect();
     let mut width = |t: &str| text_width(label, t, font);
@@ -136,6 +213,8 @@ pub(super) fn set(
     };
     Names {
         every,
+        marks: None,
+        pitch,
         way,
         lines: one(shown),
         below,
@@ -144,17 +223,20 @@ pub(super) fn set(
 }
 
 impl Names {
-    /// Draws the name of category `i`, `pitch` points wide around `x`, under the line at `y`.
+    /// Draws the name of category `i` around `x`, under the line at `y`.
     pub(super) fn draw(
         &self,
         i: usize,
         (x, y): (f64, f64),
-        pitch: f64,
         font: f64,
         label: &mut LabelFn<'_>,
         out: &mut Vec<Command>,
     ) {
-        let Some(lines) = self.lines.get(i).filter(|_| i.is_multiple_of(self.every)) else {
+        let shown = match &self.marks {
+            Some(m) => m.binary_search(&i).is_ok(),
+            None => i.is_multiple_of(self.every),
+        };
+        let Some(lines) = self.lines.get(i).filter(|_| shown) else {
             return;
         };
         let half = 0.6 * font;
@@ -166,7 +248,7 @@ impl Names {
                 for (k, t) in lines.iter().enumerate() {
                     let mid = y + auto_layout::label_middle(font) + k as f64 * line;
                     // A little wider than its place: no name is cut by rounding.
-                    let w = pitch / 2.0 + font;
+                    let w = self.pitch / 2.0 + font;
                     let r = [x - w, mid - half, x + w, mid + half];
                     label(t, r, Align::Center, font, TEXT, out);
                 }
@@ -196,6 +278,7 @@ impl Names {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -257,6 +340,36 @@ mod tests {
         // At 7.7 pt each, 12 pt labels: every second one, read upwards.
         let n = setting(&["No 1"; 100], 7.7, 11.97);
         assert!(n.every == 2 && n.way == Way::Upright, "{n:?}");
+    }
+
+    /// Dates from 1 January 2024 on 365 pt, labels half an em a character wide.
+    #[test]
+    fn dates_are_named_in_the_measured_steps() {
+        let steps = |n: u32, chars: usize| {
+            let serials: Vec<_> = (0..n).map(|k| Some(45292.0 + f64::from(k))).collect();
+            let d = Dates::new(&serials, None, false, &mut |_| "8".repeat(chars)).unwrap();
+            let slot = 365.0 / f64::from(n);
+            let n = set_dates(&d, slot, 200.0, 9.0, &mut |_, _, _, _, _, _| {});
+            (n.marks.unwrap_or_default(), n.way)
+        };
+        // Whole dates: every day, every second one, every week, every month.
+        let (m, way) = steps(20, 8);
+        assert_eq!((&m[..3], way), (&[0, 1, 2][..], Way::Slant));
+        let (m, way) = steps(45, 8);
+        assert_eq!((&m[..3], way), (&[0, 2, 4][..], Way::Upright));
+        let (m, way) = steps(60, 8);
+        assert_eq!((&m[..3], way), (&[0, 7, 14][..], Way::Level(1)));
+        let (m, way) = steps(100, 8);
+        assert_eq!((&m[..3], way), (&[0, 7, 14][..], Way::Slant));
+        let (m, way) = steps(200, 8);
+        assert_eq!((&m[..3], way), (&[0, 31, 60][..], Way::Level(1)));
+        let (m, way) = steps(800, 8);
+        assert_eq!((&m[..3], way), (&[0, 31, 60][..], Way::Upright));
+        // Days of the month only: level, also every 14.
+        let (m, way) = steps(100, 2);
+        assert_eq!((&m[..3], way), (&[0, 7, 14][..], Way::Level(1)));
+        let (m, way) = steps(400, 2);
+        assert_eq!((&m[..3], way), (&[0, 14, 28][..], Way::Level(1)));
     }
 
     #[test]

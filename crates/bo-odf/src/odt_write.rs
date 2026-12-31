@@ -1140,13 +1140,8 @@ impl Pictures<'_> {
     fn chart(&mut self, c: &crate::OdpChart) -> String {
         self.objects += 1;
         let dir = format!("Object {}", self.objects);
-        self.files
-            .push((format!("{dir}/"), crate::ods_chart::MIME_CHART, Vec::new()));
-        self.files.push((
-            format!("{dir}/content.xml"),
-            "text/xml",
-            crate::ods_chart::own_chart_xml(c).into_bytes(),
-        ));
+        let xml = crate::ods_chart::own_chart_xml(c);
+        (self.files).extend(crate::ods_chart::object_files(&dir, xml));
         format!(
             r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
         )
@@ -1546,6 +1541,11 @@ fn write_inline(
                     }
                     comment += 1;
                 }
+                RunContent::Markup(x) if bo_model::index::is_math_xml(&x.xml) => {
+                    markup += 1;
+                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
+                    atoms.push(Atom::Math(&x.xml, size));
+                }
                 RunContent::Markup(_) => {
                     if let Some(Some(xml)) = marks.get(markup) {
                         atoms.push(Atom::Note(xml));
@@ -1584,10 +1584,6 @@ fn write_inline(
                 },
                 RunContent::NoBreakHyphen => atoms.push(Atom::Char('\u{2011}')),
                 RunContent::SoftHyphen => atoms.push(Atom::Char('\u{AD}')),
-                RunContent::Opaque(x) if bo_model::index::is_math_xml(&x.xml) => {
-                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
-                    atoms.push(Atom::Math(&x.xml, size));
-                }
                 RunContent::Opaque(x) if bo_model::index::is_ruby_xml(&x.xml) => {
                     atoms.extend(crate::odt_objects::Ruby::parse(&x.xml).map(Atom::Ruby));
                 }
@@ -1689,10 +1685,9 @@ fn write_inline(
                         out.push_str("</text:a>");
                     }
                     if let Some(l) = link {
-                        // A `#bookmark` target stays relative; anything else is the URL.
                         out.push_str(&format!(
                             r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                            escape(l)
+                            escape(&crate::package::link_from_package(l))
                         ));
                     }
                     open_link = link;
@@ -2021,6 +2016,8 @@ struct Ctx<'a> {
     list_count: usize,
     /// The paragraph being written is in a list (its level's indents come from the list style).
     list_open: bool,
+    /// Tables of contents written so far.
+    tocs: usize,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
     prefix: &'static str,
     /// Footnotes and endnotes written so far (their numbers).
@@ -2146,10 +2143,25 @@ impl Ctx<'_> {
     ) {
         let mut list = ListState::default();
         let mut skip = false;
+        let mut toc: Option<crate::odt_toc::Toc> = None;
         for (bi, block) in blocks.iter().enumerate() {
             if std::mem::take(&mut skip) {
                 continue;
             }
+            if toc.as_ref().is_none_or(|t| bi > t.last) {
+                if let Some(t) = crate::odt_toc::find(blocks, bi) {
+                    list.close(out);
+                    self.tocs += 1;
+                    out.push_str(&crate::odt_toc::open(&t.code, self.tocs, |l| {
+                        self.toc_style(l)
+                    }));
+                    toc = Some(t);
+                }
+            }
+            let bare = toc
+                .as_ref()
+                .and_then(|t| t.bare.iter().find(|(i, _)| *i == bi));
+            let block = bare.map_or(block, |(_, b)| b);
             let master = if bi == 0 {
                 master.map(str::to_owned)
             } else {
@@ -2210,8 +2222,23 @@ impl Ctx<'_> {
                 }
                 _ => {}
             }
+            if toc.as_ref().is_some_and(|t| bi == t.last) {
+                list.close(out);
+                out.push_str(crate::odt_toc::CLOSE);
+            }
         }
         list.close(out);
+    }
+
+    /// The style of the entries of a table of contents at `level`.
+    fn toc_style(&self, level: u8) -> String {
+        let name = format!("toc {level}");
+        let styles = &self.doc.styles.styles;
+        let style = styles
+            .iter()
+            .find(|s| s.kind == StyleKind::Paragraph && s.name.eq_ignore_ascii_case(&name));
+        let written = style.and_then(|s| self.style_names.get(&s.id));
+        written.map_or_else(|| "Standard".to_owned(), |n| escape(n))
     }
 
     /// The list level a paragraph is numbered with (its own `numPr`, else its style's, §17.9.23),
@@ -3599,6 +3626,7 @@ impl<'a> Ctx<'a> {
             last_list: None,
             list_count: 0,
             list_open: false,
+            tocs: 0,
             prefix,
             footnotes: 0,
             endnotes: 0,

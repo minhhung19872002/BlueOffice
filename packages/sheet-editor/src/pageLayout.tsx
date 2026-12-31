@@ -264,8 +264,9 @@ function LayoutPage({
   placed: Placed;
   scale: number;
   revision: number;
-  onCell: (row: number, col: number, extend: boolean) => void;
-  onCellDouble?: (row: number, col: number) => void;
+  /** `x`: points into the cell from the side its text starts at. */
+  onCell: (row: number, col: number, extend: boolean, x: number) => void;
+  onCellDouble?: (row: number, col: number, x: number) => void;
   /** The active cell and the selected ones, outlined on the pages that print them. */
   selection?: { active: { row: number; col: number }; range: Range };
   /** The in-cell editor, drawn over the active cell while it is edited. */
@@ -318,7 +319,7 @@ function LayoutPage({
   const [ml, mr, mt, mb, mh, mf] = page.margins;
   const hitAt = (e: ReactMouseEvent<HTMLDivElement>) => {
     const b = e.currentTarget.getBoundingClientRect();
-    return host.exec<{ row: number; col: number } | null>({
+    return host.exec<{ row: number; col: number; x: number } | null>({
       cmd: 'pageHit',
       sheet,
       page: index,
@@ -330,14 +331,14 @@ function LayoutPage({
     if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
     const extend = e.shiftKey;
     void hitAt(e)
-      .then((hit) => hit && onCell(hit.row, hit.col, extend))
+      .then((hit) => hit && onCell(hit.row, hit.col, extend, hit.x))
       .catch(fail);
   };
   // Double-click on a cell edits it in place, as in the normal view.
   const doubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!onCellDouble || (e.target as HTMLElement).tagName === 'TEXTAREA') return;
     void hitAt(e)
-      .then((hit) => hit && onCellDouble(hit.row, hit.col))
+      .then((hit) => hit && onCellDouble(hit.row, hit.col, hit.x))
       .catch(fail);
   };
   const part = (which: Part) => {
@@ -524,9 +525,10 @@ export function PageLayoutView({
   gridlines?: boolean;
   /** The lower or right pane of a split window: opens at this cell and stays where it is. */
   start?: { row: number; col: number };
-  onCell: (row: number, col: number, extend: boolean) => void;
+  /** `x`: points into the cell from the side its text starts at. */
+  onCell: (row: number, col: number, extend: boolean, x: number) => void;
   /** Double-click on a cell (edit it in place). */
-  onCellDouble?: (row: number, col: number) => void;
+  onCellDouble?: (row: number, col: number, x: number) => void;
   /** A click on a heading: the whole row or column. */
   onHeading?: (rows: boolean, index: number, extend: boolean) => void;
   /** Keys while the pages have the focus (shortcuts, typing into the selected cell). */

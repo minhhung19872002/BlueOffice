@@ -257,9 +257,10 @@ pub enum Place {
 /// Geometry of a rotated single line in a cell.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RotatedLine {
-    /// Centre of the rotated box (the rotation origin).
+    /// The rotation origin: the centre of the box, or the start of the line
+    /// ([`RotatedLine::slanted`]).
     pub cx: f64,
-    /// Centre of the rotated box.
+    /// See `cx`.
     pub cy: f64,
     /// Width of the axis-aligned bounding box.
     pub bw: f64,
@@ -311,6 +312,86 @@ impl RotatedLine {
             bh,
             local_x: -w / 2.0,
             local_y: ascent - lh / 2.0,
+            sin,
+            cos,
+        }
+    }
+
+    /// A line between straight up and straight down (`deg` neither 0 nor 90) where the reference
+    /// has it on paper: its box starts 1.5 pt before the text and ends 1.5 pt after it, reaches
+    /// 2.3 pt above the ascent and 1.2 pt less than the descent below, and stands on the edges of
+    /// the cell. In a cell whose sides lean with the text (`leaning`) the line keeps its distance
+    /// from them instead. Measured black-box at 15 to 75 degrees both ways, in the nine
+    /// alignments.
+    #[allow(clippy::too_many_arguments)]
+    pub fn slanted(
+        rect: Rect,
+        w: f64,
+        ascent: f64,
+        descent: f64,
+        deg: f64,
+        h: Place,
+        v: Place,
+        indent: f64,
+        leaning: bool,
+    ) -> RotatedLine {
+        const END: f64 = 1.5;
+        const OVER: f64 = 2.3;
+        const UNDER: f64 = 1.2;
+        const SIDE: f64 = 0.5;
+        let (sin, cos) = deg.to_radians().sin_cos();
+        let up = sin.abs();
+        let (over, under) = (ascent + OVER, (descent - UNDER).max(0.0));
+        let (bw, bh) = rotated_extent(w + 2.0 * END, over + under, deg);
+        // The lower end of the line, from the bottom of the cell.
+        let low = END * up + under * cos;
+        let low = match v {
+            Place::End => low,
+            Place::Center => (rect.h - bh) / 2.0 + low,
+            Place::Start => rect.h - bh + low,
+        };
+        // As for rising text, whose lower end is the left one; falling text is its mirror image.
+        let rising = sin > 0.0;
+        let h = match (h, rising) {
+            (Place::Start, false) => Place::End,
+            (Place::End, false) => Place::Start,
+            (h, _) => h,
+        };
+        let side = if leaning {
+            let lean = low * cos / up;
+            let near = (ascent + 2.67) / up;
+            let far = rect.w - (descent + 0.86) / up;
+            lean + match h {
+                Place::Start => near,
+                Place::Center => f64::midpoint(near, far),
+                Place::End => far,
+            }
+        } else {
+            let from = END * cos + over * up;
+            match h {
+                Place::Start => SIDE + from,
+                Place::Center => (rect.w - bw) / 2.0 + from,
+                Place::End => rect.w - SIDE - bw + from,
+            }
+        };
+        let bottom = rect.y + rect.h - low;
+        let (cx, cy) = if rising {
+            (rect.x + side, bottom)
+        } else {
+            (rect.x + rect.w - side - w * cos, bottom - w * up)
+        };
+        // An indent is counted from the left (Start) as for upright text.
+        let indent = match (h, rising) {
+            (Place::Start, true) | (Place::End, false) => indent,
+            _ => 0.0,
+        };
+        RotatedLine {
+            cx: cx + indent,
+            cy,
+            bw,
+            bh,
+            local_x: 0.0,
+            local_y: 0.0,
             sin,
             cos,
         }

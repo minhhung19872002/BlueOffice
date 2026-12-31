@@ -93,3 +93,24 @@ fn a_whole_field_is_collapsed_from_any_cell_of_the_report() {
     let away = json!({ "cmd": "pivotDrill", "sheet": 1, "row": 50, "col": 9 });
     assert!(run(&mut e, &away).is_err());
 }
+
+/// The page layout view has the buttons of the screen; a printed page only when asked for.
+#[test]
+fn page_layout_view_has_the_buttons() {
+    let mut e = report();
+    let mut drawn = |options: Value, layout: bool| {
+        run(
+            &mut e,
+            &json!({ "cmd": "pivotUpdate", "sheet": 1, "index": 0, "rows": [0, 1], "cols": [],
+                "values": [{ "field": 2, "function": "sum" }], "filters": [],
+                "options": options }),
+        )
+        .unwrap();
+        let ask = json!({ "cmd": "printPreview", "sheet": 1, "page": 0, "layout": layout });
+        let page = run(&mut e, &ask).unwrap();
+        page["page"]["commands"].as_array().unwrap().len()
+    };
+    let (on, off) = (json!({ "showDrill": true }), json!({ "showDrill": false }));
+    assert!(drawn(on.clone(), true) > drawn(off.clone(), true));
+    assert_eq!(drawn(on, false), drawn(off, false));
+}

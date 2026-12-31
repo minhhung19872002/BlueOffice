@@ -629,6 +629,22 @@ describe('InsertFramesDialog', () => {
     expect(onInsert).toHaveBeenCalledWith([0, 6]);
   });
 
+  it('offers every column of a table', async () => {
+    const onInsert = vi.fn(async () => {});
+    ui(
+      <InsertFramesDialog
+        pivot={null}
+        columns={['Code', 'Area']}
+        kind="slicer"
+        onInsert={onInsert}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText('Area'));
+    fireEvent.click(screen.getByTestId('frame-insert-ok'));
+    await waitFor(() => expect(onInsert).toHaveBeenCalledWith([1]));
+  });
+
   it('offers only date fields for a timeline and shows the engine message', async () => {
     const onInsert = vi.fn(async () => {
       throw new Error('a timeline needs a date field');

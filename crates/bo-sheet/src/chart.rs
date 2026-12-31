@@ -1023,18 +1023,25 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
     let dor = usize::from(pt.data_on_rows && k > 1);
     let top = pt.location.first.row + pt.first_data_row;
     let left = pt.location.first.col + pt.first_data_col;
+    let values = crate::pivot::drill::values_level_of(pt);
     let label_col = |l: usize| {
         if pt.layout == bo_model::sheet::PivotLayout::Compact {
             pt.location.first.col
         } else {
-            pt.location.first.col + l as u32
+            // The value names have a column of their own.
+            let names = usize::from(values.is_some_and(|p| l >= p));
+            pt.location.first.col + (l + names) as u32
         }
     };
     // Categories: (sheet row, caption, value index) of the innermost lines.
     let mut cur: Vec<String> = vec![String::new(); r_fields];
     let mut cats: Vec<(u32, String, usize)> = Vec::new();
     // Lines with nothing below them: innermost items and collapsed ones.
-    let row_paths = crate::pivot::drill::paths(&pt.row_items);
+    let axis_paths = crate::pivot::drill::paths(&pt.row_items);
+    let (row_paths, row_values): (Vec<_>, Vec<_>) = axis_paths
+        .iter()
+        .map(|p| crate::pivot::drill::split_values(p, values))
+        .unzip();
     let plain = |i: usize| pt.row_items.get(i).is_some_and(|x| x.kind.is_empty());
     let own = |i: usize| crate::pivot::drill::depth(&row_paths[i], r_fields);
     for (i, it) in pt.row_items.iter().enumerate() {
@@ -1042,7 +1049,8 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
         let depth = own(i);
         if it.kind.is_empty() {
             if pt.layout == bo_model::sheet::PivotLayout::Compact {
-                if row_paths[i].len() <= r_fields && depth > 0 {
+                // Not on the line of a value name.
+                if values.is_none_or(|p| axis_paths[i].len() != p + 1) && depth > 0 {
                     let t = cell_text(wb, sheet, row, label_col(0));
                     if !t.is_empty() {
                         cur[depth - 1] = t;
@@ -1057,10 +1065,12 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
                 }
             }
         }
-        let full = row_paths[i].len() == r_fields + dor;
+        let full = axis_paths[i].len() == r_fields + dor;
         // A collapsed item without value lines of its own: no line below it goes deeper.
-        let closed =
-            dor == 0 && depth > 0 && depth < r_fields && !(plain(i + 1) && own(i + 1) > depth);
+        let closed = dor == usize::from(row_values[i].is_some())
+            && depth > 0
+            && depth < r_fields
+            && !(plain(i + 1) && own(i + 1) > depth);
         let leaf = it.kind.is_empty() && (full || closed);
         if leaf {
             let caption = if r_fields == 0 {
@@ -1068,11 +1078,7 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
             } else {
                 cur[..depth].join(" / ")
             };
-            let vi = if dor == 1 {
-                it.items.last().copied().unwrap_or(0) as usize
-            } else {
-                0
-            };
+            let vi = row_values[i].unwrap_or(0) as usize;
             cats.push((row, caption, vi));
         }
     }
@@ -1449,7 +1455,25 @@ fn nice_step(range: f64, ticks: f64) -> f64 {
     k * mag
 }
 
+/// A number without a format of its own as the axis, the labels and the data table say it: as a cell of
+/// the format General does (measured: 5.005, 9.333333333, 4.5E+43), small round ones in full
+/// (0.000005).
 fn fmt_num(v: f64, locale: &Locale) -> String {
+    let whole = (v * 1e9).round();
+    if v.abs() < 1e-4 && whole != 0.0 && (v * 1e9 - whole).abs() < 1e-6 {
+        let s = format!("{:.9}", whole / 1e9);
+        return s
+            .trim_end_matches('0')
+            .replace('.', &locale.decimal.to_string());
+    }
+    crate::numfmt::format_general(v, locale)
+}
+
+/// `v` with at most two decimals (shares, bins).
+fn short_num(v: f64, locale: &Locale) -> String {
+    if v.abs() >= 1e11 {
+        return crate::numfmt::format_general(v, locale);
+    }
     let s = if (v - v.round()).abs() < 1e-9 {
         format!("{}", v.round() as i64)
     } else {
@@ -2305,8 +2329,7 @@ fn draw_body(
     // The points left stand at the dates of their groups.
     let dated = places.zip(look.dates.as_ref()).map(|(places, d)| {
         let at: Option<Vec<usize>> = places.iter().map(|i| d.at.get(*i).copied()).collect();
-        let names = d.names.clone();
-        let dates = at.map(|at| date_axis::Dates { at, names });
+        let dates = at.map(|at| d.moved(at));
         Look {
             dates,
             ..look.clone()
@@ -3177,7 +3200,10 @@ fn draw_xy_plain(
             wide *= 2.0;
         }
         let slot = (r - l - wide).max(1.0) / places as f64;
-        cat_axis::set(&cats, slot, b - t, font, label)
+        match dates {
+            Some(d) => cat_axis::set_dates(d, slot, b - t, font, label),
+            None => cat_axis::set(&cats, slot, b - t, font, label),
+        }
     });
     // Under the plot, next to the margin.
     let room = level
@@ -3509,11 +3535,16 @@ fn draw_xy_plain(
         let mut from = (right - beside_labels(right - l, left, vals_at)).max(look.plot_left);
         if let Some(n) = names.as_ref().filter(|n| n.left > 0.0) {
             // A turned name starts within the chart.
-            let part = 0.5 / places as f64;
+            let part = if mid_cat { 0.0 } else { 0.5 / places as f64 };
             let edge = l - auto_layout::MARGIN + auto_layout::EDGE;
             from = from
                 .max((edge + n.left - right * part) / (1.0 - part))
                 .min(right - 1.0);
+        } else if mid_cat && cat_labels {
+            // So does half of the first one where the axis begins at it (measured on areas over
+            // dates: 27.1 pt from the edge for a name of 32.8).
+            let first = cats.first().map_or("", String::as_str);
+            from = from.max((l + text_width(label, first, font) / 2.0).min(right - 1.0));
         }
         (
             from,
@@ -3809,8 +3840,12 @@ fn draw_xy_plain(
             }
         }
     }
+    let marks_from = out.len();
     if cat_line && !scatter {
-        for i in 0..=cuts {
+        // A date axis has its marks where its names are.
+        let marks = names.as_ref().and_then(|n| n.marks.as_ref());
+        let marked = |i: &usize| marks.is_none_or(|m| m.binary_search(i).is_ok());
+        for i in (0..=cuts).filter(marked) {
             let o = i as f64 * slot;
             let (at, along_x, inward) = if horizontal {
                 ((pl + zero * pw, pb - o), false, 1.0)
@@ -3896,7 +3931,7 @@ fn draw_xy_plain(
                     foot + 1.146 * font - auto_layout::label_middle(font)
                 };
                 let x = px0 + (i as f64 + 0.5) * slot;
-                n.draw(i, (x, foot), slot * n.every as f64, font, label, out);
+                n.draw(i, (x, foot), font, label, out);
             } else if i % every == 0 {
                 let x = px0 + i as f64 * slot;
                 // tickLblPos `high`: above the plot.
@@ -3922,6 +3957,12 @@ fn draw_xy_plain(
             }
         }
     }
+    // Names in the middle of the plot stand over the bars that go below the crossing (observed).
+    let over = if cat_labels && !scatter && names_at > 1e-6 {
+        out.split_off(marks_from)
+    } else {
+        Vec::new()
+    };
     // Lines the file says nothing about are as thin as the axes then are.
     let rule = if look.axis_auto { look.thin } else { 0.75 };
     // Bars first, then areas, lines and scatter on top.
@@ -4588,7 +4629,9 @@ fn draw_xy_plain(
                         .iter()
                         .fold(0.0_f64, |w, t| w.max(formula_width(t, font, label)));
                     let right = x - 2.0 * LABEL_GAP;
-                    let mut mid = y.max(pt - half);
+                    // At least 6 pt under the upper end of the plot (measured on two exponential
+                    // lines that end above it).
+                    let mut mid = y.max(pt + 2.0 * LABEL_GAP + half);
                     while let Some(m) = trend_labels
                         .iter()
                         .find(|m: &&f64| (**m - mid).abs() < 2.0 * half)
@@ -4606,6 +4649,7 @@ fn draw_xy_plain(
             }
         }
     }
+    out.extend(over);
     Some(([pl, pt, pr, pb], ncat))
 }
 
@@ -4798,7 +4842,9 @@ fn fmt_dec(v: f64, digits: usize, locale: &Locale) -> String {
 /// where these show nothing (`12327`, `24.637`, `2.0914`, `0.0119`, `1E-05` measured).
 fn fmt_coefficient(v: f64, locale: &Locale) -> String {
     let size = v.abs();
-    if size > 0.0 && size < 0.000_05 {
+    // The sign takes the place of a decimal: `0.1235`, `-0.123`, `-12.35`; `-1E-04`.
+    let places = if v < 0.0 { 3_usize } else { 4 };
+    if size > 0.0 && (size < 0.5 / 10f64.powi(places as i32) || size >= 1e6) {
         let ten = size.log10().floor();
         return format!("{:.0}E{ten:+03}", v / 10f64.powf(ten));
     }
@@ -4807,7 +4853,7 @@ fn fmt_coefficient(v: f64, locale: &Locale) -> String {
     } else {
         size.log10().floor() as usize
     };
-    fmt_dec(v, 4_usize.saturating_sub(whole), locale)
+    fmt_dec(v, places.saturating_sub(whole), locale)
 }
 
 /// The width and the colour of a trend line: thin and black when the file says nothing about it.
@@ -5012,9 +5058,12 @@ impl Fit {
                     (false, false) => " + ",
                     (false, true) => " - ",
                 });
-                let k = n(k.abs());
+                // The factor of a logarithm is rounded with its sign: `-1.235ln(x) + 3.4568`.
+                let log = name.starts_with("ln");
+                let k = n(if log { k } else { k.abs() });
+                let k = k.trim_start_matches('-');
                 if k != "1" || name.is_empty() || name.starts_with("ln") {
-                    s.push_str(&k);
+                    s.push_str(k);
                 }
                 s.push_str(&name);
                 first = false;
@@ -5294,7 +5343,7 @@ fn ex_entries(
                 top_groups(s)
                     .into_iter()
                     .enumerate()
-                    .map(|(i, (g, _))| (g, color(None, i)))
+                    .map(|(i, (g, _))| (g, extended::varied(color, i)))
                     .collect()
             })
             .unwrap_or_default(),
@@ -5306,8 +5355,10 @@ fn ex_entries(
 fn top_groups(s: &Ser) -> Vec<(String, Vec<usize>)> {
     let top = s.levels.last().unwrap_or(&s.cats);
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    // Leaves stand for themselves whatever they are called.
+    let grouped = s.levels.len() > 1;
     for (i, g) in top.iter().enumerate() {
-        match out.iter_mut().find(|(n, _)| n == g) {
+        match out.iter_mut().find(|(n, _)| grouped && n == g) {
             Some((_, v)) => v.push(i),
             None => out.push((g.clone(), vec![i])),
         }
@@ -6075,7 +6126,17 @@ mod tests {
             wb.sheets[0].charts[0].plots[0].series[0].values[0],
             Some(99.0)
         );
-        assert_eq!(fmt_num(2.5, &Locale::VI_VN), "2,5");
+        for (v, text) in [
+            (2.5, "2,5"),
+            (5.005, "5,005"),
+            (28.0 / 3.0, "9,333333333"),
+            (0.000_005, "0,000005"),
+            (-0.000_18, "-0,00018"),
+            (4.5e43, "4,5E+43"),
+            (0.0, "0"),
+        ] {
+            assert_eq!(fmt_num(v, &Locale::VI_VN), text);
+        }
         assert_eq!(nice_step(470.0, 5.0), 100.0);
     }
 
@@ -6105,6 +6166,21 @@ mod tests {
         let f = Fit::new(&tl("exp", 0), &exp).unwrap();
         assert!(close(f.c[0], 2.0) && close(f.c[1], 0.5), "{:?}", f.c);
         assert_eq!(f.equation(&Locale::VI_VN), "y = 2e^{0,5x}");
+        // Measured: the sign of an exponent takes the place of a decimal.
+        let f = |kind: &str, c: [f64; 2]| {
+            let f = Fit {
+                kind: kind.into(),
+                c: c.to_vec(),
+            };
+            f.equation(&Locale::EN_US)
+        };
+        assert_eq!(f("exp", [5.0, -12.34567]), "y = 5e^{-12.35x}");
+        assert_eq!(f("exp", [5.0, 12.34567]), "y = 5e^{12.346x}");
+        assert_eq!(f("exp", [5.0, -0.000_123_456]), "y = 5e^{-1E-04x}");
+        assert_eq!(f("power", [5.4321, -0.123_456]), "y = 5.4321x^{-0.123}");
+        assert_eq!(f("log", [3.45678, -1.23456]), "y = -1.235ln(x) + 3.4568");
+        assert_eq!(f("linear", [1.98766, -0.012_345]), "y = -0.0123x + 1.9877");
+        assert_eq!(f("linear", [0.5, -1_234_567.8]), "y = -1E+06x + 0.5");
         // R² of the reference for curves that are fitted to logarithms.
         let xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
         let ys = [2.1, 3.9, 6.8, 7.2, 11.5, 12.1];

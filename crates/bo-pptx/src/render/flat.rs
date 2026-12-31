@@ -18,14 +18,16 @@
 //! What a flat shape cannot carry is left out: other graphic frames, effects and 3-D
 //! (gradients and patterns come with their stops and preset).
 
+mod pages;
+pub use pages::{FlatBackground, FlatPage};
+
 use super::{
     chain, clr_map_of, dash_name, effective_body, effective_line, effective_props, level_data,
     make_ctx, show_master_shapes, style_fill, theme_of, Ctx, Frame, Level, RenderOptions,
     TextStyleStack, EMU_PT,
 };
 use bo_model::slide::{
-    Bullet, Fill, ParaProps, Paragraph, Presentation, RunProps, ShapeNode, Spacing, TextBody,
-    TextRun,
+    Bullet, Fill, Presentation, RunProps, ShapeNode, Spacing, TextBody, TextRun,
 };
 
 /// A paint of a flat shape.
@@ -178,6 +180,11 @@ pub struct FlatShape {
     /// `cNvPr@id` of the slide's top-level shape this one comes from (a group's parts share
     /// the group's); `None` for master and layout shapes.
     pub source_id: Option<u32>,
+    /// Its own id (§20.1.2.2.8 cNvPr@id), also inside a group.
+    pub id: u32,
+    /// The ids of the shapes a connector starts and ends at, with the numbers of their connection
+    /// sites (§20.1.2.2.36 stCxn, §20.1.2.2.13 endCxn).
+    pub connector: Option<[Option<(u32, usize)>; 2]>,
     /// Picture bytes and the part's extension.
     pub picture: Option<(Vec<u8>, String)>,
     /// Text.
@@ -212,6 +219,8 @@ pub struct FlatShape {
     /// What a flat shape cannot describe (a chart), drawn as the slide shows it: commands in
     /// points with the shape's box at the origin (only when flattened with fonts).
     pub drawing: Option<bo_render::PageList>,
+    /// The chart in `drawing`, with the colours of the theme its series take in turn.
+    pub chart: Option<Box<(bo_model::sheet::Chart, [u32; 6])>>,
 }
 
 /// A gradient fill (§20.1.8.33 gradFill) with its colours resolved.
@@ -477,6 +486,8 @@ pub struct FlatSlide {
     pub background_gradient: Option<FlatGradient>,
     /// Picture background ([`FlatShape::fill_picture`]).
     pub background_picture: Option<(Vec<u8>, String, bool)>,
+    /// Pattern background; `background` is the colour of its lines.
+    pub background_pattern: Option<FlatPattern>,
     /// Speaker notes, one entry per paragraph.
     pub notes: Vec<String>,
     /// Slide transition (§19.3.1.50), as the slide has it.
@@ -494,9 +505,10 @@ pub struct FlatDeck {
     pub height: i64,
     /// Slides in order.
     pub slides: Vec<FlatSlide>,
-    /// The title, subtitle and text placeholders of each layout in use, with a line of every
-    /// level: where they are and how they write. None for a layout no slide has.
-    pub layouts: Vec<Vec<FlatShape>>,
+    /// The masters.
+    pub masters: Vec<FlatPage>,
+    /// The layouts of all masters.
+    pub layouts: Vec<FlatPage>,
 }
 
 fn rgb(cx: &Ctx<'_>, f: Option<&Fill>, ph: Option<bo_drawingml::Rgba>) -> FlatPaint {
@@ -785,6 +797,30 @@ fn newer_chart(el: &bo_model::slide::XmlElement) -> bool {
     })
 }
 
+/// Make a group (§19.3.1.22 grpSp) of `shapes`, which start with the slide's shape `first`.
+fn group(
+    shapes: &mut [FlatShape],
+    first: usize,
+    nv: &bo_model::slide::NonVisual,
+    link: Option<&str>,
+) {
+    // Two groups of one level never start at the same shape.
+    let number = u32::try_from(first).unwrap_or(u32::MAX);
+    // A click on the group is one on each of its shapes without a link of its own.
+    for s in shapes.iter_mut() {
+        s.group.insert(0, number);
+        s.link = s.link.take().or_else(|| link.map(str::to_owned));
+    }
+    if let Some(s) = shapes.first_mut() {
+        s.group_looks.push(crate::build::GroupSpec {
+            number,
+            name: nv.name.clone(),
+            alt: alt_of(nv),
+            frame: None,
+        });
+    }
+}
+
 fn node(
     cx: &Ctx<'_>,
     n: &ShapeNode,
@@ -893,6 +929,8 @@ fn node(
                     .map(|n| (n, body.spc_col.unwrap_or(0))),
                 media: None,
                 source_id: None,
+                id: s.nv.id,
+                connector: None,
                 group: Vec::new(),
                 group_looks: Vec::new(),
                 link: link_of(cx, &s.nv.cnv_extra),
@@ -942,6 +980,7 @@ fn node(
                 adjust,
                 vacant: false,
                 drawing: None,
+                chart: None,
             };
             if let Some(fonts) = fonts.as_deref_mut().filter(|_| only_equation(&shape)) {
                 // Drawn as a chart is, for programs that do not show equations.
@@ -1006,6 +1045,11 @@ fn node(
             out.push(FlatShape {
                 name: c.nv.name.clone(),
                 alt: alt_of(&c.nv),
+                id: c.nv.id,
+                connector: Some(["a:stCxn", "a:endCxn"].map(|end| {
+                    let el = c.nv.drawing_props.as_ref()?.child(end)?;
+                    Some((el.attr("id")?.parse().ok()?, el.attr("idx")?.parse().ok()?))
+                })),
                 link: link_of(cx, &c.nv.cnv_extra),
                 geometry: if path.is_some() { preset } else { "line" }.into(),
                 path,
@@ -1053,6 +1097,7 @@ fn node(
             let (px, py, pw, ph) = place(&frame, r);
             out.push(FlatShape {
                 name: p.nv.name.clone(),
+                id: p.nv.id,
                 alt: alt_of(&p.nv),
                 link: link_of(cx, &p.nv.cnv_extra),
                 geometry: "rect".into(),
@@ -1138,22 +1183,12 @@ fn node(
             for c in &g.children {
                 node(cx, c, inner, depth + 1, fonts, out);
             }
-            // Two groups of one level never start at the same shape.
-            let id = u32::try_from(first).unwrap_or(u32::MAX);
-            // A click on the group is one on each of its shapes without a link of its own.
-            let link = link_of(cx, &g.nv.cnv_extra);
-            for s in &mut out[first..] {
-                s.group.insert(0, id);
-                s.link = s.link.take().or_else(|| link.clone());
-            }
-            if let Some(s) = out.get_mut(first) {
-                s.group_looks.push(crate::build::GroupSpec {
-                    number: id,
-                    name: g.nv.name.clone(),
-                    alt: alt_of(&g.nv),
-                    frame: None,
-                });
-            }
+            group(
+                &mut out[first..],
+                first,
+                &g.nv,
+                link_of(cx, &g.nv.cnv_extra).as_deref(),
+            );
         }
         ShapeNode::Frame(f) => {
             let Some(r) = frame.rect(&f.xfrm) else {
@@ -1177,8 +1212,18 @@ fn node(
                         ch: (0.0, 0.0),
                         scale: (1.0, 1.0),
                     };
+                    let first = out.len();
                     for n in &shapes {
                         node(cx, n, inner, depth + 1, fonts, out);
+                    }
+                    // The ids of its drawing are not those of the slide.
+                    for s in &mut out[first..] {
+                        s.id = f.nv.id;
+                    }
+                    // One thing on the slide: moved and named as one.
+                    if out.len() > first + 1 {
+                        let link = link_of(cx, &f.nv.cnv_extra);
+                        group(&mut out[first..], first, &f.nv, link.as_deref());
                     }
                     return;
                 }
@@ -1199,11 +1244,18 @@ fn node(
                     let mut commands = Vec::new();
                     super::draw_chart_frame(cx, &chart, r.2, r.3, None, fonts, &mut commands);
                     let (px, py, pw, ph) = place(&frame, r);
+                    let accents = std::array::from_fn(|i| {
+                        let accent = bo_model::slide::Color::scheme(&format!("accent{}", i + 1));
+                        let c = cx.color(&accent, None);
+                        u32::from_be_bytes([0, c.0, c.1, c.2])
+                    });
                     #[allow(clippy::cast_possible_truncation)]
                     out.push(FlatShape {
                         name: f.nv.name.clone(),
+                        id: f.nv.id,
                         alt: alt_of(&f.nv),
                         link: link_of(cx, &f.nv.cnv_extra),
+                        chart: Some(Box::new((chart, accents))),
                         geometry: "rect".into(),
                         x: px,
                         y: py,
@@ -1240,6 +1292,7 @@ fn node(
             let (px, py, pw, ph) = place(&frame, r);
             out.push(FlatShape {
                 name: f.nv.name.clone(),
+                id: f.nv.id,
                 alt: alt_of(&f.nv),
                 link: link_of(cx, &f.nv.cnv_extra),
                 geometry: "table".into(),
@@ -1430,40 +1483,12 @@ pub fn flatten_slide_with(
     if let Some(m) = master {
         bg_levels.push(Level::Master(m));
     }
-    for lv in bg_levels {
-        let Some((data, rels, part)) = level_data(pres, lv) else {
-            continue;
-        };
-        let Some(bg) = &data.background else {
-            continue;
-        };
-        let cx = make_ctx(pres, Level::Slide(index), rels, part, index, &opts);
-        let (fill, ph) = match bg {
-            bo_model::slide::Background::Props { fill, .. } => (Some(fill.clone()), None),
-            bo_model::slide::Background::Ref { idx, color } => {
-                let ph = color
-                    .as_ref()
-                    .map(|c| bo_drawingml::color::resolve(c, &cx.colors(None)));
-                let i = *idx as usize;
-                let f = theme_of(pres, Level::Slide(index)).and_then(|t| {
-                    if i >= 1001 {
-                        t.formats.bg_fill_styles.get(i - 1001).cloned()
-                    } else if i >= 1 {
-                        t.formats.fill_styles.get(i - 1).cloned()
-                    } else {
-                        None
-                    }
-                });
-                (f, ph)
-            }
-        };
-        if let FlatPaint::Solid(c) = rgb(&cx, fill.as_ref(), ph) {
-            out.background = Some(c);
-        }
-        out.background_gradient = gradient(&cx, fill.as_ref(), ph);
-        out.background_picture = fill_picture(&cx, fill.as_ref());
+    if let Some((lv, b)) = pages::background(pres, &bg_levels, Level::Slide(index), index) {
+        out.background = b.color;
+        out.background_gradient = b.gradient;
+        out.background_picture = b.picture;
+        out.background_pattern = b.pattern;
         out.own_background = matches!(lv, Level::Slide(_));
-        break;
     }
     for lv in levels {
         let Some((data, rels, part)) = level_data(pres, lv) else {
@@ -1505,84 +1530,32 @@ pub fn flatten_slide_with(
     Some(out)
 }
 
-/// The placeholders of every layout in use ([`FlatDeck::layouts`]).
-fn layouts(pres: &Presentation) -> Vec<Vec<FlatShape>> {
-    let opts = RenderOptions::default();
-    let mut out = vec![Vec::new(); pres.layouts.len()];
-    for (i, list) in out.iter_mut().enumerate() {
-        let Some(user) = pres.slides.iter().position(|s| s.layout == i) else {
-            continue;
-        };
-        let Some((data, rels, part)) = level_data(pres, Level::Layout(i)) else {
-            continue;
-        };
-        let mut cx = make_ctx(pres, Level::Layout(i), rels, part, user, &opts);
-        cx.clr_map = clr_map_of(pres, Level::Slide(user));
-        for n in &data.shapes {
-            let ShapeNode::Shape(s) = n else { continue };
-            let Some(ph) = &s.nv.placeholder else {
-                continue;
-            };
-            let levels: u8 = match ph.kind.as_deref().unwrap_or("obj") {
-                "title" | "ctrTitle" => 1,
-                "subTitle" | "body" | "obj" => 5,
-                _ => continue,
-            };
-            let mut s = s.clone();
-            let old = s.text.take();
-            let sample = |lvl: u8| {
-                (old.iter().flat_map(|t| &t.paragraphs))
-                    .find(|p| p.props.as_ref().and_then(|p| p.lvl).unwrap_or(0) == lvl)
-                    .map(Paragraph::text)
-                    .filter(|t| !t.trim().is_empty())
-                    .unwrap_or_else(|| (lvl + 1).to_string())
-            };
-            let paragraphs = (0..levels)
-                .map(|lvl| Paragraph {
-                    props: Some(ParaProps {
-                        lvl: Some(lvl),
-                        ..ParaProps::default()
-                    }),
-                    runs: vec![TextRun::Run {
-                        props: RunProps::default(),
-                        text: sample(lvl),
-                    }],
-                    end_props: None,
-                })
-                .collect();
-            s.text = Some(TextBody {
-                body_pr: old.as_ref().map(|t| t.body_pr.clone()).unwrap_or_default(),
-                list_style: old.as_ref().and_then(|t| t.list_style.clone()),
-                paragraphs,
-            });
-            node(&cx, &ShapeNode::Shape(s), Frame::root(), 0, &mut None, list);
-        }
-    }
-    out
-}
-
 /// Every slide flattened.
 #[must_use]
 pub fn flatten(pres: &Presentation) -> FlatDeck {
+    let (masters, layouts) = pages::pages(pres);
     FlatDeck {
         width: pres.slide_size.cx,
         height: pres.slide_size.cy,
         slides: (0..pres.slides.len())
             .filter_map(|i| flatten_slide(pres, i))
             .collect(),
-        layouts: layouts(pres),
+        masters,
+        layouts,
     }
 }
 
 /// The deck flattened with its charts drawn ([`FlatShape::drawing`]).
 #[must_use]
 pub fn flatten_with(pres: &Presentation, fonts: &mut bo_text::FontManager) -> FlatDeck {
+    let (masters, layouts) = pages::pages(pres);
     FlatDeck {
         width: pres.slide_size.cx,
         height: pres.slide_size.cy,
         slides: (0..pres.slides.len())
             .filter_map(|i| flatten_slide_with(pres, i, Some(&mut *fonts)))
             .collect(),
-        layouts: layouts(pres),
+        masters,
+        layouts,
     }
 }

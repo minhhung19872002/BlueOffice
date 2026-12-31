@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 base64 = "0.22"
 bo-model.workspace = true
+bo-formula.workspace = true
 bo-opc.workspace = true
 bo-xlsx.workspace = true
 bo-crypto = { path = "../bo-crypto" }

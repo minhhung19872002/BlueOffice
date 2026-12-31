@@ -9,6 +9,7 @@ use crate::bytes::{i32_at, slice, u16_at, u32_at, utf16};
 use crate::ppt::{children, Hdr};
 use crate::ppt_geom::preset_for;
 use crate::sheet::Lost;
+use crate::turn::{turned_by, Turn};
 use crate::xls::{records, CONTINUE, EOF, OBJ};
 use crate::xls_formula::FormulaCtx;
 use crate::xls_look::Look;
@@ -463,16 +464,7 @@ impl Sheet<'_> {
         let of = own.inner.unwrap_or([0, 0, 1, 1]);
         let size = |r: [i64; 4]| ((r[2] - r[0]).max(0), (r[3] - r[1]).max(0));
         let (cw, ch) = size(of);
-        let place = own.child.map_or_else(
-            || OPEN_SIZE.to_owned(),
-            |r| {
-                let (w, h) = size(r);
-                format!(
-                    r#"<a:off x="{}" y="{}"/><a:ext cx="{w}" cy="{h}"/>"#,
-                    r[0], r[1]
-                )
-            },
-        );
+        let place = (own.child).map_or_else(|| OPEN_SIZE.to_owned(), |r| own_place(&own, r));
         let out = format!(
             r#"<xdr:grpSp><xdr:nvGrpSpPr>{}<xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm{}>{place}<a:chOff x="{}" y="{}"/><a:chExt cx="{cw}" cy="{ch}"/></a:xfrm></xdr:grpSpPr>{inside}</xdr:grpSp>"#,
             named(&own, "Group"),
@@ -493,18 +485,7 @@ impl Sheet<'_> {
         if let Some(xml) = s.props.data.get(&0x03A9).and_then(|d| own_element(d, s)) {
             return Some(xml);
         }
-        let r = at.unwrap_or_default();
-        let (mut x, mut y) = (r[0], r[1]);
-        let (mut w, mut h) = ((r[2] - r[0]).max(0), (r[3] - r[1]).max(0));
-        // The place of a shape on its side is that of what is seen; the element has its own.
-        if on_its_side(s) {
-            (x, y) = (x + (w - h) / 2, y + (h - w) / 2);
-            (w, h) = (h, w);
-        }
-        let place = match at {
-            Some(_) => format!(r#"<a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>"#),
-            None => OPEN_SIZE.to_owned(),
-        };
+        let place = at.map_or_else(|| OPEN_SIZE.to_owned(), |r| own_place(s, r));
         let xfrm = format!("<a:xfrm{}>{place}</a:xfrm>", turned(s));
         // pib: the number of a picture.
         if let Some(pib) = s.props.get(0x0104).filter(|p| *p > 0) {
@@ -743,7 +724,7 @@ fn place(s: &Shape, object: Object) -> Option<Drawn> {
         anchor,
         keeps_place: flags & 1 != 0,
         keeps_size: flags & 2 != 0,
-        on_its_side: on_its_side(s),
+        on_its_side: turn(s).on_side,
         object,
     })
 }
@@ -765,23 +746,28 @@ fn named(s: &Shape, usual: &str) -> String {
     )
 }
 
-/// Degrees the shape is turned by.
-fn degrees(s: &Shape) -> f64 {
-    let turn = s.props.signed(0x0004).unwrap_or(0) as f64 / 65_536.0;
-    turn.rem_euclid(360.0)
+fn turn(s: &Shape) -> Turn {
+    turned_by(s.props.get(0x0004).unwrap_or(0).cast_signed(), s.flags)
 }
 
-fn on_its_side(s: &Shape) -> bool {
-    let d = degrees(s);
-    (45.0..135.0).contains(&d) || (225.0..315.0).contains(&d)
+/// `off` and `ext` of a member of a group standing at `r`. The place of a shape on its side is
+/// that of what is seen; the element has its own.
+fn own_place(s: &Shape, r: [i64; 4]) -> String {
+    let (mut x, mut y) = (r[0], r[1]);
+    let (mut w, mut h) = (r[2].saturating_sub(x).max(0), r[3].saturating_sub(y).max(0));
+    if turn(s).on_side {
+        (x, y) = (x + (w - h) / 2, y + (h - w) / 2);
+        (w, h) = (h, w);
+    }
+    format!(r#"<a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>"#)
 }
 
 /// Attributes of `a:xfrm`.
 fn turned(s: &Shape) -> String {
     let mut out = String::new();
-    let turn = (degrees(s) * 60_000.0).round();
-    if turn > 0.0 {
-        let _ = write!(out, r#" rot="{turn}""#);
+    let angle = turn(s).angle();
+    if angle != 0 {
+        let _ = write!(out, r#" rot="{angle}""#);
     }
     for (bit, attr) in [(0x40, r#" flipH="1""#), (0x80, r#" flipV="1""#)] {
         out.push_str(if s.flags & bit != 0 { attr } else { "" });

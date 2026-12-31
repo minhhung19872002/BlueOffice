@@ -17,6 +17,7 @@ use crate::xls_look::{
     PageNumbers,
 };
 use crate::xlsb::{records, wide_string, Rec, BRT_FMT, BRT_ROW_HDR, BRT_XF};
+use crate::xlsb_ext::Later;
 use crate::Result;
 use bo_model::sheet::{
     Border, CellRange, CellRef, CellStyle, CellXf, Fill, Font, Hyperlink, PaneState, RowInfo,
@@ -328,6 +329,7 @@ pub(crate) fn read_frame(
     let mut rules = XlsbRules::default();
     let mut filter = XlsbFilter::default();
     let mut guard = SheetProtection::default();
+    let mut later = Later::default();
     let dxfs = look.styles.dxfs.len();
     for rec in records(b) {
         let _ = state.record(rec, rels, look, &mut ws);
@@ -335,7 +337,14 @@ pub(crate) fn read_frame(
             state.lost.insert(Lost::Filters);
         }
         let _ = guard.xlsb(rec.typ, rec.data);
-        // A rule that cannot be read is told, not passed over.
+        // What cannot be read is told, not passed over.
+        if later.record(rec.typ, rec.data, ctx, &look.palette).is_err() {
+            state.lost.insert(match rec.typ {
+                1041 | 1043 => Lost::Sparklines,
+                1053 => Lost::Validation,
+                _ => Lost::ConditionalFormats,
+            });
+        }
         let rule = rules.record(rec.typ, rec.data, ctx, &look.palette, dxfs);
         if rule.is_err() {
             state.lost.insert(if rec.typ == BRT_DVAL {
@@ -346,6 +355,7 @@ pub(crate) fn read_frame(
         }
     }
     (ws.conditional_formats, ws.data_validations) = rules.finish();
+    later.finish(&mut ws);
     ws.auto_filter = filter.finish(dxfs);
     if guard.ranges {
         state.lost.insert(Lost::Protection);

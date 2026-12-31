@@ -99,7 +99,7 @@ fn ln(p: &Pen, head: bool, tail: bool) -> String {
 /// The shape for a recognised stroke group.
 fn shape_xml(id: u32, r: &Recognized, p: &Pen) -> String {
     let preset = r.kind.preset();
-    let name = build::esc(&format!("{preset} {id}"));
+    let name = build::esc(&super::shape_names::numbered(preset, id));
     match r.fit {
         Fit::Line {
             from,

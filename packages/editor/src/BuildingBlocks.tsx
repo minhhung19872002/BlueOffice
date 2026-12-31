@@ -355,7 +355,6 @@ export function BlockGalleryMenu({
   /** Icon and arrow only (a small button of the Text group); the name stays the tooltip. */
   iconOnly?: boolean;
 }) {
-  const { t } = useTranslation();
   return (
     <Popover
       label={label}
@@ -370,25 +369,57 @@ export function BlockGalleryMenu({
       }
     >
       {(close) => (
-        <div className={`${styles.menu} ${own.menu}`} role="menu">
-          {groups.map((g) => (
-            <div key={g}>
-              {groups.length > 1 && <h3 className={own.group}>{t(`blocks.groups.${g}`)}</h3>}
-              <BlockGallery
-                group={g}
-                query={query}
-                onPick={(b) => {
-                  close();
-                  insertBlock(b, page, run);
-                }}
-              />
-            </div>
-          ))}
-          {properties && <DocumentPropertyMenu run={run} close={close} />}
-          <MenuActions actions={actions} close={close} />
-        </div>
+        <BlockGalleryPanel
+          groups={groups}
+          run={run}
+          query={query}
+          page={page}
+          actions={actions}
+          properties={properties}
+          close={close}
+        />
       )}
     </Popover>
+  );
+}
+
+/** What {@link BlockGalleryMenu} opens, for the buttons of the ribbon with a menu of their own. */
+export function BlockGalleryPanel({
+  groups,
+  run,
+  query,
+  page,
+  actions,
+  properties = false,
+  close,
+}: {
+  groups: BlockGalleryGroup[];
+  run: Run;
+  query: Run;
+  page: number;
+  actions: BlockMenuAction[];
+  properties?: boolean;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className={`${styles.menu} ${own.menu}`} role="menu">
+      {groups.map((g) => (
+        <div key={g}>
+          {groups.length > 1 && <h3 className={own.group}>{t(`blocks.groups.${g}`)}</h3>}
+          <BlockGallery
+            group={g}
+            query={query}
+            onPick={(b) => {
+              close();
+              insertBlock(b, page, run);
+            }}
+          />
+        </div>
+      ))}
+      {properties && <DocumentPropertyMenu run={run} close={close} />}
+      <MenuActions actions={actions} close={close} />
+    </div>
   );
 }
 

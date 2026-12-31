@@ -807,6 +807,17 @@ fn a_font_and_a_theme_font_replace_each_other() {
 }
 
 #[test]
+fn a_style_not_used_yet_shows_the_font_of_the_theme() {
+    let mut d = doc(&["one"]);
+    d.theme_fonts.minor_latin = "Cambria".into();
+    d.default_run.font = None;
+    d.default_run.theme_ascii = Some("minorHAnsi".into());
+    let s = Session::new(d);
+    let spec = s.style_spec("TableofFigures").unwrap();
+    assert_eq!(spec.font.as_deref(), Some("Cambria"));
+}
+
+#[test]
 fn change_case_loses_no_letter() {
     // ß has no single capital: it stays, as on the reference.
     let mut s = Session::new(doc(&["straße"]));

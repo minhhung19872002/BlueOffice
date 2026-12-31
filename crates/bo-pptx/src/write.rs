@@ -15,9 +15,9 @@ use bo_model::slide::{Attrs, Extra, Presentation, Rel, ShapeNode, SlideSize, Xml
 use bo_opc::{ContentTypes, Package, Relationship, TargetMode};
 use std::collections::HashSet;
 
-const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const NS_P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+pub(crate) const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+pub(crate) const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const NS_P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
 const CT_PML: &str = "application/vnd.openxmlformats-officedocument.presentationml.";
 
 /// Relative reference from part `from` to part `to` (both absolute).

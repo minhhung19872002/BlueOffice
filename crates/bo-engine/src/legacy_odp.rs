@@ -116,11 +116,16 @@ fn master_shapes(
     m: &OdpMaster,
     shapes: &dyn Fn(&[bo_odf::OdpShape]) -> Vec<ShapeSpec>,
 ) -> Vec<ShapeSpec> {
-    let has_body = m
-        .shapes
-        .iter()
-        .any(|s| placeholder(s.class.as_deref()) == Some(Placeholder::Body));
-    shapes(&m.shapes)
+    let of = |s: &bo_odf::OdpShape| placeholder(s.class.as_deref());
+    let has_body = m.shapes.iter().any(|s| of(s) == Some(Placeholder::Body));
+    // The place of text is the one of the outline, before those of pictures and charts.
+    let is_text = |s: &bo_odf::OdpShape| matches!(s.class.as_deref(), Some("outline" | "text"));
+    let texts = m.shapes.iter().any(is_text);
+    let list: Vec<_> = (m.shapes.iter())
+        .filter(|s| !texts || is_text(s) || of(s) != Some(Placeholder::Body))
+        .cloned()
+        .collect();
+    shapes(&list)
         .into_iter()
         .map(|mut s| {
             if s.placeholder == Some(Placeholder::SubTitle) && !has_body {

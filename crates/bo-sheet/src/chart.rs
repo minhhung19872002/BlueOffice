@@ -676,8 +676,8 @@ fn lies(c: &Chart) -> bool {
 }
 
 /// Size of a new axis title in hundredths of a point: 10 pt beside the 9 pt text of a new chart of a
-/// sheet or a document (read in files of the reference applications) and 13.3 pt beside the 11.97 pt
-/// of a slide (inferred from the same ratio, not read), else that of the chart's text, or 10 pt.
+/// sheet or a document and 13.3 pt beside the 11.97 pt of a slide (read in new charts of all three
+/// reference applications), else that of the chart's text, or 10 pt.
 pub fn new_axis_title_size(c: &Chart) -> u32 {
     match c.format.font_size {
         None | Some(900) => 1_000,
@@ -1034,18 +1034,25 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
     let dor = usize::from(pt.data_on_rows && k > 1);
     let top = pt.location.first.row + pt.first_data_row;
     let left = pt.location.first.col + pt.first_data_col;
+    let values = crate::pivot::drill::values_level_of(pt);
     let label_col = |l: usize| {
         if pt.layout == bo_model::sheet::PivotLayout::Compact {
             pt.location.first.col
         } else {
-            pt.location.first.col + l as u32
+            // The value names have a column of their own.
+            let names = usize::from(values.is_some_and(|p| l >= p));
+            pt.location.first.col + (l + names) as u32
         }
     };
     // Categories: (sheet row, caption, value index) of the innermost lines.
     let mut cur: Vec<String> = vec![String::new(); r_fields];
     let mut cats: Vec<(u32, String, usize)> = Vec::new();
     // Lines with nothing below them: innermost items and collapsed ones.
-    let row_paths = crate::pivot::drill::paths(&pt.row_items);
+    let axis_paths = crate::pivot::drill::paths(&pt.row_items);
+    let (row_paths, row_values): (Vec<_>, Vec<_>) = axis_paths
+        .iter()
+        .map(|p| crate::pivot::drill::split_values(p, values))
+        .unzip();
     let plain = |i: usize| pt.row_items.get(i).is_some_and(|x| x.kind.is_empty());
     let own = |i: usize| crate::pivot::drill::depth(&row_paths[i], r_fields);
     for (i, it) in pt.row_items.iter().enumerate() {
@@ -1053,7 +1060,8 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
         let depth = own(i);
         if it.kind.is_empty() {
             if pt.layout == bo_model::sheet::PivotLayout::Compact {
-                if row_paths[i].len() <= r_fields && depth > 0 {
+                // Not on the line of a value name.
+                if values.is_none_or(|p| axis_paths[i].len() != p + 1) && depth > 0 {
                     let t = cell_text(wb, sheet, row, label_col(0));
                     if !t.is_empty() {
                         cur[depth - 1] = t;
@@ -1068,10 +1076,12 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
                 }
             }
         }
-        let full = row_paths[i].len() == r_fields + dor;
+        let full = axis_paths[i].len() == r_fields + dor;
         // A collapsed item without value lines of its own: no line below it goes deeper.
-        let closed =
-            dor == 0 && depth > 0 && depth < r_fields && !(plain(i + 1) && own(i + 1) > depth);
+        let closed = dor == usize::from(row_values[i].is_some())
+            && depth > 0
+            && depth < r_fields
+            && !(plain(i + 1) && own(i + 1) > depth);
         let leaf = it.kind.is_empty() && (full || closed);
         if leaf {
             let caption = if r_fields == 0 {
@@ -1079,11 +1089,7 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
             } else {
                 cur[..depth].join(" / ")
             };
-            let vi = if dor == 1 {
-                it.items.last().copied().unwrap_or(0) as usize
-            } else {
-                0
-            };
+            let vi = row_values[i].unwrap_or(0) as usize;
             cats.push((row, caption, vi));
         }
     }

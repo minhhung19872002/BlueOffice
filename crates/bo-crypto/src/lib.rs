@@ -14,7 +14,7 @@
 //!   (AES-256, SHA-512, 100 000 spins, the defaults of current Office versions);
 //! * sheet/workbook/document **protection hashes** ([`protection`]).
 //!
-//! `.xls` workbooks enciphered with RC4 are read ([`decrypt_xls`]); `.doc` and `.ppt` are not.
+//! `.xls` workbooks enciphered with RC4 or obfuscated with XOR are read ([`decrypt_xls`]); `.doc` and `.ppt` are not.
 #![forbid(unsafe_code)]
 
 mod agile;

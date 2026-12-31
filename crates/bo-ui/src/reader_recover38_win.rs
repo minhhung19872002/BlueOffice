@@ -19,6 +19,8 @@ pub struct UnsavedDoc {
     pub path: Option<PathBuf>,
     /// Edits so far ([`PdfDocument::edit_count`]).
     pub edits: u32,
+    /// Times something was taken out of it for good ([`PdfDocument::purge_count`]).
+    pub purges: u32,
     /// Text on its page that is still being typed, for [`crate::PdfWindow::open_recovered`].
     pub typing: String,
 }
@@ -34,6 +36,7 @@ impl ReaderWindow {
                 name: t.name.clone(),
                 path: t.path.clone(),
                 edits: t.view.doc().edit_count(),
+                purges: t.view.doc().purge_count(),
                 typing: typing.to_owned(),
             })
         })

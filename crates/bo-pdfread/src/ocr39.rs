@@ -357,8 +357,11 @@ impl PdfDocument {
             dpi,
         };
         for (img, m) in &found {
-            draw(&mut out, img, *m);
+            let shown = img.width as f32 / m[0].hypot(m[1]).max(1.0) * 72.0;
+            let clean = crate::worn40::without_stamps(img, shown);
+            draw(&mut out, clean.as_ref().unwrap_or(img), *m);
         }
+        crate::worn40::level(&mut out);
         Ok(Some(out))
     }
 

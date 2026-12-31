@@ -200,3 +200,43 @@ fn a_copy_after_redaction_no_longer_has_the_words_and_goes_with_save() {
     r.end();
     assert_eq!(base.folders(), 0);
 }
+
+#[test]
+fn what_was_removed_for_good_leaves_the_copy_at_once() {
+    let base = Base::new("purge");
+    // The next copy would be an hour away.
+    let mut r = Recovery::new(base.0.clone(), Duration::from_secs(3600));
+    let mut w = window("a.pdf", "");
+    let doc = |w: &mut EditorWindow, f: &mut dyn FnMut(&mut PdfDocument)| {
+        f(PdfWindow::view_mut(w).expect("view").doc_mut());
+    };
+    doc(&mut w, &mut |d| {
+        d.set_info("Title", "KEPTSECRET").expect("title");
+    });
+    r.flush(&w).expect("copied");
+    let held = |base: &Base| {
+        let mut all = Vec::new();
+        for process in fs::read_dir(&base.0).expect("base").flatten() {
+            for d in fs::read_dir(process.path()).expect("dir").flatten() {
+                all.extend(copies(&d.path()));
+            }
+        }
+        assert_eq!(all.len(), 1);
+        let bytes = fs::read(&all[0]).expect("copy");
+        let d = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("opens");
+        d.info("Title").unwrap_or_default()
+    };
+    assert_eq!(held(&base), "KEPTSECRET");
+    doc(&mut w, &mut |d| {
+        d.remove_hidden_data(bo_pdfread::HiddenData::all())
+            .expect("sanitized");
+    });
+    for _ in 0..500 {
+        r.tick(&w).expect("copied");
+        if r.job.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(held(&base), "");
+}

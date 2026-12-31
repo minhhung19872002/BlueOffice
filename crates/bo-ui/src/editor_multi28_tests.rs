@@ -104,7 +104,10 @@ fn several_files_are_optimized_and_none_that_should_stay() {
     for over in [false, true] {
         w.multi28.out.after = if over { "" } else { "-small" }.into();
         w.form8_button("ok");
-        wait(&mut w, |w| (0..3).all(|k| !result_of(w, k).is_empty()));
+        // The last result can come before the job has ended, and OK does nothing until then.
+        wait(&mut w, |w| {
+            w.multi28.job.is_none() && (0..3).all(|k| !result_of(w, k).is_empty())
+        });
         assert!(result_of(&w, 0).contains("smaller"), "{}", result_of(&w, 0));
         assert!(!result_of(&w, 2).contains("smaller"));
         w.handle(Input::Tick, &Fixed);

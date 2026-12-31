@@ -48,6 +48,26 @@ async function expectAt(page: Page, ref: string) {
 }
 
 test.describe('Home: moving with Enter / Tab', () => {
+  test('the grid follows the active cell past the used cells, by the key', async ({ page }) => {
+    const errors = await openSheet(page);
+    const top = () =>
+      page.getByTestId('sheet-canvas').evaluate((c) => c.closest('[class*="scroller"]')!.scrollTop);
+    // Down past the room behind the used cells, faster than the view is drawn.
+    await goTo(page, 'A1');
+    for (let i = 0; i < 130; i++) void page.keyboard.press('ArrowDown');
+    await expectAt(page, 'A131');
+    await expect.poll(top).toBeGreaterThan(1500);
+    // Go To far away, then Enter: every key moves the grid by one row.
+    await goTo(page, 'A100005');
+    await expect.poll(top).toBeGreaterThan(1_000_000);
+    const before = await top();
+    for (let i = 0; i < 20; i++) await page.keyboard.press('Enter');
+    await expectAt(page, 'A100025');
+    await expect.poll(async () => (await top()) - before).toBeGreaterThan(15 * 18);
+    expect((await top()) - before).toBeLessThan(21 * 30);
+    expect(errors).toEqual([]);
+  });
+
   test('Enter, Shift+Enter, Tab, Shift+Tab; Tab…Tab…Enter returns to the start column', async ({
     page,
   }) => {

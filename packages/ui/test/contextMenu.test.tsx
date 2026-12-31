@@ -222,4 +222,55 @@ describe('ContextMenu', () => {
     expect(pick).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('keys it does not use never reach the object behind it; a letter finds a command', () => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    const items = ['Cut', 'Copy', 'Paste'].map((label) => ({
+      id: label,
+      label,
+      onSelect: vi.fn(),
+    }));
+    render(
+      <div data-testid="page">
+        <ContextMenu x={1} y={1} items={items} label="Menu" onClose={vi.fn()} />
+      </div>,
+    );
+    const page = screen.getByTestId('page');
+    for (const key of ['ArrowRight', 'ArrowLeft', 'Delete', 'c']) fireEvent.keyDown(page, { key });
+    expect(behind).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toContain('Copy');
+    fireEvent.keyDown(page, { key: 'c', ctrlKey: true });
+    expect(behind).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', behind);
+  });
+
+  it('opened with the pointer nothing is chosen until a key; the menu has the focus', () => {
+    fireEvent.pointerDown(document.body);
+    const items = ['Cut', 'Copy', 'Paste'].map((label) => ({
+      id: label,
+      label,
+      onSelect: vi.fn(),
+    }));
+    const open = () =>
+      render(<ContextMenu x={1} y={1} items={items} label="Menu" onClose={vi.fn()} />);
+    open();
+    const menu = screen.getByRole('menu');
+    expect(document.activeElement).toBe(menu);
+    expect(menu.querySelector('[data-active]')).toBeNull();
+    fireEvent.keyDown(menu, { key: 'Enter' });
+    expect(items[0]!.onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toContain('Cut');
+    cleanup();
+    fireEvent.pointerDown(document.body);
+    open();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toContain('Paste');
+    cleanup();
+    // By key: the first entry.
+    fireEvent.keyDown(document.body, { key: 'F10', shiftKey: true });
+    open();
+    expect(document.activeElement?.textContent).toContain('Cut');
+  });
 });

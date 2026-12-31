@@ -55,6 +55,16 @@ test('a chart and a shape are selected, moved, lined up, grouped and copied toge
   await expect.poll(async () => Math.round((await boxOf(chart(page))).x - was.x)).toBe(83);
   expect(Math.round((await boxOf(chart(page))).y - was.y)).toBe(47);
 
+  // The frame follows the chart's own edge, not the end of the last cell it is over.
+  const moved = await boxOf(chart(page));
+  await drag(page, [moved.x + moved.width, moved.y + moved.height], [37, 21]);
+  await expect
+    .poll(async () => Math.round((await boxOf(chart(page))).width - moved.width))
+    .toBe(37);
+  expect(Math.round((await boxOf(chart(page))).height - moved.height)).toBe(21);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => Math.round((await boxOf(chart(page))).width - moved.width)).toBe(0);
+
   // A rectangle below it.
   await tab(page, 'insert').click();
   const c = await boxOf(chart(page));

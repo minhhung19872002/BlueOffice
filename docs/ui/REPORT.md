@@ -1894,3 +1894,5 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 10. **Số thứ tự theo dấu đoạn** (§17.3.1.29 pPr/rPr, §17.9.24 rPr của cấp, 17 thuộc tính, mỗi cái ở dấu đoạn, ở cấp và cả hai): số lấy phông, cỡ,
    đậm, nghiêng, màu, giãn chữ, chữ hoa… của dấu đoạn, thuộc tính của cấp thắng; gạch chân, nền và chữ ẩn của dấu đoạn không áp cho số; chữ hoa
    nhỏ không bao giờ áp cho số. Chữ của số không kern (48 số, 4 phông), chữ ghép (`w14:ligatures`) thì có.
+   Canh số (§17.9.7 lvlJc, 252 số, như nhau ở chế độ 14 và 15): canh phải thì số kết thúc ở thụt lề dòng đầu, canh giữa thì có tâm ở đó, dấu cách
+   sau số (`suff` space) được tính vào bề rộng; tab sau số được dừng ngay ở thụt lề trái mà số vừa chạm. Đoạn phải sang trái chưa đo.

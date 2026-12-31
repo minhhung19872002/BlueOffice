@@ -1156,10 +1156,7 @@ fn hf_heights(
                         setup.height.to_pt() - setup.footer.to_pt() - st.h
                     };
                     let left = setup.margin_left.to_pt();
-                    let place = FloatRoom {
-                        modern: doc.modern_layout(),
-                        ..FloatRoom::default()
-                    };
+                    let place = FloatRoom::plain(doc.modern_layout());
                     room.zones[usize::from(v)].extend(
                         st.floats
                             .iter()

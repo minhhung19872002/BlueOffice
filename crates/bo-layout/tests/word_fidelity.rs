@@ -698,7 +698,7 @@ fn a_number_takes_the_look_of_the_paragraph_mark() {
         let f = lines(&l, 0)[0].fragments[0].clone();
         (f.width, f.size, f.underline)
     };
-    let look = |size: i32, kern: bool| RunProps {
+    let look = |size: u32, kern: bool| RunProps {
         size: Some(HalfPoints(size)),
         kern: kern.then_some(HalfPoints(2)),
         underline: Some(Underline::Single),
@@ -716,6 +716,72 @@ fn a_number_takes_the_look_of_the_paragraph_mark() {
     assert!(near(number(None, look(40, true)).0, marked.0));
     // The level wins.
     assert!(near(number(Some(look(40, false)), look(24, false)).1, 12.0));
+}
+
+/// A number ends at the first line's indent or has its middle there (§17.9.7 lvlJc), a space
+/// after it counted in; its tab may stop at the left indent (measured, layout round 20).
+#[test]
+fn a_number_stands_at_the_indent_as_its_level_says() {
+    let places = |align: Alignment, suffix: &str, first: i32| {
+        let mut item = para("text", 0, 0, SINGLE);
+        if let Block::Paragraph(p) = &mut item {
+            p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
+            p.props.indent_left = Some(Twips(1440));
+            p.props.indent_first_line = Some(Twips(first));
+        }
+        let mut d = doc(vec![item]);
+        d.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 0,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::None,
+                    text: "(viii)".into(),
+                    align,
+                    ppr: ParaProps::default(),
+                    rpr: RunProps::default(),
+                    restart: None,
+                    suffix: suffix.into(),
+                    pstyle: None,
+                    is_lgl: false,
+                    picture: None,
+                }],
+            }],
+            nums: vec![Num {
+                id: 1,
+                abstract_id: 0,
+                start_overrides: Vec::new(),
+            }],
+            ..Numbering::default()
+        };
+        let l = run(&d);
+        let f = &lines(&l, 0)[0].fragments;
+        let text = f.iter().find(|f| f.text.starts_with("text")).unwrap();
+        // From the left indent of a page with 72 pt margins.
+        (f[0].x - 144.0, text.x - 144.0)
+    };
+    let at = |got: (f32, f32), want: (f32, f32)| {
+        assert!(
+            (got.0 - want.0).abs() < 0.1 && (got.1 - want.1).abs() < 0.1,
+            "{got:?}, not {want:?}"
+        );
+    };
+    // "(viii)" is 24 pt wide, a space 3 pt.
+    let (w, sp) = (23.99, 3.0);
+    at(places(Alignment::Left, "nothing", -360), (-18.0, w - 18.0));
+    at(places(Alignment::Right, "tab", -360), (-18.0 - w, 0.0));
+    at(places(Alignment::Right, "tab", 0), (-w, 0.0));
+    at(
+        places(Alignment::Right, "space", -360),
+        (-18.0 - w - sp, -18.0),
+    );
+    at(places(Alignment::Right, "nothing", 720), (36.0 - w, 36.0));
+    at(
+        places(Alignment::Center, "tab", -360),
+        (-18.0 - w / 2.0, 0.0),
+    );
+    at(places(Alignment::Center, "nothing", 0), (-w / 2.0, w / 2.0));
 }
 
 /// Widow control in table cells (§17.3.1.44): a row split at the page end does not
@@ -1659,11 +1725,7 @@ fn autofit_columns_do_not_depend_on_the_alignment() {
         t.props.width = None;
         let l = run(&doc(vec![Block::Table(t)]));
         // Where the text of the second column starts.
-        lines(&l, 0)
-            .iter()
-            .filter(|x| x.source == LineSource::Body(3))
-            .flat_map(|x| x.fragments.iter().map(|f| f.x))
-            .fold(f32::MAX, f32::min)
+        lines(&l, 3)[0].fragments[0].x
     };
     let left = widths(None);
     assert!(near(widths(Some(Alignment::Center)), left));
@@ -1687,14 +1749,7 @@ fn cell_widths_win_over_the_grid() {
             }
         }
         let l = run(&doc(vec![Block::Table(t)]));
-        let x = |i: u32| {
-            lines(&l, 0)
-                .iter()
-                .find(|x| x.source == LineSource::Body(i))
-                .unwrap()
-                .fragments[0]
-                .x
-        };
+        let x = |i: u32| lines(&l, i)[0].fragments[0].x;
         x(2) - x(1)
     };
     assert!((second(None, [2999, 2999]) - 149.95).abs() < 0.01);
@@ -1711,31 +1766,35 @@ fn a_page_does_not_end_inside_a_word() {
     let text = "considerable understanding representatives communication environmental \
                 establishment development international professional administration "
         .repeat(12);
-    let mut seen = 0;
-    for fill in 30..50 {
+    // Whether the last line of the first page and the first line of the second end inside a word.
+    let around = |mode: u16, fill: u32| {
         let mut blocks: Vec<Block> = (0..fill).map(|_| para("f", 0, 0, SINGLE)).collect();
         blocks.push(para(&text, 0, 0, SINGLE));
-        let last = |mode: u16| {
-            let mut d = doc(blocks.clone());
-            d.hyphenation.auto = true;
-            d.compat_mode = Some(mode);
-            let l = run(&d);
-            let ends: Vec<(usize, bool)> = l.pages[0]
-                .lines
-                .iter()
-                .filter(|x| x.source == LineSource::Body(fill))
-                .map(|x| x.fragments.last().is_some_and(|f| f.text.ends_with('-')))
-                .enumerate()
-                .collect();
-            (ends.len(), ends.last().is_some_and(|e| e.1))
+        let mut d = doc(blocks);
+        d.hyphenation.auto = true;
+        d.compat_mode = Some(mode);
+        let l = run(&d);
+        let cut = |x: &Line| x.fragments.last().is_some_and(|f| f.text.ends_with('-'));
+        let of = |page: usize| {
+            let lines = l.pages.get(page)?.lines.iter();
+            Some(
+                lines
+                    .filter(|x| x.source == LineSource::Body(fill))
+                    .map(cut),
+            )
         };
-        let (old, new) = (last(14), last(15));
-        if old.0 >= 4 && old.1 {
-            seen += 1;
-            assert_eq!(new.0, old.0 - 1, "{fill}");
-        } else if old.0 >= 4 {
-            assert_eq!(new, old, "{fill}");
+        Some((of(0)?.last()?, of(1)?.next()?))
+    };
+    let (mut older, mut seen) = (0, 0);
+    for fill in 25..50 {
+        if let Some((true, false)) = around(14, fill) {
+            older += 1;
+        }
+        if let Some((last, moved)) = around(15, fill) {
+            assert!(!last || moved, "{fill}: the page ends inside a word");
+            seen += usize::from(moved);
         }
     }
+    assert!(older > 0, "mode 14 has no such rule");
     assert!(seen > 0);
 }

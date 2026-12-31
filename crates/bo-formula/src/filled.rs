@@ -96,6 +96,13 @@ impl FilledFormula {
         }
     }
 
+    /// Whether the copy `rows` below and `columns` to the right reads other cells.
+    #[must_use]
+    pub fn moves(&self, rows: i64, columns: i64) -> bool {
+        let by = |p: &Place| if p.column { columns } else { rows };
+        self.places.iter().any(|p| by(p) != 0)
+    }
+
     /// The text of the copy `rows` below and `columns` to the right:
     /// `format(&offset_relative(expr, rows, columns))`.
     #[must_use]

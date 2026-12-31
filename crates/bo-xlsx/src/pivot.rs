@@ -385,11 +385,11 @@ fn item_order(f: &Node) -> Vec<u32> {
 }
 
 /// Turns the item numbers of axis lines into cache indexes ([`item_order`] of each field).
-fn cache_order(lines: &mut [PivotAxisItem], fields: &[u32], orders: &[Vec<u32>]) {
+fn cache_order(lines: &mut [PivotAxisItem], levels: &[Option<u32>], orders: &[Vec<u32>]) {
     for line in lines.iter_mut().filter(|l| l.kind != "grand") {
         let first = line.repeat as usize;
-        for (x, f) in line.items.iter_mut().zip(fields.iter().skip(first)) {
-            let order = orders.get(*f as usize);
+        for (x, f) in line.items.iter_mut().zip(levels.iter().skip(first)) {
+            let order = f.and_then(|f| orders.get(f as usize));
             if let Some(i) = order.and_then(|o| o.get(*x as usize)) {
                 *x = *i;
             }
@@ -543,21 +543,28 @@ pub(crate) fn read_pivot_table(
         options: read_options(&dom),
         ..PivotTable::default()
     };
-    let axis = |name: &str| -> Vec<u32> {
+    // The fields of an axis from the outermost; `None` is the values pseudo-field, x = -2
+    // (§18.10.1 `rowFields` / `colFields`).
+    let axis = |name: &str| -> Vec<Option<u32>> {
         dom.child(name)
             .map(|f| {
                 f.children
                     .iter()
                     .filter(|c| c.name == "field")
                     .filter_map(|c| c.attr("x").and_then(|v| v.trim().parse::<i64>().ok()))
-                    // x = -2 is the values pseudo-field (§18.10.1 `rowFields` / `colFields`).
-                    .filter_map(|x| u32::try_from(x).ok())
+                    .map(|x| u32::try_from(x).ok())
                     .collect()
             })
             .unwrap_or_default()
     };
-    pt.rows = axis("rowFields");
-    pt.cols = axis("colFields");
+    let (row_levels, col_levels) = (axis("rowFields"), axis("colFields"));
+    pt.rows = row_levels.iter().flatten().copied().collect();
+    pt.cols = col_levels.iter().flatten().copied().collect();
+    pt.data_position = row_levels
+        .iter()
+        .position(Option::is_none)
+        .filter(|p| pt.data_on_rows && *p < pt.rows.len())
+        .map(|p| p as u32);
     // rowGrandTotals is the total row, colGrandTotals the total column. Files written before
     // 2026-12-27 have the two the other way round. Only the report itself can tell: its size
     // agrees with its lines, and each axis that has fields shows a total where the attributes
@@ -650,8 +657,8 @@ pub(crate) fn read_pivot_table(
     // The axis lines count the items in the order of the field (§18.10.1.98 `x/@v` →
     // §18.10.1.46 `items`); the model counts them as the cache does, and writes them so.
     let orders: Vec<Vec<u32>> = pivot_fields.iter().map(|f| item_order(f)).collect();
-    cache_order(&mut pt.row_items, &pt.rows, &orders);
-    cache_order(&mut pt.col_items, &pt.cols, &orders);
+    cache_order(&mut pt.row_items, &row_levels, &orders);
+    cache_order(&mut pt.col_items, &col_levels, &orders);
     // Layout (§18.10.1.73 `compact` / `outline`, §18.10.1.69 per field): the
     // first row field decides, else the table attributes.
     let (compact, outline) = match pt.rows.first().and_then(|f| pivot_fields.get(*f as usize)) {
@@ -817,11 +824,16 @@ mod tests {
         ];
         // The outer field (3) shows its items as 2, 0, 1; the inner one (1) as the cache.
         let orders = vec![Vec::new(), Vec::new(), Vec::new(), vec![2, 0, 1]];
-        cache_order(&mut lines, &[3, 1], &orders);
+        cache_order(&mut lines, &[Some(3), Some(1)], &orders);
         let items: Vec<_> = lines.iter().map(|l| l.items.clone()).collect();
         assert_eq!(
             items,
             [vec![2, 1], vec![0], vec![1, 1_048_832, 1], vec![0], vec![0]]
         );
+        // The value names (x = -2) outside the field keep their own count.
+        let mut lines = vec![line(0, &[1, 1], ""), line(1, &[2], "")];
+        cache_order(&mut lines, &[None, Some(3)], &orders);
+        assert_eq!(lines[0].items, [1, 0]);
+        assert_eq!(lines[1].items, [1]);
     }
 }

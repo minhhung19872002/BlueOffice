@@ -218,6 +218,7 @@ fn documents() {
 fn tracked_deletions() {
     let mut bad = Vec::new();
     for name in [
+        "doc/comments-02-replies.docx",
         "doc/images-02-anchored-wrap.docx",
         "doc/notes-01-footnotes.docx",
         "doc/notes-02-endnotes.docx",

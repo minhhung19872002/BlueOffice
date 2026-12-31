@@ -151,7 +151,15 @@ export interface ChartElementsInfo {
   chartArea: { fill: string | null; line: string | null; rounded: boolean; shadow?: boolean };
   plotArea: { fill: string | null };
   gridlines: { color: string | null; width: number | null };
-  text?: { color: string | null; line?: string | null; shadow?: boolean };
+  text?: {
+    color: string | null;
+    line?: string | null;
+    shadow?: boolean;
+    /** Typeface; null: that of the theme. */
+    font?: string | null;
+    /** Points; null: automatic. */
+    size?: number | null;
+  };
   /** Behind the series. */
   shadow?: boolean;
   axes: { cat: ChartAxisInfo; val: ChartAxisInfo; val2: ChartAxisInfo | null } | null;
@@ -233,7 +241,13 @@ export type ChartElementsPatch = {
   axes?: Partial<Record<ChartAxisId, ChartAxisPatch>>;
   gridlines?: { color?: string | null; width?: number | null };
   /** Text of the whole chart. */
-  text?: { color?: string | null; line?: string | null; shadow?: boolean };
+  text?: {
+    color?: string | null;
+    line?: string | null;
+    shadow?: boolean;
+    font?: string | null;
+    size?: number;
+  };
   /** Shadow behind the series. */
   shadow?: boolean;
   /** Element that goes back to the chart style (`chartArea`, `plotArea`, `gridlines`, `series.N`). */

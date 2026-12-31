@@ -382,6 +382,7 @@
       "addins": "Add-ins"
     },
     "slide": {
+      "selectAll": "Select All",
       "new": "New Slide",
       "layout": "Layout",
       "duplicate": "Duplicate Slide",
@@ -1155,6 +1156,7 @@
       "newStyle": "New Table Style"
     },
     "chart": {
+      "font": "Text Font",
       "edit": "Edit chart data",
       "type": {
         "column": "Change to column chart",
@@ -10841,6 +10843,16 @@
     }
   },
   "contextMenu": {
+    "search": "Search the menus",
+    "pasteHeading": "Paste Options:",
+    "menu_chartData": "Edit Data",
+    "menu_changePicture": "Change Picture",
+    "picture_fromFile": "From a File…",
+    "picture_fromClipboard": "From Clipboard",
+    "picture_fromIcon": "From Icons…",
+    "table_selectTable": "Select Table",
+    "chart_formatPart": "Format {{part}}…",
+    "quickBar": "Shape toolbar",
     "review_newComment": "New Comment",
     "fields_edit": "Edit Field…",
     "shape_formatPane": "Format Shape…",
@@ -12393,6 +12405,7 @@
       "insert": "Insert table"
     },
     "font": {
+      "theme": "Theme font",
       "title": "Font",
       "face": "Font",
       "style": "Style",

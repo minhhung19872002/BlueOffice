@@ -728,6 +728,8 @@ fn a_number_stands_at_the_indent_as_its_level_says() {
             p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
             p.props.indent_left = Some(Twips(1440));
             p.props.indent_first_line = Some(Twips(first));
+            // Another look than the number's, for a fragment of its own.
+            p.runs[0].props.underline = Some(Underline::Single);
         }
         let mut d = doc(vec![item]);
         d.numbering = Numbering {

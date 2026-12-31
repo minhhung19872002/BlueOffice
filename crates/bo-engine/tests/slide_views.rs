@@ -736,8 +736,14 @@ fn a_slide_dragged_across_a_section_boundary() {
         sections(&r),
         vec![sec("A", 0, 1), sec("B", 1, 2), sec("C", 3, 0)]
     );
-    // The last slide to the boundary of A and B: behind A without a word, else as told.
+    // The last slide to the boundary of A and B: it stays in B without a word, else as told.
     let r = run(&mut e, &json!({ "cmd": "moveSlide", "from": 2, "to": 1 }));
+    assert_eq!(sections(&r)[0], sec("A", 0, 1));
+    run(&mut e, &json!({ "cmd": "undo" }));
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "moveSlide", "from": 2, "to": 1, "section": 0 }),
+    );
     assert_eq!(sections(&r)[0], sec("A", 0, 2));
     run(&mut e, &json!({ "cmd": "undo" }));
     let r = run(

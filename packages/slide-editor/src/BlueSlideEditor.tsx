@@ -1091,7 +1091,6 @@ function SlideEditorInner({
   const [sorterZoom, setSorterZoom] = useState<number>(SORTER_ZOOM.start);
   // The place between its slides where new ones go (`count`: the slides there were then).
   const [sorterGap, setSorterGapOf] = useState<(Gap & { count: number }) | null>(null);
-  const sorterGapNow = useRef(sorterGap);
   const showRef = useRef<HTMLDivElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
   const colorId = useId();
@@ -3171,10 +3170,7 @@ function SlideEditorInner({
     [selectedSlides, count, runAsOne, setSlideSel],
   );
   const setSorterGap = useCallback(
-    (gap: Gap | null) => {
-      sorterGapNow.current = gap && { ...gap, count: ctrl.last?.info.pageCount ?? 0 };
-      setSorterGapOf(sorterGapNow.current);
-    },
+    (gap: Gap | null) => setSorterGapOf(gap && { ...gap, count: ctrl.last?.info.pageCount ?? 0 }),
     [ctrl],
   );
   /** The section of a gap: that of the slide it belongs to. */
@@ -3190,7 +3186,7 @@ function SlideEditorInner({
    *  sorter: one undo step. */
   const atGap = useCallback(
     async (work: () => Promise<unknown>) => {
-      const gap = sorterGapNow.current;
+      const gap = sorterGap;
       const now = ctrl.last;
       if (!gap || !now || gap.count !== now.info.pageCount || gap.at !== now.slide) {
         await work();
@@ -3206,7 +3202,7 @@ function SlideEditorInner({
       setSorterGap(null);
       await ctrl.run({ cmd: 'goTo', slide: gap.to });
     },
-    [ctrl, gapSection, setSorterGap],
+    [ctrl, sorterGap, gapSection, setSorterGap],
   );
   // Format painter: a click loads it for one use, a double-click keeps it, a click while it is
   // loaded puts it away.
@@ -6033,8 +6029,6 @@ function SlideEditorInner({
     edit,
     run,
     atGap,
-    ctrl,
-    fail,
     exec,
     selectedSlides,
     shortcutsVersion,
@@ -8056,7 +8050,7 @@ function SlideEditorInner({
             void (copy ? copySlides : moveSlides)(gap.to, gapSection(gap)).catch(fail)
           }
           onMenu={(at, gap) => void (gap ? openGapMenu(at) : openThumbMenu(at)).catch(fail)}
-          onPaste={() => exec('slide.paste')}
+          onPaste={() => void atGap(() => ctrl.run({ cmd: 'paste' })).catch(fail)}
           exec={exec}
           header={sectionHeader}
           canvas={canvas}

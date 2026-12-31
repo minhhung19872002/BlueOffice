@@ -48,7 +48,7 @@ export function gapAt(boxes: readonly Box[], x: number, y: number): Gap | null {
   if (!boxes.length) return null;
   const off = (b: Box) => (y < b.top ? b.top - y : Math.max(0, y - (b.top + b.height)));
   const near = Math.min(...boxes.map(off));
-  const row = boxes.filter((b) => off(b) === near);
+  const row = boxes.filter((b) => !(off(b) > near));
   const next = row.find((b) => x < middle(b));
   const b = next ?? row[row.length - 1]!;
   return next

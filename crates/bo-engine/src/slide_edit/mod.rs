@@ -737,7 +737,8 @@ pub enum SlideCommand {
         /// 0-based index it moves to.
         to: usize,
         /// Section it goes into, where one ends and the next begins at `to` (or for a place
-        /// that is its own); `None` = that of the slide before it.
+        /// that is its own); `None` = its own if that ends or begins there, else that of the
+        /// slide before it.
         #[serde(default)]
         section: Option<usize>,
     },

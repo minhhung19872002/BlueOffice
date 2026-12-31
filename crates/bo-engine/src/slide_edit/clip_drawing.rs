@@ -143,10 +143,8 @@ impl crate::Engine {
                     .unwrap_or_default()
             },
         };
-        let mut canvas = Canvas {
-            bounds: [bounds.x, bounds.y, bounds.w, bounds.h].map(emu),
-            ..Canvas::default()
-        };
+        let mut canvas = Canvas::default();
+        canvas.bounds = [bounds.x, bounds.y, bounds.w, bounds.h].map(emu);
         for n in &nodes {
             let pres = self.pres.as_ref()?;
             let as_shape = to_canvas(pres, slide, n);

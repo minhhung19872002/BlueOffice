@@ -202,14 +202,14 @@ impl Canvas {
             return None;
         }
         match el.name.as_str() {
-            "a:sp" | "a:pic" | "a:cxnSp" => self.names(el, owner, from, out),
+            "a:sp" | "a:pic" | "a:cxnSp" => self.names(el, owner, from),
             "a:grpSp" => {
                 let mut kept = Vec::new();
                 let mut shapes = 0;
                 for c in std::mem::take(&mut el.children) {
                     let XmlNode::Element(mut e) = c else { continue };
                     if matches!(e.name.as_str(), "a:nvGrpSpPr" | "a:grpSpPr" | "a:extLst") {
-                        self.names(&mut e, owner, from, out)?;
+                        self.names(&mut e, owner, from)?;
                     } else {
                         let before = self.clone_marks();
                         if self.shape(&mut e, owner, from, out, depth + 1).is_none() {
@@ -231,7 +231,7 @@ impl Canvas {
             "a:graphicFrame" => {
                 let data = child(child(el, "graphic")?, "graphicData")?;
                 if data.attr("uri") == Some(TABLE) {
-                    return self.names(el, owner, from, out);
+                    return self.names(el, owner, from);
                 }
                 let part = |id: &str| {
                     let r = owner.1.iter().find(|r| r.id == id)?;
@@ -244,7 +244,7 @@ impl Canvas {
                         XmlNode::Element(g) if g.local() == "graphic" => {
                             g.children = vec![XmlNode::Element(data.clone())];
                         }
-                        XmlNode::Element(e) => self.names(e, owner, from, out)?,
+                        XmlNode::Element(e) => self.names(e, owner, from)?,
                         XmlNode::Text(_) => {}
                     }
                 }
@@ -260,7 +260,6 @@ impl Canvas {
         el: &mut XmlElement,
         owner: (&str, &[Relationship]),
         from: &Source<'_>,
-        out: bool,
     ) -> Option<()> {
         // §21.1.2.3.5 hlinkClick: only an address on the web goes along, never a program, a
         // file or a sound.
@@ -324,7 +323,7 @@ impl Canvas {
         }
         for c in &mut el.children {
             if let XmlNode::Element(e) = c {
-                self.names(e, owner, from, out)?;
+                self.names(e, owner, from)?;
             }
         }
         Some(())

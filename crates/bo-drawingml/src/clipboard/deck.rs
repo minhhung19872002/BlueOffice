@@ -151,9 +151,10 @@ fn plain_charts(pkg: &mut Package) -> Option<()> {
         each_element(&mut root, &mut |e| {
             // What is not understood keeps no file name.
             if e.local() == "f" && e.text().contains(['[', '\\', '/']) {
-                let cells = e.text().rsplit(']').next().unwrap_or_default().to_owned();
-                let known = !cells.contains(['[', '\\', '/']);
-                let cells = Some(cells).filter(|_| known).unwrap_or_default();
+                let mut cells = e.text().rsplit(']').next().unwrap_or_default().to_owned();
+                if cells.contains(['[', '\\', '/']) {
+                    cells.clear();
+                }
                 e.children = vec![XmlNode::Text(cells)];
             }
         });

@@ -175,6 +175,7 @@ impl SlideWindow {
             "show.rehearse" => {
                 let mut plan = self.view.show_plan(None);
                 plan.rehearse = true;
+                plan.presenter = false;
                 plan.use_timings = false;
                 let from = plan.order.first().copied().unwrap_or(0);
                 self.view.start_show_with(from, plan)

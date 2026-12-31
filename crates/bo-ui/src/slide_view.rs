@@ -414,6 +414,8 @@ pub struct SlideView {
     presenting: Option<present::Presenting>,
     /// Presenter View: texts, timer, notes, divider.
     presenter_ui: presenter::PresenterUi,
+    /// Shows start in Presenter View (the setting, and a second display for the slide).
+    pub(crate) auto_presenter: bool,
     /// The slide on a second display.
     audience: audience::Audience,
     /// Timings of the last rehearsal, until the window takes them.
@@ -498,6 +500,7 @@ impl SlideView {
             slide_counter: "Slide {{n}} of {{total}}".into(),
             presenting: None,
             presenter_ui: presenter::PresenterUi::default(),
+            auto_presenter: false,
             audience: audience::Audience::default(),
             rehearsed: None,
             notes_caret_x: 0.0,
@@ -1617,7 +1620,7 @@ impl SlideView {
             // F5 from the first slide of the setup, Shift+F5 from the current one, Alt+F5
             // in Presenter View.
             let mut plan = self.show_plan(None);
-            plan.presenter = m.alt;
+            plan.presenter |= m.alt;
             let from = if m.shift || m.alt {
                 self.current
             } else {

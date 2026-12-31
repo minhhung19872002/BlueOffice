@@ -72,7 +72,7 @@ fn report(hwnd: HWND) {
 
 /// Open the audience's window on another display than `main`'s, or close it.
 pub(super) fn show(main: HWND, on: bool) {
-    let old = WINDOWS.with(|c| c.take());
+    let old = WINDOWS.with(Cell::take);
     if let Some((w, _)) = old {
         with_handler(|h| h.audience(None));
         // SAFETY: the window was created by this thread.

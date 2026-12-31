@@ -44,6 +44,7 @@ impl SlideView {
             return ShowPlan {
                 order: (0..self.ids.len()).collect(),
                 use_timings: true,
+                presenter: self.auto_presenter,
                 ..ShowPlan::default()
             };
         };
@@ -76,7 +77,7 @@ impl SlideView {
             order,
             looped: out.setup.looped,
             use_timings: out.setup.use_timings,
-            presenter: false,
+            presenter: self.auto_presenter,
             rehearse: false,
         }
     }

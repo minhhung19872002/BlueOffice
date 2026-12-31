@@ -763,9 +763,9 @@ fn window_request(hwnd: HWND, r: &Request) {
             }
             // BLUEOFFICE_NO_FULLSCREEN=1 (measurement scripts): stay in the window, which a
             // full-screen flip swap chain would leave blank in PrintWindow captures.
-            Request::FullScreen(_) if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
+            Request::FullScreen(_) | Request::Audience(true)
+                if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
             Request::FullScreen(on) => full_screen(hwnd, *on),
-            Request::Audience(true) if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
             Request::Audience(on) => audience::show(hwnd, *on),
             Request::SwapDisplays => audience::swap(hwnd),
             Request::DragText {

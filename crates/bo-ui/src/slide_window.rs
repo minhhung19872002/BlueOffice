@@ -977,6 +977,7 @@ impl SlideWindow {
 
     /// Handle an input event; `true` when a new frame is needed.
     pub fn handle(&mut self, input: Input, text: &dyn TextMeasure) -> bool {
+        self.view.auto_presenter = self.presenter_wanted();
         let showing = self.view.showing();
         let mode = self.view.mode();
         let released = match input {

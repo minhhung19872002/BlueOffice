@@ -1843,8 +1843,8 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    trên. Trước chế độ 15, đoạn có "ngắt trang trước" giữ khoảng trước (trừ khoảng sau của đoạn trên) ở đầu trang.
    Hình bao sát (đa giác): xem vòng 20. **Trong ô bảng** (78 ô): chữ chảy quanh hình neo trong ô, kể cả dòng phía trên đoạn neo; canh trái /
    giữa / phải theo bề rộng chữ của ô, vị trí theo "trang" tính từ mép ô, hình có chữ chảy quanh không ra khỏi ô; hàng cao tới đáy hình, từ chế độ
-   15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
-   (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
+   15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Hình đặt ngoài ô
+   (`layoutInCell` tắt): xem vòng 20.
    Hình không bao đi theo chỗ cuối cùng của đoạn khi chữ bị hình khác đẩy xuống (r13-16: 26,9 pt).
    Một dấu cách cũng co với chữ đầu từ sau (" T", " Y", " A" của Arial, Times New Roman): 1.796 trên 1.800 khung khớp (trước đó 1.712).
    **Sơ đồ trong tài liệu** (SmartArt, nhóm hình, khung vẽ) và biểu đồ trong nhóm hình được vẽ bằng hình và chữ thật trên màn hình, trong PDF và khi
@@ -1892,10 +1892,24 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
    dù canh giữa hay dưới, bề rộng dòng không làm tròn lên 1/8 pt. Nhóm hình còn thụt chữ thêm nửa nét viền và theo giãn dòng, khoảng cách ghi trong
    đoạn; sơ đồ thì không thụt. Tài liệu không có chủ đề: chữ sơ đồ dùng Arial. Chữ trong nhóm hình lấy
    phông, cỡ, đậm, canh lề, giãn dòng từ kiểu đoạn và mặc định của tài liệu (trước đây chữ không ghi cỡ ra 18 pt).
-   Còn lại: bản đối chiếu không vẽ những dòng nằm hẳn ngoài khung của nhóm hình.
+   Chữ không vừa hình trong **nhóm hình** bị cắt ở hình (1.505 hình, 3 tệp): vùng thấy được là khung chữ của hình, bớt lề trên và dưới; dòng
+   được ra hết hai bên dù có lề trái, phải. Hình xoay thì vùng xoay theo; chữ xoay (`vert`) thì hai đầu dòng bớt lề trên trừ lề trái; chữ
+   không xuống dòng (`wrap` none) không bị cắt hai bên. Sơ đồ (SmartArt) không cắt. Chưa đo: hình co theo chữ (`spAutoFit`), chữ có hiệu ứng.
+   Còn lại: bản đối chiếu nới hình không xuống dòng ra bằng bề rộng trang; hình trong nhóm nằm ngoài khung nhóm bị ta cắt, bản đối chiếu thì không.
 10. **Số thứ tự theo dấu đoạn** (§17.3.1.29 pPr/rPr, §17.9.24 rPr của cấp, 17 thuộc tính, mỗi cái ở dấu đoạn, ở cấp và cả hai): số lấy phông, cỡ,
    đậm, nghiêng, màu, giãn chữ, chữ hoa… của dấu đoạn, thuộc tính của cấp thắng; gạch chân, nền và chữ ẩn của dấu đoạn không áp cho số; chữ hoa
    nhỏ không bao giờ áp cho số. Chữ của số không kern (48 số, 4 phông), chữ ghép (`w14:ligatures`) thì có.
    Canh số (§17.9.7 lvlJc, 252 số, như nhau ở chế độ 14 và 15): canh phải thì số kết thúc ở thụt lề dòng đầu, canh giữa thì có tâm ở đó, dấu cách
    sau số (`suff` space) được tính vào bề rộng; tab sau số được dừng ngay ở thụt lề trái mà số vừa chạm. Đoạn phải sang trái chưa đo.
    Dấu cách sau số lấy phông Arial khi cấp không nêu phông, dù số ở phông nào (84 số).
+7. **Chú thích cuối trang của đoạn giữ liền** (§17.3.1.14 keepLines, §17.3.1.15 keepNext, §17.11; 1.752 chỗ mỗi chế độ 14 và 15, khớp hết; trước
+   khi sửa lệch 420): đoạn giữ nguyên dòng phải vừa trang cùng chú thích của nó, riêng chú thích cuối cùng được chia (ít nhất hai dòng). Đoạn
+   giữ với đoạn sau tính cả chú thích ở các dòng đầu mà đoạn sau phải giữ; chế độ 14 đòi chú thích của tiêu đề nằm trọn, chế độ 15 cho chia.
+   Khi đoạn và chú thích vừa nhưng đoạn sau không vừa: chế độ 15 chỉ đưa hai dòng cuối sang trang, chế độ 14 đưa cả đoạn.
+   Chú thích trong mục 2–3 cột có một, hai chú thích: 304 trên 304 trường hợp khớp.
+   Để ngỏ, không đoán: (a) `ww-16`, trang 9 chỉ gồm một chuỗi tiêu đề giữ liền dài hơn trang; ở đó cả chú thích sang trang sau, bỏ keepLines
+   thì trở lại bình thường (8 biến thể); (b) `fb-47`, `fb-50`, `ft-47`, mục nhiều cột có từ mười chú thích: bản đối chiếu dừng trang sớm hơn.
+8. **Hình đặt ngoài ô** (§20.4.2.3 anchor@layoutInCell tắt, 112 bảng mỗi chế độ): trước chế độ 15 hình tính từ cột chữ (ngang) và từ chỗ đoạn neo
+   khi chưa bị đẩy (dọc); hàng nào chạm hình thì xuống dưới hình, kể cả hàng phía trên, chữ quanh bảng chảy quanh hình. Hình không bao chỉ lấy gốc
+   ngang của cột. Từ chế độ 15 thuộc tính này không có tác dụng và hình có chữ chảy quanh không lên quá mép trên của ô.
+   Chưa đo: bảng lồng, bảng nổi, bảng trong đầu trang.

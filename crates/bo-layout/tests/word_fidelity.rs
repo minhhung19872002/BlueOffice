@@ -1783,7 +1783,7 @@ fn a_page_does_not_end_inside_a_word() {
                     .map(cut),
             )
         };
-        Some((of(0)?.last()?, of(1)?.next()?))
+        Some((of(0)?.next_back()?, of(1)?.next()?))
     };
     let (mut older, mut seen) = (0, 0);
     for fill in 25..50 {

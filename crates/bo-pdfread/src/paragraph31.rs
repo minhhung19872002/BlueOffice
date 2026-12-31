@@ -170,10 +170,12 @@ impl BlockEdit {
         if let Some((_, k)) = self.replaced.take().filter(|r| r.0 == at) {
             return k;
         }
-        self.style_of
-            .get(at.saturating_sub(1))
-            .copied()
-            .unwrap_or(0)
+        // At the start of a line that stays one, that of the line.
+        let k = match self.text.get(at) {
+            Some(c) if *c != '\n' && at > 0 && self.text[at - 1] == '\n' => at,
+            _ => at.saturating_sub(1),
+        };
+        self.style_of.get(k).copied().unwrap_or(0)
     }
 
     /// Before characters `a..b` go: text typed in place of a selection, or into the emptied

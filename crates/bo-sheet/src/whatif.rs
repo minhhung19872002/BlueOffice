@@ -10,7 +10,7 @@ use bo_formula::Value;
 use bo_model::sheet::{CellRange, CellRef, Formula, FormulaKind, Workbook, Worksheet};
 use serde::Serialize;
 
-use crate::formula::{load, to_cell_value, write_back};
+use crate::formula::{load, set_engine_formula, to_cell_value, write_back};
 
 /// Outcome of a Goal Seek.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -279,7 +279,8 @@ const MAX_RESULTS: u64 = 100_000;
 /// Calculate the data tables: for each result cell the input cells take the values of its row
 /// / column headers, the formula in the table's corner row or column is recalculated and its
 /// value stored; the inputs are restored afterwards. Formulas that use the results are then
-/// recalculated.
+/// recalculated. Only what the table's formula reads is calculated for each result; the headers
+/// are those of the sheet as it stands.
 pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
     let list = tables(wb);
     if list.is_empty() {
@@ -287,7 +288,7 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
     }
     let mut results: Vec<(usize, u32, u32, Value)> = Vec::new();
     let mut left_to_do = MAX_RESULTS;
-    for (si, t, deleted) in &list {
+    for (i, (si, t, deleted)) in list.iter().enumerate() {
         let si = *si;
         let (r0, c0) = (t.range.first.row, t.range.first.col);
         if r0 == 0 || c0 == 0 {
@@ -308,31 +309,49 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
         }
         let inputs: Vec<CellRef> = std::iter::once(t.r1).chain(t.r2).collect();
         let saved: Vec<Value> = inputs.iter().map(|c| fw.value(si, c.row, c.col)).collect();
-        for row in r0..=t.range.last.row {
-            for col in c0..=t.range.last.col {
-                let top = fw.value(si, r0 - 1, col);
-                let left = fw.value(si, row, c0 - 1);
-                let formula_cell = if t.two_d {
-                    fw.set_value(si, t.r1.row, t.r1.col, top);
-                    if let Some(r2) = t.r2 {
-                        fw.set_value(si, r2.row, r2.col, left);
-                    }
-                    (r0 - 1, c0 - 1)
-                } else if t.row_input {
-                    fw.set_value(si, t.r1.row, t.r1.col, top);
-                    (row, c0 - 1)
-                } else {
-                    fw.set_value(si, t.r1.row, t.r1.col, left);
-                    (r0 - 1, col)
-                };
-                fw.recalculate();
-                results.push((si, row, col, fw.value(si, formula_cell.0, formula_cell.1)));
-            }
+        let (rows, cols) = (r0..=t.range.last.row, c0..=t.range.last.col);
+        let tops: Vec<Value> = cols.clone().map(|c| fw.value(si, r0 - 1, c)).collect();
+        let lefts: Vec<Value> = rows.clone().map(|r| fw.value(si, r, c0 - 1)).collect();
+        let mut result = |row: u32, col: u32| {
+            let top = tops[(col - c0) as usize].clone();
+            let left = lefts[(row - r0) as usize].clone();
+            let formula_cell = if t.two_d {
+                fw.set_value(si, t.r1.row, t.r1.col, top);
+                if let Some(r2) = t.r2 {
+                    fw.set_value(si, r2.row, r2.col, left);
+                }
+                (r0 - 1, c0 - 1)
+            } else if t.row_input {
+                fw.set_value(si, t.r1.row, t.r1.col, top);
+                (row, c0 - 1)
+            } else {
+                fw.set_value(si, t.r1.row, t.r1.col, left);
+                (r0 - 1, col)
+            };
+            let v = fw.value_for(si, formula_cell.0, formula_cell.1);
+            results.push((si, row, col, v));
+        };
+        // The results of one formula follow each other.
+        if t.two_d || t.row_input {
+            rows.for_each(|r| cols.clone().for_each(|c| result(r, c)));
+        } else {
+            cols.for_each(|c| rows.clone().for_each(|r| result(r, c)));
         }
         for (c, v) in inputs.iter().zip(saved) {
-            fw.set_value(si, c.row, c.col, v);
+            let formula = wb.sheets[si]
+                .cell(c.row, c.col)
+                .and_then(|cell| cell.formula.as_ref())
+                .filter(|f| !f.text.is_empty() && !matches!(f.kind, FormulaKind::DataTable { .. }));
+            let back = formula
+                .is_some_and(|f| set_engine_formula(fw, si, c.row, c.col, f, &f.text).is_ok());
+            if !back {
+                fw.set_value(si, c.row, c.col, v);
+            }
         }
-        fw.recalculate();
+        // The next table starts from the sheet as it stands.
+        if i + 1 < list.len() {
+            fw.recalculate();
+        }
     }
     for (si, row, col, v) in results {
         let ws = &mut wb.sheets[si];
@@ -492,6 +511,34 @@ mod tests {
         assert_eq!(n(&wb, "G8"), 40.0);
         assert_eq!(n(&wb, "H8"), 60.0);
         assert_eq!(n(&wb, "F6"), 1.0);
+    }
+
+    /// An input cell that holds a formula has it again after the table is calculated.
+    #[test]
+    fn data_table_input_keeps_its_formula() {
+        let mut wb = book(&[("A1", "=C1+1"), ("C1", "4"), ("B2", "=A1*10"), ("A3", "2")]);
+        let t = DataTable {
+            range: CellRange::parse("B3").unwrap(),
+            two_d: false,
+            row_input: false,
+            r1: CellRef::parse("A1").unwrap(),
+            r2: None,
+        };
+        let cell = Cell {
+            formula: Some(t.formula()),
+            ..Cell::default()
+        };
+        wb.sheets[0].set_cell(2, 1, cell);
+        let mut live = crate::live::LiveCalc::new();
+        live.rebuild(&mut wb);
+        let n = |wb: &Workbook, a1: &str| wb.sheets[0].cell_a1(a1).map(|c| c.value.clone());
+        assert_eq!(n(&wb, "B3"), Some(CellValue::Number(20.0)));
+        assert_eq!(n(&wb, "B2"), Some(CellValue::Number(50.0)));
+        wb.sheets[0].set_a1("C1", CellValue::Number(6.0));
+        live.update(&mut wb, 0, &[(0, 2)]);
+        assert_eq!(n(&wb, "A1"), Some(CellValue::Number(7.0)));
+        assert_eq!(n(&wb, "B2"), Some(CellValue::Number(70.0)));
+        assert_eq!(n(&wb, "B3"), Some(CellValue::Number(20.0)));
     }
 
     #[test]

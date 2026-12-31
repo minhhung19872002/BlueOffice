@@ -436,6 +436,8 @@ pub struct SheetView {
     /// The sheet's content size (points) for (sheet, content generation): scanning every
     /// cell is the costly part of the scroll bars, and scrolling does not change it.
     content_cache: Option<((usize, u64), (f64, f64))>,
+    /// Rows below are not fitted to their text yet.
+    content_more: bool,
     /// Counts edits that may change the content size or row / column geometry.
     content_gen: u64,
     /// Scroll of the last drawn grid image.
@@ -537,8 +539,6 @@ fn fingerprint(text: &str) -> u64 {
 impl SheetView {
     /// A view of `engine`'s workbook (one must be open), first sheet, cell A1 selected.
     pub fn new(engine: SheetEngine) -> Self {
-        // Cells, handles and scrolling are found from the left here.
-        bo_sheet::viewport::draw_from_the_left();
         let header_font = engine
             .workbook()
             .and_then(|w| w.styles.fonts.first())
@@ -567,6 +567,7 @@ impl SheetView {
             band_lists: true,
             bar_cache: None,
             content_cache: None,
+            content_more: false,
             content_gen: 0,
             drawn: None,
             drag: None,
@@ -720,7 +721,72 @@ impl SheetView {
 
     /// Window x / y of the grid image's top-left corner.
     fn grid_origin(&self) -> (f32, f32) {
-        (self.frame[0] + self.hdr_w(), self.frame[1] + self.hdr_h())
+        let side = if self.rtl() { 0.0 } else { self.hdr_w() };
+        (self.frame[0] + side, self.frame[1] + self.hdr_h())
+    }
+
+    /// Window x where the cells end on the right: the row headers of a right-to-left sheet
+    /// stand there.
+    fn grid_right(&self) -> f32 {
+        let side = if self.rtl() { self.hdr_w() } else { 0.0 };
+        self.frame[0] + self.frame[2] - side
+    }
+
+    /// Whether the shown sheet runs from right to left (§18.3.1.87 sheetView/@rightToLeft).
+    pub(crate) fn rtl(&self) -> bool {
+        let wb = self.engine.workbook();
+        wb.and_then(|wb| wb.sheets.get(self.sheet))
+            .is_some_and(bo_sheet::viewport::right_to_left)
+    }
+
+    /// Whether a window x is over the band of the row headers.
+    fn in_row_headers(&self, x: f32) -> bool {
+        if self.rtl() {
+            x >= self.grid_right()
+        } else {
+            x < self.grid_origin().0
+        }
+    }
+
+    /// A window point brought onto the cells.
+    fn on_cells(&self, x: f32, y: f32) -> (f32, f32) {
+        let (gx, gy) = self.grid_origin();
+        let x = if self.rtl() {
+            x.min(self.grid_right() - 1.0)
+        } else {
+            x
+        };
+        (x.max(gx), y.max(gy))
+    }
+
+    /// The outer pixels of the gridlines left and right of the columns `c0` to `c1`; the edge
+    /// of the grid for a side out of sight.
+    pub(super) fn x_span(&self, c0: u32, c1: u32) -> (f32, f32) {
+        let at = |c: u32| self.cols.iter().find(|s| s.index == c);
+        let (l, r) = if self.rtl() { (c1, c0) } else { (c0, c1) };
+        (
+            at(l).map_or(self.grid_origin().0 - 1.0, |s| s.start - 1.0),
+            at(r).map_or(self.grid_right(), |s| s.line),
+        )
+    }
+
+    /// [`Self::x_span`] for the rows `r0` to `r1`: top and bottom.
+    fn y_span(&self, r0: u32, r1: u32) -> (f32, f32) {
+        let at = |r: u32| self.rows.iter().find(|s| s.index == r);
+        (
+            at(r0).map_or(self.grid_origin().1 - 1.0, |s| s.start - 1.0),
+            at(r1).map_or(self.frame[1] + self.frame[3], |s| s.line),
+        )
+    }
+
+    /// Whether a window x is on a button `size` pixels wide at the end of a cell's text line:
+    /// its right side, the left one on a right-to-left sheet.
+    pub(crate) fn at_cell_end(&self, x: f32, cell: [f32; 4], size: f32) -> bool {
+        if self.rtl() {
+            x <= cell[0] + size + 2.0
+        } else {
+            x >= cell[2] - size - 2.0
+        }
     }
 
     /// Place the grid in the window (x, y, width, height in device pixels).
@@ -761,7 +827,7 @@ impl SheetView {
     pub(crate) fn viewport(&self) -> Viewport {
         let k = f64::from(self.k());
         let (gx, gy) = self.grid_origin();
-        let w = f64::from((self.frame[0] + self.frame[2] - gx).max(1.0));
+        let w = f64::from((self.grid_right() - gx).max(1.0));
         let h = f64::from((self.frame[1] + self.frame[3] - gy).max(1.0));
         Viewport {
             scroll_x: self.scroll.0,
@@ -792,14 +858,23 @@ impl SheetView {
         let range = self.range();
         let (ar, ac) = self.active;
         // Pixel of the gridline the engine draws for a boundary at screen point `pt`: it
-        // centres a 0.75 pt line just before the boundary, snapped to whole pixels.
-        let line_px = |pt: f64| -> f32 {
+        // centres a 0.75 pt line just before the boundary, snapped to whole pixels. "Before" is
+        // to the right on a right-to-left sheet.
+        let snap = |c: f32| -> f32 {
             let w = (0.75 * k).round().max(1.0);
-            let c = (pt as f32 - 0.375) * k;
             if w % 2.0 == 1.0 {
                 (c - 0.5).round()
             } else {
                 (c - w / 2.0).round()
+            }
+        };
+        let line_px = |pt: f64| snap((pt as f32 - 0.375) * k);
+        let rtl = self.rtl();
+        let col_px = |pt: f64| {
+            if rtl {
+                snap((pt as f32 + 0.375) * k)
+            } else {
+                line_px(pt)
             }
         };
         let Ok((layout, geom)) = self.engine.view_layout(sheet, &vp) else {
@@ -815,13 +890,13 @@ impl SheetView {
                     }
                     let a = p.to_screen_x(geom.col_x(c));
                     let b = p.to_screen_x(geom.col_x(c + 1));
-                    if a >= p.screen.x + p.screen.w {
+                    if a.min(b) >= p.screen.x + p.screen.w || a.max(b) <= p.screen.x {
                         continue;
                     }
                     cols.push(Span {
                         index: c,
-                        start: gx + line_px(a) + 1.0,
-                        line: gx + line_px(b),
+                        start: gx + col_px(a.min(b)) + 1.0,
+                        line: gx + col_px(a.max(b)),
                     });
                 }
             }
@@ -846,7 +921,10 @@ impl SheetView {
             }
         }
         let freeze = (
-            (layout.frozen_cols > 0).then(|| gx + line_px(geom.col_x(layout.frozen_cols))),
+            (layout.frozen_cols > 0).then(|| {
+                let at = geom.col_x(layout.frozen_cols);
+                gx + col_px(if rtl { vp.width - at } else { at })
+            }),
             (layout.frozen_rows > 0).then(|| gy + line_px(geom.row_y(layout.frozen_rows))),
         );
         // Outer frame of a range on screen: the pixels of the gridlines around it.
@@ -856,9 +934,9 @@ impl SheetView {
             let (x0, y0) = (a.x.min(b.x), a.y.min(b.y));
             let (x1, y1) = ((a.x + a.w).max(b.x + b.w), (a.y + a.h).max(b.y + b.h));
             Some([
-                gx + line_px(x0),
+                gx + col_px(x0),
                 gy + line_px(y0),
-                gx + line_px(x1),
+                gx + col_px(x1),
                 gy + line_px(y1),
             ])
         };
@@ -876,7 +954,9 @@ impl SheetView {
         self.rows = rows;
         self.freeze = freeze;
         self.content_end = (
-            self.cols.last().map_or(gx, |c| c.line),
+            self.cols
+                .last()
+                .map_or(gx, |c| if rtl { c.start - 1.0 } else { c.line }),
             self.rows.last().map_or(gy, |r| r.line),
         );
         self.sel_rect = sel;
@@ -1160,7 +1240,11 @@ impl SheetView {
     pub(crate) fn cell_under(&self, x: f32, y: f32) -> Option<(u32, u32)> {
         let (gx, gy) = self.grid_origin();
         let [fx, fy, fw, fh] = self.frame;
-        (x >= gx && y >= gy && x < fx + fw && y < fy + fh).then(|| self.cell_at(x, y))
+        if self.page_layout() {
+            return self.layout_cell_under(x, y);
+        }
+        (x >= gx && y >= gy && x < fx + fw && y < fy + fh && !self.in_row_headers(x))
+            .then(|| self.cell_at(x, y))
     }
 
     /// The grid's rectangle in the window (cells and headers).
@@ -1387,7 +1471,7 @@ impl SheetView {
 
     /// Scroll by whole columns (positive: right).
     pub fn scroll_cols(&mut self, cols: i64) -> bool {
-        self.scroll_by(0, cols)
+        self.scroll_by(0, if self.rtl() { -cols } else { cols })
     }
 
     fn scroll_by(&mut self, rows: i64, cols: i64) -> bool {
@@ -1450,9 +1534,25 @@ impl SheetView {
                 return v[usize::from(!vertical)];
             }
         }
-        let both = [self.scroll_info_now(true), self.scroll_info_now(false)];
+        let mut both = [self.scroll_info_now(true), self.scroll_info_now(false)];
+        if self.rtl() {
+            // Column A stands on the right: the bar starts there.
+            let (pos, content, view) = both[1];
+            both[1].0 = (content - view - pos).max(0.0);
+        }
         self.bar_cache = Some((key, both));
         both[usize::from(!vertical)]
+    }
+
+    /// Fits some more rows below the window to their text while nothing else is to do; `true`
+    /// when the scroll bar has to be drawn again.
+    pub(crate) fn fit_idle(&mut self) -> bool {
+        if !self.content_more {
+            return false;
+        }
+        self.content_cache = None;
+        self.bar_cache = None;
+        true
     }
 
     fn scroll_info_now(&mut self, vertical: bool) -> (f64, f64, f64) {
@@ -1461,9 +1561,11 @@ impl SheetView {
         let (content_w, content_h) = match self.content_cache {
             Some((k, v)) if k == key => v,
             _ => {
-                let v = self.engine.content_size(self.sheet).unwrap_or((0.0, 0.0));
-                self.content_cache = Some((key, v));
-                v
+                let step = self.engine.content_step(self.sheet);
+                let (w, h, more) = step.unwrap_or((0.0, 0.0, false));
+                self.content_more = more;
+                self.content_cache = Some((key, (w, h)));
+                (w, h)
             }
         };
         let Ok((layout, geom)) = self.engine.view_layout(self.sheet, &vp) else {
@@ -1487,6 +1589,12 @@ impl SheetView {
         if self.layout.is_some() {
             return self.layout_scroll_to(vertical, pos);
         }
+        let pos = if !vertical && self.rtl() {
+            let (_, content, view) = self.scroll_info(false);
+            content - view - pos
+        } else {
+            pos
+        };
         let vp = self.viewport();
         let Ok((layout, geom)) = self.engine.view_layout(self.sheet, &vp) else {
             return false;
@@ -1602,8 +1710,8 @@ impl SheetView {
         let (dr, dc) = match k {
             Key::Up => (-1, 0),
             Key::Down => (1, 0),
-            Key::Left => (0, -1),
-            _ => (0, 1),
+            Key::Left => (0, -self.right()),
+            _ => (0, self.right()),
         };
         let Some(e) = self.edit.as_ref() else {
             return false;
@@ -1642,12 +1750,6 @@ impl SheetView {
         let Some(e) = self.edit.as_ref() else {
             return Vec::new();
         };
-        let find = |spans: &[Span], i: u32, first: bool| -> Option<f32> {
-            spans
-                .iter()
-                .find(|x| x.index == i)
-                .map(|x| if first { x.start - 1.0 } else { x.line })
-        };
         let mut out = Vec::new();
         for (n, (_, (r0, c0, r1, c1))) in formula_refs(&e.text).into_iter().enumerate() {
             let color = REF_COLORS[n % REF_COLORS.len()];
@@ -1657,11 +1759,7 @@ impl SheetView {
             if !visible(&self.cols, c0, c1) || !visible(&self.rows, r0, r1) {
                 continue;
             }
-            let (gx, gy) = self.grid_origin();
-            let l = find(&self.cols, c0, true).unwrap_or(gx - 1.0);
-            let t = find(&self.rows, r0, true).unwrap_or(gy - 1.0);
-            let r = find(&self.cols, c1, false).unwrap_or(self.frame[0] + self.frame[2]);
-            let b = find(&self.rows, r1, false).unwrap_or(self.frame[1] + self.frame[3]);
+            let ((l, r), (t, b)) = (self.x_span(c0, c1), self.y_span(r0, r1));
             out.push((color, [l, t, r, b]));
         }
         out
@@ -1924,11 +2022,7 @@ impl SheetView {
             Err(e) => {
                 // `error` says why; the next paste brings nothing instead of the copy before.
                 self.error = Some(e.to_string());
-                self.copied = None;
-                self.copy_failed = true;
-                self.foreign = false;
-                self.cut_name = None;
-                self.clip_text.clear();
+                self.forget_copy();
                 return String::new();
             }
         };
@@ -1948,6 +2042,65 @@ impl SheetView {
         }
         self.clip_text.clone_from(&out);
         out
+    }
+
+    /// Nothing is copied any more: the next paste of the own text brings nothing.
+    pub(crate) fn forget_copy(&mut self) {
+        self.copied = None;
+        self.copy_failed = true;
+        self.foreign = false;
+        self.foreign_cut = None;
+        self.cut_name = None;
+        self.clip_text.clear();
+        self.redraw_all();
+    }
+
+    /// Copies or cuts the charts `charts` of the sheet: the form for other windows and the text;
+    /// `None` when it failed, and nothing is copied then.
+    pub(crate) fn copy_charts(
+        &mut self,
+        charts: &[usize],
+        cut: bool,
+        name: &str,
+    ) -> Option<(String, String)> {
+        let sheet = self.sheet;
+        let cmd = json!({ "cmd": "copyShapes", "sheet": sheet, "charts": charts, "cut": cut,
+            "name": name });
+        self.forget_copy();
+        let out: Value = match self.engine.exec_json(&cmd.to_string()) {
+            Ok(out) => serde_json::from_str(&out).ok()?,
+            Err(e) => {
+                self.error = Some(e.to_string());
+                return None;
+            }
+        };
+        let of = |k: &str| out[k].as_str().unwrap_or_default().to_owned();
+        let data = of("data");
+        self.own_cells = Some(fingerprint(&data));
+        if cut {
+            self.changed();
+        }
+        Some((data, of("text")))
+    }
+
+    /// Whether `form` holds copied objects, not cells.
+    pub(crate) fn is_objects(form: &str) -> bool {
+        form.starts_with("{\"shapes\"")
+    }
+
+    /// Pastes copied objects: at the active cell, or `beside` where they were. The places of the
+    /// charts among them in the list of the sheet; `None`: nothing was pasted.
+    pub(crate) fn paste_objects(&mut self, form: &str, beside: bool) -> Option<Vec<usize>> {
+        let foreign = self.own_cells != Some(fingerprint(form));
+        let mut cmd = json!({ "cmd": "pasteShapes", "data": form, "foreign": foreign });
+        if !beside {
+            cmd["at"] = json!([self.active.0, self.active.1]);
+        }
+        let out = self.query(cmd).filter(|o| !o.is_null())?;
+        self.changed();
+        let charts = out["charts"].as_array().cloned().unwrap_or_default();
+        let index = |v: &Value| v.as_u64().and_then(|v| usize::try_from(v).ok());
+        Some(charts.iter().filter_map(index).collect())
     }
 
     /// The cells just copied for other windows and as a table, and whether they are all there.
@@ -2144,6 +2297,15 @@ impl SheetView {
     }
 
     // ------------------------------------------------------------------ input
+
+    /// Columns the cell to the right of another one is away from it: -1 on a right-to-left sheet.
+    fn right(&self) -> i64 {
+        if self.rtl() {
+            -1
+        } else {
+            1
+        }
+    }
 
     fn move_active(&mut self, dr: i64, dc: i64, extend: bool) {
         let (r, c) = if extend { self.extent } else { self.active };
@@ -2431,12 +2593,12 @@ impl SheetView {
         match k {
             Key::Up if mods.ctrl => self.jump("up", ext),
             Key::Down if mods.ctrl => self.jump("down", ext),
-            Key::Left if mods.ctrl => self.jump("left", ext),
-            Key::Right if mods.ctrl => self.jump("right", ext),
+            Key::Left if mods.ctrl => self.jump(if self.rtl() { "right" } else { "left" }, ext),
+            Key::Right if mods.ctrl => self.jump(if self.rtl() { "left" } else { "right" }, ext),
             Key::Up => self.move_active(-1, 0, ext),
             Key::Down => self.move_active(1, 0, ext),
-            Key::Left => self.move_active(0, -1, ext),
-            Key::Right => self.move_active(0, 1, ext),
+            Key::Left => self.move_active(0, -self.right(), ext),
+            Key::Right => self.move_active(0, self.right(), ext),
             Key::Enter | Key::Tab => {
                 let Some(down) = (if k == Key::Enter {
                     self.enter_move
@@ -2527,7 +2689,12 @@ impl SheetView {
                 .map_or(0, |s| s.index)
         };
         let r = pick(&self.rows, y);
-        let c = pick(&self.cols, x);
+        let c = if self.rtl() {
+            let at = self.cols.iter().find(|s| x > s.start - 1.0);
+            at.or(self.cols.last()).map_or(0, |s| s.index)
+        } else {
+            pick(&self.cols, x)
+        };
         (r, c)
     }
 
@@ -2535,14 +2702,17 @@ impl SheetView {
     fn header_edge(&self, x: f32, y: f32) -> Option<(bool, u32, f32)> {
         let (gx, gy) = self.grid_origin();
         let near = (3.0 * self.scale).round();
-        if y >= self.frame[1] && y < gy && x >= gx {
+        let beside = self.in_row_headers(x);
+        if y >= self.frame[1] && y < gy && x >= gx && !beside {
+            let rtl = self.rtl();
             return self
                 .cols
                 .iter()
-                .find(|c| (x - c.line).abs() <= near)
-                .map(|c| (false, c.index, c.line));
+                .map(|c| (c.index, if rtl { c.start - 1.0 } else { c.line }))
+                .find(|(_, line)| (x - line).abs() <= near)
+                .map(|(c, line)| (false, c, line));
         }
-        if x >= self.frame[0] && x < gx && y >= gy {
+        if x >= self.frame[0] && beside && y >= gy {
             return self
                 .rows
                 .iter()
@@ -2554,9 +2724,10 @@ impl SheetView {
 
     /// Whether a window point is on the fill handle of the selection.
     fn on_fill_handle(&self, x: f32, y: f32) -> bool {
-        let Some([_, _, r, b]) = self.sel_rect.filter(|_| self.areas.is_empty()) else {
+        let Some([l, _, r, b]) = self.sel_rect.filter(|_| self.areas.is_empty()) else {
             return false;
         };
+        let r = if self.rtl() { l } else { r };
         let (r0, c0, r1, c1) = self.range_bounds();
         if (r0 == 0 && r1 == MAX_ROWS - 1) || (c0 == 0 && c1 == MAX_COLS - 1) {
             return false;
@@ -2674,19 +2845,21 @@ impl SheetView {
     /// The cell under a window point, selected unless it is already in the selection (a
     /// right click before the context menu); `false` outside the cells.
     pub fn context_at(&mut self, x: f32, y: f32) -> Option<bool> {
-        let (gx, gy) = self.grid_origin();
+        let gy = self.grid_origin().1;
         let [fx, fy, fw, fh] = self.frame;
         if x < fx || y < fy || x >= fx + fw || y >= fy + fh {
             return None;
         }
         self.commit();
-        let (r, c) = self.cell_at(x.max(gx), y.max(gy));
+        let at = self.on_cells(x, y);
+        let (r, c) = self.cell_at(at.0, at.1);
         let (r0, c0, r1, c1) = self.range_bounds();
-        if self.in_areas(r, c) && x >= gx && y >= gy {
+        let beside = self.in_row_headers(x);
+        if self.in_areas(r, c) && !beside && y >= gy {
             return Some(true);
         }
-        let header_col = y < gy && x >= gx;
-        let header_row = x < gx && y >= gy;
+        let header_col = y < gy && !beside;
+        let header_row = beside && y >= gy;
         if header_col {
             if !(c >= c0 && c <= c1 && r0 == 0 && r1 == MAX_ROWS - 1) {
                 self.areas.clear();
@@ -2733,21 +2906,19 @@ impl SheetView {
             Some((true, ..)) => 2,
             // The selection's border moves it (four-way arrow).
             None if self.edit.is_none() && self.on_sel_border(x, y) => 6,
-            None => {
-                let (gx, gy) = self.grid_origin();
-                u8::from(x < gx || y < gy) * 3
-            }
+            None => u8::from(self.in_row_headers(x) || y < self.grid_origin().1) * 3,
         }
     }
 
     fn press(&mut self, x: f32, y: f32, count: u8, shift: bool, m: &dyn TextMeasure) -> bool {
-        let (gx, gy) = self.grid_origin();
+        let gy = self.grid_origin().1;
         let [fx, fy, fw, fh] = self.frame;
         if x < fx || y < fy || x >= fx + fw || y >= fy + fh {
             return false;
         }
         // Pointing at a cell while typing a formula inserts its reference.
-        if x >= gx && y >= gy && self.pointing() {
+        let beside = self.in_row_headers(x);
+        if !beside && y >= gy && self.pointing() {
             let at = self.cell_at(x, y);
             self.point_ref(at, at, m);
             self.drag = Some(Drag::Point(at.0, at.1));
@@ -2784,17 +2955,18 @@ impl SheetView {
         // The selection's border drags the cells somewhere else.
         if !shift && self.on_sel_border(x, y) {
             let (r0, c0, r1, c1) = self.range_bounds();
-            let at = self.cell_at(x.max(gx), y.max(gy));
+            let at = self.on_cells(x, y);
+            let at = self.cell_at(at.0, at.1);
             self.drag = Some(Drag::Move(at.0, at.1));
             self.fill_to = Some((r0, c0, r1, c1));
             return true;
         }
         let (r, c) = self.cell_at(x, y);
-        if x < gx && y < gy {
+        if beside && y < gy {
             self.select((0, 0), (MAX_ROWS - 1, MAX_COLS - 1), self.active);
             return true;
         }
-        let pressed = match (x < gx, y < gy) {
+        let pressed = match (beside, y < gy) {
             (true, _) => (r, 0, r, MAX_COLS - 1),
             (_, true) => (0, c, MAX_ROWS - 1, c),
             _ => (r, c, r, c),
@@ -2815,7 +2987,7 @@ impl SheetView {
             self.refresh();
             return true;
         }
-        if x < gx {
+        if beside {
             self.drag = Some(Drag::Rows);
             let first = self.cols.first().map_or(0, |s| s.index);
             if shift {
@@ -2852,19 +3024,29 @@ impl SheetView {
         let (Some(_), Some((x, y))) = (self.drag, self.drag_at) else {
             return false;
         };
-        let (gx, gy) = self.grid_origin();
-        if x >= gx && y >= gy && x <= self.content_end.0 && y <= self.content_end.1 {
+        let gy = self.grid_origin().1;
+        if self.past_sides(x) == 0 && y >= gy && y <= self.content_end.1 {
             return false;
         }
         self.drag_to(x, y, m)
     }
 
+    /// Whether a window x is past the last shown column (1) or before the first one (-1).
+    fn past_sides(&self, x: f32) -> i64 {
+        let (after, before) = if self.rtl() {
+            (x < self.content_end.0, x >= self.grid_right())
+        } else {
+            (x > self.content_end.0, x < self.grid_origin().0)
+        };
+        i64::from(after) - i64::from(before && !after)
+    }
+
     fn drag_to(&mut self, x: f32, y: f32, m: &dyn TextMeasure) -> bool {
         let Some(d) = self.drag else { return false };
-        let (gx, gy) = self.grid_origin();
+        let gy = self.grid_origin().1;
         // Past the edge: scroll one row / column per move.
         let below = y > self.content_end.1;
-        let right = x > self.content_end.0;
+        let past = self.past_sides(x);
         let mut scrolled = false;
         let both = matches!(
             d,
@@ -2873,10 +3055,11 @@ impl SheetView {
         if (both || matches!(d, Drag::Rows)) && (below || y < gy) {
             scrolled |= self.scroll_by(if below { 1 } else { -1 }, 0);
         }
-        if (both || matches!(d, Drag::Cols)) && (right || x < gx) {
-            scrolled |= self.scroll_by(0, if right { 1 } else { -1 });
+        if (both || matches!(d, Drag::Cols)) && past != 0 {
+            scrolled |= self.scroll_by(0, past);
         }
-        let (r, c) = self.cell_at(x.max(gx), y.max(gy));
+        let at = self.on_cells(x, y);
+        let (r, c) = self.cell_at(at.0, at.1);
         let before = self.extent;
         match d {
             Drag::Cells => self.extent = (r, c),
@@ -2938,6 +3121,16 @@ impl SheetView {
             self.cols.iter().find(|s| s.index == index).map(|s| s.start)
         };
         let Some(start) = start else { return false };
+        // The edge of a column of a right-to-left sheet is its left one: as wide as the pointer
+        // is away from the other side.
+        let to = match self.cols.iter().find(|s| s.index == index) {
+            Some(s) if !rows && self.rtl() => start + s.line - 1.0 - to,
+            _ => to,
+        };
+        let origin = match self.cols.iter().find(|s| s.index == index) {
+            Some(s) if !rows && self.rtl() => start + s.line - 1.0 - origin,
+            _ => origin,
+        };
         if (to - origin).abs() < 1.0 {
             return false;
         }
@@ -3087,7 +3280,8 @@ impl SheetView {
         if dx == 0 && dy == 0 {
             return Some((Vec::new(), Vec::new(), None));
         }
-        if dx != 0 && dy != 0 {
+        // Sideways a right-to-left sheet is drawn whole.
+        if dx != 0 && (dy != 0 || self.rtl()) {
             return None;
         }
         let (gx, gy) = self.grid_origin();
@@ -3192,8 +3386,10 @@ impl SheetView {
     /// Caret rectangle of the in-cell editor (window pixels), for input method windows.
     pub fn caret_rect(&self) -> Option<[f32; 4]> {
         let e = self.edit.as_ref()?;
-        let [l, t, _, b] = self.active_rect?;
-        Some([l + 1.0 + self.pad() + e.caret_x, t + 1.0, 1.0, b - t - 1.0])
+        let [l, t, r, b] = self.active_rect?;
+        let (l, w) = self.editor_box(e, l, r);
+        let x = l + 1.0 + self.editor_text_x(e, w) + e.caret_x;
+        Some([x, t + 1.0, 1.0, b - t - 1.0])
     }
 
     fn pad(&self) -> f32 {
@@ -3208,7 +3404,7 @@ impl SheetView {
         }
         let [fx, fy, fw, fh] = self.frame;
         let (gx, gy) = self.grid_origin();
-        let (right, bottom) = (fx + fw, fy + fh);
+        let (right, bottom) = (self.grid_right(), fy + fh);
         p.push_clip(fx, fy, fw, fh);
         p.fill_rect(gx, gy, right - gx, bottom - gy, Rgba(255, 255, 255, 255));
         p.page(0, gx as i32, gy as i32);
@@ -3298,16 +3494,7 @@ impl SheetView {
         }
         // Fill handle drag: grey frame around the cells being filled.
         if let Some((r0, c0, r1, c1)) = self.fill_to {
-            let find = |spans: &[Span], i: u32, first: bool| -> Option<f32> {
-                spans
-                    .iter()
-                    .find(|x| x.index == i)
-                    .map(|x| if first { x.start - 1.0 } else { x.line })
-            };
-            let l = find(&self.cols, c0, true).unwrap_or(gx - 1.0);
-            let t = find(&self.rows, r0, true).unwrap_or(gy - 1.0);
-            let r = find(&self.cols, c1, false).unwrap_or(right);
-            let b = find(&self.rows, r1, false).unwrap_or(bottom);
+            let ((l, r), (t, b)) = (self.x_span(c0, c1), self.y_span(r0, r1));
             let grey = Rgba(0x80, 0x80, 0x80, 255);
             p.fill_rect(l, t, r - l + 1.0, 1.0, grey);
             p.fill_rect(l, b, r - l + 1.0, 1.0, grey);
@@ -3316,7 +3503,8 @@ impl SheetView {
         }
         p.pop_clip();
         if let Some([l, t, r, b]) = sel_rect {
-            p.push_clip(gx - 2.0, gy - 2.0, right - gx + 2.0, bottom - gy + 2.0);
+            let over = if self.rtl() { 4.0 } else { 2.0 };
+            p.push_clip(gx - 2.0, gy - 2.0, right - gx + over, bottom - gy + 2.0);
             let w = (2.0 * self.scale / 1.25).round().max(2.0);
             let (x0, y0, x1, y1) = (l - w + 1.0, t - w + 1.0, r + w, b + w);
             p.fill_rect(x0, y0, x1 - x0, w, SEL_GREEN);
@@ -3326,7 +3514,9 @@ impl SheetView {
             // Fill handle: a square on the bottom-right corner with a white edge.
             if !full_cols && !full_rows && self.edit.is_none() && self.areas.is_empty() {
                 let h = (5.0 * self.scale / 1.25).round().max(5.0);
-                let (hx, hy) = (x1 - w / 2.0 - h / 2.0, y1 - w / 2.0 - h / 2.0);
+                // At the end of the last row: on the left of a right-to-left sheet.
+                let side = if self.rtl() { x0 + w } else { x1 };
+                let (hx, hy) = (side - w / 2.0 - h / 2.0, y1 - w / 2.0 - h / 2.0);
                 p.fill_rect(
                     hx - 1.0,
                     hy - 1.0,
@@ -3338,7 +3528,7 @@ impl SheetView {
             }
             p.pop_clip();
         }
-        self.paint_editor(p, right);
+        self.paint_editor(p);
         p.pop_clip();
         // Frozen pane lines.
         if let Some(x) = self.freeze.0 {
@@ -3363,16 +3553,8 @@ impl SheetView {
 
     fn paint_marching(&self, p: &mut dyn Painter, range: CellRange, right: f32, bottom: f32) {
         let (gx, gy) = self.grid_origin();
-        let find = |spans: &[Span], i: u32, first: bool| -> Option<f32> {
-            spans
-                .iter()
-                .find(|x| x.index == i)
-                .map(|x| if first { x.start - 1.0 } else { x.line })
-        };
-        let l = find(&self.cols, range.first.col, true).unwrap_or(gx - 1.0);
-        let t = find(&self.rows, range.first.row, true).unwrap_or(gy - 1.0);
-        let r = find(&self.cols, range.last.col, false).unwrap_or(right);
-        let b = find(&self.rows, range.last.row, false).unwrap_or(bottom);
+        let (l, r) = self.x_span(range.first.col, range.last.col);
+        let (t, b) = self.y_span(range.first.row, range.last.row);
         let dash = (3.0 * self.scale).round();
         let w = (2.0 * self.scale / 1.25).round().max(2.0);
         p.push_clip(gx, gy, right - gx, bottom - gy);
@@ -3393,19 +3575,43 @@ impl SheetView {
         p.pop_clip();
     }
 
-    fn paint_editor(&self, p: &mut dyn Painter, right: f32) {
+    /// Left edge and width of the in-cell editor over the cell (`l`, `r`). It grows to the right;
+    /// on a right-to-left sheet to the left, and the text stays at the right side.
+    fn editor_box(&self, e: &Editor, l: f32, r: f32) -> (f32, f32) {
+        let more = (4.0 * self.scale).round();
+        let w = (e.text_w + 2.0 * self.pad() + more).max(r - l - 1.0);
+        if self.rtl() {
+            let w = w.min(r - self.grid_origin().0).max(1.0);
+            (r - w - 1.0, w)
+        } else {
+            (l, w.min(self.grid_right() - l - 1.0))
+        }
+    }
+
+    /// Where the text of the in-cell editor starts, from the left edge of its box.
+    fn editor_text_x(&self, e: &Editor, w: f32) -> f32 {
+        let pad = self.pad();
+        if self.rtl() {
+            (w - pad - e.text_w).max(pad).round()
+        } else {
+            pad
+        }
+    }
+
+    fn paint_editor(&self, p: &mut dyn Painter) {
         let (Some(e), Some([l, t, r, b])) = (self.edit.as_ref(), self.active_rect) else {
             return;
         };
-        let pad = self.pad();
         let font = self.edit_font();
-        let w = (e.text_w + 2.0 * pad + (4.0 * self.scale).round()).max(r - l - 1.0);
-        let w = w.min(right - l - 1.0);
+        let (l, w) = self.editor_box(e, l, r);
+        // The cell's padding above and below; where the text starts across.
+        let below = self.pad() / 2.0;
+        let pad = self.editor_text_x(e, w);
         p.fill_rect(l + 1.0, t + 1.0, w, b - t - 1.0, Rgba(255, 255, 255, 255));
         let color = rgba_hex(&self.format.color).unwrap_or(Rgba(0, 0, 0, 255));
         let line_h = font.size * 1.22;
         // Bottom aligned like the cell's default vertical alignment.
-        let ty = (b - pad / 2.0 - line_h).round().max(t + 1.0);
+        let ty = (b - below - line_h).round().max(t + 1.0);
         let shown = format!("{}{}{}", &e.text[..e.caret], e.preedit, &e.text[e.caret..]);
         p.push_clip(l + 1.0, t + 1.0, w, b - t - 1.0);
         if e.runs.is_empty() {
@@ -3451,9 +3657,18 @@ impl SheetView {
         full_rows: bool,
         full_cols: bool,
     ) {
-        let [fx, fy, fw, fh] = self.frame;
+        let [fx, fy, _, fh] = self.frame;
         let (gx, gy) = self.grid_origin();
-        let (right, bottom) = (fx + fw, fy + fh);
+        let (right, bottom) = (self.grid_right(), fy + fh);
+        let rtl = self.rtl();
+        // The band of the row headers: left of the cells, right of them on a right-to-left
+        // sheet; the pixel next to the cells is its edge.
+        let (hx, hw) = if rtl {
+            (right, self.hdr_w())
+        } else {
+            (fx, gx - fx)
+        };
+        let (edge, inner) = if rtl { (hx, hx + 1.0) } else { (gx - 1.0, hx) };
         let font = Font {
             family: &self.header_font.0,
             size: (self.header_font.1 as f32 * self.k()).max(1.0),
@@ -3478,7 +3693,8 @@ impl SheetView {
             } else {
                 HDR_COL_LINE
             };
-            p.fill_rect(x1, fy, 1.0, gy - fy - 1.0, line);
+            let end = if rtl { x0 - 1.0 } else { x1 };
+            p.fill_rect(end, fy, 1.0, gy - fy - 1.0, line);
             let label = self.col_label(c.index);
             let ink = if sel { SEL_GREEN } else { HDR_TEXT };
             // Measured: column letters sit one pixel higher than row numbers in their band.
@@ -3495,49 +3711,49 @@ impl SheetView {
         p.fill_rect(gx, gy - 1.0, right - gx, 1.0, HDR_EDGE);
         p.pop_clip();
         // Row headers.
-        p.push_clip(fx, gy, gx - fx, bottom - gy);
-        p.fill_rect(fx, gy, gx - fx, bottom - gy, HDR_BG);
+        p.push_clip(hx, gy, hw, bottom - gy);
+        p.fill_rect(hx, gy, hw, bottom - gy, HDR_BG);
         for r in &self.rows {
             let others = !self.object_selected
                 && (self.areas.iter()).any(|a| (a.0..=a.2).contains(&r.index));
             let sel = others || (r.index >= r0 && r.index <= r1);
             let (y0, y1) = (r.start, r.line);
             if sel {
-                p.fill_rect(fx, y0, gx - fx, y1 - y0, HDR_SEL_BG);
+                p.fill_rect(hx, y0, hw, y1 - y0, HDR_SEL_BG);
             }
             let line = if sel || full_cols {
                 HDR_SEL_LINE
             } else {
                 HDR_ROW_LINE
             };
-            p.fill_rect(fx, y1, gx - fx - 1.0, 1.0, line);
+            p.fill_rect(inner, y1, hw - 1.0, 1.0, line);
             let ink = if sel { SEL_GREEN } else { HDR_TEXT };
             self.centred(
                 p,
                 &(r.index + 1).to_string(),
                 &font,
-                (fx, gx - 1.0),
+                (inner, inner + hw - 1.0),
                 (y0, y1),
                 line_h,
                 ink,
             );
         }
-        p.fill_rect(gx - 1.0, gy, 1.0, bottom - gy, HDR_EDGE);
+        p.fill_rect(edge, gy, 1.0, bottom - gy, HDR_EDGE);
         p.pop_clip();
         // Corner: select-all triangle.
-        p.fill_rect(fx, fy, gx - fx, gy - fy, HDR_BG);
-        p.fill_rect(gx - 1.0, fy, 1.0, gy - fy, HDR_EDGE);
-        p.fill_rect(fx, gy - 1.0, gx - fx, 1.0, HDR_EDGE);
+        p.fill_rect(hx, fy, hw, gy - fy, HDR_BG);
+        p.fill_rect(edge, fy, 1.0, gy - fy, HDR_EDGE);
+        p.fill_rect(hx, gy - 1.0, hw, 1.0, HDR_EDGE);
         let s = (gy - fy - (8.0 * self.scale).round()).max(4.0);
-        let (ex, ey) = (
-            gx - (4.0 * self.scale).round(),
-            gy - (4.0 * self.scale).round(),
-        );
+        // Its right angle is next to the cells.
+        let away = (4.0 * self.scale).round();
+        let (ex, ey) = (if rtl { hx + away } else { gx - away }, gy - away);
+        let leg = if rtl { -s * 0.75 } else { s * 0.75 };
         p.path(
             &[
                 PathSeg::M(ex, ey - s * 0.75),
                 PathSeg::L(ex, ey),
-                PathSeg::L(ex - s * 0.75, ey),
+                PathSeg::L(ex - leg, ey),
                 PathSeg::Z,
             ],
             Some(CORNER_MARK),
@@ -3577,9 +3793,43 @@ impl SheetView {
 
     /// Window box of a visible cell: left and top gridline, right and bottom gridline.
     pub(crate) fn cell_box(&self, r: u32, c: u32) -> Option<[f32; 4]> {
+        if self.page_layout() {
+            return self.layout_cell_box(r, c).map(|b| b.0);
+        }
         let row = self.rows.iter().find(|s| s.index == r)?;
         let col = self.cols.iter().find(|s| s.index == c)?;
         Some([col.start - 1.0, row.start - 1.0, col.line, row.line])
+    }
+
+    /// Pixels of the window a point of the sheet takes in a cell.
+    pub(crate) fn cell_point(&self, r: u32, c: u32) -> f32 {
+        let page = if self.page_layout() {
+            self.layout_cell_box(r, c).map_or(1.0, |b| b.1)
+        } else {
+            1.0
+        };
+        self.scale * self.zoom() * 96.0 / 72.0 * page
+    }
+
+    /// Window pixels of the point `off` (down, along) into cell (`r`, `c`), each side by itself:
+    /// `None` where its row or column is not shown.
+    pub(crate) fn spot(&self, (r, c): (u32, u32), off: [f32; 2]) -> (Option<f32>, Option<f32>) {
+        let k = self.cell_point(r, c);
+        let rtl = self.rtl();
+        let along = |a: f32, b: f32| if rtl { b - off[1] * k } else { a + off[1] * k };
+        if self.page_layout() {
+            let cell = self.layout_cell_box(r, c).map(|b| b.0);
+            return (
+                cell.map(|b| along(b[0], b[2])),
+                cell.map(|b| b[1] + off[0] * k),
+            );
+        }
+        let col = self.cols.iter().find(|s| s.index == c);
+        let row = self.rows.iter().find(|s| s.index == r);
+        (
+            col.map(|s| along(s.start, s.line)),
+            row.map(|s| s.start + off[0] * k),
+        )
     }
 
     /// Placed rows: index, first pixel, closing gridline (tests).

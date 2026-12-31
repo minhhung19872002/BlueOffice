@@ -1,0 +1,488 @@
+v1 rows 0 values at 1 layout 0 col False
+  Values||
+  SX|36|
+  SY|360|
+v2 rows 0 values at 1 layout 0 col True
+  |Column Labels|||
+  Values|c1|c2|Grand Total|
+  SX|16|20|36|
+  SY|160|200|360|
+v3 rows 0 values at 1 layout 1 col False
+  Values||
+  SX|36|
+  SY|360|
+v4 rows 0 values at 1 layout 2 col False
+  Values||
+  SX|36|
+  SY|360|
+v5 rows 1 values at 1 layout 0 col False
+  Row Labels||
+  SX||
+  a1|10|
+  a2|26|
+  SY||
+  a1|100|
+  a2|260|
+  Total SX|36|
+  Total SY|360|
+v6 rows 1 values at 1 layout 0 col True
+  |Column Labels|||
+  Row Labels|c1|c2|Grand Total|
+  SX||||
+  a1|4|6|10|
+  a2|12|14|26|
+  SY||||
+  a1|40|60|100|
+  a2|120|140|260|
+  Total SX|16|20|36|
+  Total SY|160|200|360|
+v7 rows 1 values at 1 layout 1 col False
+  Values|A||
+  SX|a1|10|
+  |a2|26|
+  SY|a1|100|
+  |a2|260|
+  Total SX||36|
+  Total SY||360|
+v8 rows 1 values at 1 layout 1 col True
+  ||C|||
+  Values|A|c1|c2|Grand Total|
+  SX|a1|4|6|10|
+  |a2|12|14|26|
+  SY|a1|40|60|100|
+  |a2|120|140|260|
+  Total SX||16|20|36|
+  Total SY||160|200|360|
+v9 rows 1 values at 1 layout 2 col False
+  Values|A||
+  SX|||
+  |a1|10|
+  |a2|26|
+  SY|||
+  |a1|100|
+  |a2|260|
+  Total SX||36|
+  Total SY||360|
+v10 rows 1 values at 1 layout 2 col True
+  ||C|||
+  Values|A|c1|c2|Grand Total|
+  SX|||||
+  |a1|4|6|10|
+  |a2|12|14|26|
+  SY|||||
+  |a1|40|60|100|
+  |a2|120|140|260|
+  Total SX||16|20|36|
+  Total SY||160|200|360|
+v11 rows 1 values at 2 layout 0 col False
+  Row Labels||
+  a1||
+  SX|10|
+  SY|100|
+  a2||
+  SX|26|
+  SY|260|
+  Total SX|36|
+  Total SY|360|
+v12 rows 1 values at 2 layout 0 col True
+  |Column Labels|||
+  Row Labels|c1|c2|Grand Total|
+  a1||||
+  SX|4|6|10|
+  SY|40|60|100|
+  a2||||
+  SX|12|14|26|
+  SY|120|140|260|
+  Total SX|16|20|36|
+  Total SY|160|200|360|
+v13 rows 1 values at 2 layout 1 col False
+  A|Values||
+  a1|SX|10|
+  |SY|100|
+  a2|SX|26|
+  |SY|260|
+  Total SX||36|
+  Total SY||360|
+v14 rows 1 values at 2 layout 1 col True
+  ||C|||
+  A|Values|c1|c2|Grand Total|
+  a1|SX|4|6|10|
+  |SY|40|60|100|
+  a2|SX|12|14|26|
+  |SY|120|140|260|
+  Total SX||16|20|36|
+  Total SY||160|200|360|
+v15 rows 1 values at 2 layout 2 col False
+  A|Values||
+  a1|||
+  |SX|10|
+  |SY|100|
+  a2|||
+  |SX|26|
+  |SY|260|
+  Total SX||36|
+  Total SY||360|
+v16 rows 1 values at 2 layout 2 col True
+  ||C|||
+  A|Values|c1|c2|Grand Total|
+  a1|||||
+  |SX|4|6|10|
+  |SY|40|60|100|
+  a2|||||
+  |SX|12|14|26|
+  |SY|120|140|260|
+  Total SX||16|20|36|
+  Total SY||160|200|360|
+v17 rows 2 values at 1 layout 0 col False
+  Row Labels||
+  SX||
+  a1|10|
+  b1|3|
+  b2|7|
+  a2|26|
+  b1|11|
+  b2|15|
+  SY||
+  a1|100|
+  b1|30|
+  b2|70|
+  a2|260|
+  b1|110|
+  b2|150|
+  Total SX|36|
+  Total SY|360|
+v18 rows 2 values at 1 layout 0 col True
+  |Column Labels|||
+  Row Labels|c1|c2|Grand Total|
+  SX||||
+  a1|4|6|10|
+  b1|1|2|3|
+  b2|3|4|7|
+  a2|12|14|26|
+  b1|5|6|11|
+  b2|7|8|15|
+  SY||||
+  a1|40|60|100|
+  b1|10|20|30|
+  b2|30|40|70|
+  a2|120|140|260|
+  b1|50|60|110|
+  b2|70|80|150|
+  Total SX|16|20|36|
+  Total SY|160|200|360|
+v19 rows 2 values at 1 layout 1 col False
+  Values|A|B||
+  SX|a1|b1|3|
+  ||b2|7|
+  |a1 Total||10|
+  |a2|b1|11|
+  ||b2|15|
+  |a2 Total||26|
+  SY|a1|b1|30|
+  ||b2|70|
+  |a1 Total||100|
+  |a2|b1|110|
+  ||b2|150|
+  |a2 Total||260|
+  Total SX|||36|
+  Total SY|||360|
+v20 rows 2 values at 1 layout 1 col True
+  |||C|||
+  Values|A|B|c1|c2|Grand Total|
+  SX|a1|b1|1|2|3|
+  ||b2|3|4|7|
+  |a1 Total||4|6|10|
+  |a2|b1|5|6|11|
+  ||b2|7|8|15|
+  |a2 Total||12|14|26|
+  SY|a1|b1|10|20|30|
+  ||b2|30|40|70|
+  |a1 Total||40|60|100|
+  |a2|b1|50|60|110|
+  ||b2|70|80|150|
+  |a2 Total||120|140|260|
+  Total SX|||16|20|36|
+  Total SY|||160|200|360|
+v21 rows 2 values at 1 layout 2 col False
+  Values|A|B||
+  SX||||
+  |a1||10|
+  ||b1|3|
+  ||b2|7|
+  |a2||26|
+  ||b1|11|
+  ||b2|15|
+  SY||||
+  |a1||100|
+  ||b1|30|
+  ||b2|70|
+  |a2||260|
+  ||b1|110|
+  ||b2|150|
+  Total SX|||36|
+  Total SY|||360|
+v22 rows 2 values at 1 layout 2 col True
+  |||C|||
+  Values|A|B|c1|c2|Grand Total|
+  SX||||||
+  |a1||4|6|10|
+  ||b1|1|2|3|
+  ||b2|3|4|7|
+  |a2||12|14|26|
+  ||b1|5|6|11|
+  ||b2|7|8|15|
+  SY||||||
+  |a1||40|60|100|
+  ||b1|10|20|30|
+  ||b2|30|40|70|
+  |a2||120|140|260|
+  ||b1|50|60|110|
+  ||b2|70|80|150|
+  Total SX|||16|20|36|
+  Total SY|||160|200|360|
+v23 rows 2 values at 2 layout 0 col False
+  Row Labels||
+  a1||
+  SX||
+  b1|3|
+  b2|7|
+  SY||
+  b1|30|
+  b2|70|
+  a1 SX|10|
+  a1 SY|100|
+  a2||
+  SX||
+  b1|11|
+  b2|15|
+  SY||
+  b1|110|
+  b2|150|
+  a2 SX|26|
+  a2 SY|260|
+  Total SX|36|
+  Total SY|360|
+v24 rows 2 values at 2 layout 0 col True
+  |Column Labels|||
+  Row Labels|c1|c2|Grand Total|
+  a1||||
+  SX||||
+  b1|1|2|3|
+  b2|3|4|7|
+  SY||||
+  b1|10|20|30|
+  b2|30|40|70|
+  a1 SX|4|6|10|
+  a1 SY|40|60|100|
+  a2||||
+  SX||||
+  b1|5|6|11|
+  b2|7|8|15|
+  SY||||
+  b1|50|60|110|
+  b2|70|80|150|
+  a2 SX|12|14|26|
+  a2 SY|120|140|260|
+  Total SX|16|20|36|
+  Total SY|160|200|360|
+v25 rows 2 values at 2 layout 1 col False
+  A|Values|B||
+  a1|SX|b1|3|
+  ||b2|7|
+  |SY|b1|30|
+  ||b2|70|
+  a1 SX|||10|
+  a1 SY|||100|
+  a2|SX|b1|11|
+  ||b2|15|
+  |SY|b1|110|
+  ||b2|150|
+  a2 SX|||26|
+  a2 SY|||260|
+  Total SX|||36|
+  Total SY|||360|
+v26 rows 2 values at 2 layout 1 col True
+  |||C|||
+  A|Values|B|c1|c2|Grand Total|
+  a1|SX|b1|1|2|3|
+  ||b2|3|4|7|
+  |SY|b1|10|20|30|
+  ||b2|30|40|70|
+  a1 SX|||4|6|10|
+  a1 SY|||40|60|100|
+  a2|SX|b1|5|6|11|
+  ||b2|7|8|15|
+  |SY|b1|50|60|110|
+  ||b2|70|80|150|
+  a2 SX|||12|14|26|
+  a2 SY|||120|140|260|
+  Total SX|||16|20|36|
+  Total SY|||160|200|360|
+v27 rows 2 values at 2 layout 2 col False
+  A|Values|B||
+  a1||||
+  |SX|||
+  ||b1|3|
+  ||b2|7|
+  |SY|||
+  ||b1|30|
+  ||b2|70|
+  a1 SX|||10|
+  a1 SY|||100|
+  a2||||
+  |SX|||
+  ||b1|11|
+  ||b2|15|
+  |SY|||
+  ||b1|110|
+  ||b2|150|
+  a2 SX|||26|
+  a2 SY|||260|
+  Total SX|||36|
+  Total SY|||360|
+v28 rows 2 values at 2 layout 2 col True
+  |||C|||
+  A|Values|B|c1|c2|Grand Total|
+  a1||||||
+  |SX|||||
+  ||b1|1|2|3|
+  ||b2|3|4|7|
+  |SY|||||
+  ||b1|10|20|30|
+  ||b2|30|40|70|
+  a1 SX|||4|6|10|
+  a1 SY|||40|60|100|
+  a2||||||
+  |SX|||||
+  ||b1|5|6|11|
+  ||b2|7|8|15|
+  |SY|||||
+  ||b1|50|60|110|
+  ||b2|70|80|150|
+  a2 SX|||12|14|26|
+  a2 SY|||120|140|260|
+  Total SX|||16|20|36|
+  Total SY|||160|200|360|
+v29 rows 2 values at 3 layout 0 col False
+  Row Labels||
+  a1||
+  b1||
+  SX|3|
+  SY|30|
+  b2||
+  SX|7|
+  SY|70|
+  a1 SX|10|
+  a1 SY|100|
+  a2||
+  b1||
+  SX|11|
+  SY|110|
+  b2||
+  SX|15|
+  SY|150|
+  a2 SX|26|
+  a2 SY|260|
+  Total SX|36|
+  Total SY|360|
+v30 rows 2 values at 3 layout 0 col True
+  |Column Labels|||
+  Row Labels|c1|c2|Grand Total|
+  a1||||
+  b1||||
+  SX|1|2|3|
+  SY|10|20|30|
+  b2||||
+  SX|3|4|7|
+  SY|30|40|70|
+  a1 SX|4|6|10|
+  a1 SY|40|60|100|
+  a2||||
+  b1||||
+  SX|5|6|11|
+  SY|50|60|110|
+  b2||||
+  SX|7|8|15|
+  SY|70|80|150|
+  a2 SX|12|14|26|
+  a2 SY|120|140|260|
+  Total SX|16|20|36|
+  Total SY|160|200|360|
+v31 rows 2 values at 3 layout 1 col False
+  A|B|Values||
+  a1|b1|SX|3|
+  ||SY|30|
+  |b2|SX|7|
+  ||SY|70|
+  a1 SX|||10|
+  a1 SY|||100|
+  a2|b1|SX|11|
+  ||SY|110|
+  |b2|SX|15|
+  ||SY|150|
+  a2 SX|||26|
+  a2 SY|||260|
+  Total SX|||36|
+  Total SY|||360|
+v32 rows 2 values at 3 layout 1 col True
+  |||C|||
+  A|B|Values|c1|c2|Grand Total|
+  a1|b1|SX|1|2|3|
+  ||SY|10|20|30|
+  |b2|SX|3|4|7|
+  ||SY|30|40|70|
+  a1 SX|||4|6|10|
+  a1 SY|||40|60|100|
+  a2|b1|SX|5|6|11|
+  ||SY|50|60|110|
+  |b2|SX|7|8|15|
+  ||SY|70|80|150|
+  a2 SX|||12|14|26|
+  a2 SY|||120|140|260|
+  Total SX|||16|20|36|
+  Total SY|||160|200|360|
+v33 rows 2 values at 3 layout 2 col False
+  A|B|Values||
+  a1||||
+  |b1|||
+  ||SX|3|
+  ||SY|30|
+  |b2|||
+  ||SX|7|
+  ||SY|70|
+  a1 SX|||10|
+  a1 SY|||100|
+  a2||||
+  |b1|||
+  ||SX|11|
+  ||SY|110|
+  |b2|||
+  ||SX|15|
+  ||SY|150|
+  a2 SX|||26|
+  a2 SY|||260|
+  Total SX|||36|
+  Total SY|||360|
+v34 rows 2 values at 3 layout 2 col True
+  |||C|||
+  A|B|Values|c1|c2|Grand Total|
+  a1||||||
+  |b1|||||
+  ||SX|1|2|3|
+  ||SY|10|20|30|
+  |b2|||||
+  ||SX|3|4|7|
+  ||SY|30|40|70|
+  a1 SX|||4|6|10|
+  a1 SY|||40|60|100|
+  a2||||||
+  |b1|||||
+  ||SX|5|6|11|
+  ||SY|50|60|110|
+  |b2|||||
+  ||SX|7|8|15|
+  ||SY|70|80|150|
+  a2 SX|||12|14|26|
+  a2 SY|||120|140|260|
+  Total SX|||16|20|36|
+  Total SY|||160|200|360|

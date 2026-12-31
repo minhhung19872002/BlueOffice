@@ -169,9 +169,9 @@ pub fn set_row_height(ws: &mut Worksheet, first: u32, last: u32, pt: f64) {
 /// Lets the content of rows `first..=last` decide their height again, and shows them.
 pub fn free_row_height(ws: &mut Worksheet, first: u32, last: u32) {
     for (_, info) in ws.rows.range_mut(first..=last) {
-        info.height = None;
         info.custom_height = false;
         info.hidden = false;
+        crate::geometry::follow_content(info);
     }
     ws.rows.retain(|r, info| {
         !(first..=last).contains(r) || *info != bo_model::sheet::RowInfo::default()

@@ -3436,6 +3436,35 @@ fn writer_pivot_datarows(i: usize) -> m::Workbook {
     wb
 }
 
+/// §18.10.1.73 `dataPosition`: value names outside or between the row fields come back at their
+/// place, and only a place other than the innermost is written.
+#[test]
+fn place_of_the_value_names() {
+    use bo_sheet::pivot::{create_pivot, PivotSpec};
+    for place in 0..3u32 {
+        let mut wb = pivot_book();
+        let labels = pivot_labels();
+        let source = m::CellRange::parse("A1:E31").unwrap();
+        let spec = PivotSpec {
+            rows: vec![0, 1],
+            values: vec![
+                pivot_value(3, m::PivotFunction::Sum, "S1"),
+                pivot_value(4, m::PivotFunction::Sum, "S2"),
+            ],
+            layout: m::PivotLayout::Compact,
+            data_on_rows: true,
+            data_position: Some(place),
+            ..PivotSpec::default()
+        };
+        create_pivot(&mut wb, 0, source, 1, m::CellRef::new(0, 0), &spec, &labels).unwrap();
+        let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+        let (was, is) = (&wb.sheets[1].pivots[0], &back.sheets[1].pivots[0]);
+        assert_eq!(is.data_position, Some(place).filter(|p| *p < 2), "{place}");
+        assert_eq!(is.data_position, was.data_position);
+        assert_eq!((&is.rows, &is.row_items), (&was.rows, &was.row_items));
+    }
+}
+
 /// Pivot charts (§21.2.2.142 pivotSource, §21.2.2.144 pivotFmts) plotting a
 /// pivot table and following it.
 fn writer_pivot_charts(i: usize) -> m::Workbook {

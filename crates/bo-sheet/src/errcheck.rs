@@ -376,17 +376,9 @@ fn empty_precedent(
                 cell
             } else {
                 let name = wb.sheets.get(a.sheet).map_or("", |s| s.name.as_str());
-                format!("{}!{cell}", quote_sheet(name))
+                format!("{}!{cell}", crate::cells::quote_sheet(name))
             }
         })
-}
-
-fn quote_sheet(name: &str) -> String {
-    if name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-        name.to_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "''"))
-    }
 }
 
 fn is_ignored_errors(x: &RawXml) -> bool {

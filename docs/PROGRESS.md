@@ -27,50 +27,44 @@ Chưa kiểm: so với ứng dụng tham chiếu, Windows/Tauri, OpenXmlValidato
 Ca E2E chập chờn có sẵn trên máy chậm (cũng đỏ ở `bd9cb3a8`): `doc-features:51`, `fields-controls:87`,
 `ribbon-labels:665/1752/1782`, `office-behaviour-doc:149/166/353`.
 
-## Tạm dừng: năm app desktop giống bản đối chiếu (nhánh `merge/next4`, dừng 2026-12-28 11:00)
+## Đang làm: BlueDoc desktop giống Word (nhánh `merge/next4`, cập nhật 2026-12-31)
 
-Chủ dự án yêu cầu làm song song BlueDoc, BlueSheet, BlueSlide, BlueReader, BlueEditor; desktop trước, web sau, giao diện
-tiếng Anh. Mọi agent đã dừng, không còn việc nào chạy trên máy. `main` chưa có phần này (chờ chủ dự án xác nhận).
+Từ 2026-12-31 chủ dự án chỉ cho làm tiếp BlueDoc; BlueSheet, BlueSlide, BlueReader, BlueEditor dừng tới khi được yêu cầu lại.
+Desktop trước, web sau, giao diện tiếng Anh. `main` chưa có phần này (chờ chủ dự án xác nhận).
 
-**Đã kiểm đạt:** `wip/cloud-handoff-merge-next3` = `7c797e18d` (run 52207586266: test Rust Linux, clippy Windows, vitest, lint,
-typecheck; phần tự lưu thêm run 52204834338: `bo-desktop`, `bo-savefile`, E2E khôi phục và dán, trên `3d7fa5572`).
-**Đã gộp, đang kiểm:** `wip/cloud-handoff-merge-next4` = `693a23557` (thêm mục lục `.odt`, ghi chú sau Accept All, biểu đồ đợt 4), run 52218379840.
+**Đã kiểm trên GitHub:** `198a2f72f` đạt lượt đầy đủ (run 52909133047: 7.099 test Rust Linux, clippy Windows, vitest, lint, typecheck).
+`wip/cloud-handoff-merge-next4` = `d728e2e19`, thêm vòng BlueDoc `2b5173559` (đạt riêng, run 52907698062).
+**Đã gộp, đang kiểm:** `21ac5b4dd` (run 52919264797 đầy đủ, 52919310456 desktop, 52919235426 dựng BlueDoc).
 
-Nhánh dở, đều có tiền tố `wip/cloud-handoff-`:
+Đã vào `merge/next4` từ 28/12: `robust-speed`, `slide-parity` (tới `9f7739df7`), `pdf-round-40` (tới `1481c4a18`), `slide-ui` (tới `332d749e5`),
+`sheet-round-29`, `office-notes`, `charts-titles`, `doc-round-8`, `layout-word`, `layout-text` (tới `9b27e7d0c`), `clipboard` (tới `8240a1626`).
+
+Phần còn dở của các app đã dừng, đều có tiền tố `wip/cloud-handoff-`:
 
 | Nhánh | Hash | Nội dung | Tình trạng |
 |---|---|---|---|
-| `robust-speed` | `70ff5f704` | BlueSheet tính lại phần đổi (3,9 s → 0,12 s mỗi lần sửa, sổ 1 triệu ô) | **đạt** (run 52211661624), gộp được |
-| `slide-parity` | `1a51c71a7` | Hiển thị .ppt/.pptx, `.odp`; handouts, Presenter View | `9f7739df7` **đạt** (run 52210605849), gộp được; hai commit sau chưa kiểm |
-| `pdf-round-40` | `1481c4a18` | PDF sang Word/Excel/PowerPoint, Edit Text, in ra PDF, bản quét mờ | clippy, test đạt; một bản dựng còn chạy (run 52214099180) |
-| `slide-ui` | `74ac3f5d7` | Menu chuột phải dùng chung: chữ cái, Paste Options, tìm; Slide Sorter | tới `332d749e5` còn chờ run 52215865474; Slide Sorter chưa thử |
-| `sheet-round-29` | `fac14f534` | Chiều cao hàng theo từng phần, một quy tắc nháy tên trang, phải sang trái | test đạt (run 52210435476), clippy phải chạy lại |
+| `sheet-ui` | `81834e1f6` | BlueSheet giao diện vòng 8 | Rust, clippy, lint đạt; vitest và E2E ở run 52894884745 chưa đọc; hai snapshot slide sửa tay, cần xem lại |
+| `charts` | `af2b191b8` | Bảng số liệu, nhãn 3-D, Pareto | chưa xong, đỏ (run 52893726781) |
+| `slide-parity` | `8c32a32f9` | Handouts, Presenter View | run 52891726407 chưa đọc hết bản dựng |
+| `robust-slides` | `fadbae322` | 300 slide: chỉ vẽ hình thu nhỏ đang thấy, Find nhanh | commit cuối chưa thử; `slide-rich:169`, `:199` đỏ cả ở bản gốc |
+| `slide-ui` | `d3b16e68c` | Slide Sorter | một test Rust phải sửa (`error_of`), hai test đã đổi chưa chạy |
+| `pdf-round-40` | `4ed1f45b4` | Giới hạn cỡ ảnh, khung Edit Text trong bảng, giãn đoạn khi Enter | **không biên dịch**: thiếu `use crate::rules41::RuledLines;` trong `paragraph.rs` |
 | `safe-save` | `178ec68fb` | Chỉ kịch bản thử tắt ngang | không cần gấp |
-| `doc-round-8` | `ee99c0093` | Menu, phím tắt BlueDoc theo Word; sửa tràn ngăn xếp `hostile_files` | chưa kiểm lại sau khi sửa |
-| `layout-word` | `690ac8381` | Bảng co theo nội dung, số thứ tự, SmartArt thành chữ trong PDF | chưa đạt lượt nào |
-| `layout-text` | `46d3b89fb` | Chữ trong nhóm hình, sơ đồ theo quy tắc Word | không tự biên dịch; gộp `layout-word` vào trước |
-| `charts-titles` | `7c8bd1cea` | `a:defRPr` trong tiêu đề để Excel lưu được `.ods` | đỏ; phải sinh lại `slide-edit-charts-existing.pptx` |
-| `charts` | `a9c643df7` | Bảng số liệu, nhãn 3-D, Pareto | đỏ; hai snapshot và một phép thử cần số mới |
-| `sheet-ui` | `c4d4caaa8` | BlueSheet giao diện vòng 8 | chưa thử trình duyệt (run 52218313759) |
-| `office-notes` | `f6206b369` | Khai báo dấu phân cách chú thích trong `settings.xml` | clippy đỏ (`unwrap()` ở `bo-docx/tests/corpus.rs:416`) |
-| `clipboard` | `cc7f439fa` | Chép hình, biểu đồ, SmartArt còn sửa được giữa BlueSlide, BlueDoc và Office | **không biên dịch** (`clip_drawing.rs:148`) |
-| `robust-slides` | `0f893a401` | 300 slide: chỉ vẽ hình thu nhỏ đang thấy, Find nhanh | 4 E2E đỏ chưa rõ nguyên nhân |
 | `robust-cell2` | `1fc7db803` | Ô đóng hộp trong bộ nhớ | để ngoài, chưa thử |
 
-**Bộ exe chờ giao:** run 52204771855 (mã `3d7fa5572`), tắt ngang 11/12 lượt đều tốt; còn thiếu BlueSlide 300 slide ở giây 90 và ba lượt
-"chữ đã xoá không còn trong bản dự phòng". `out/desktop` giữ bản cũ: `bluedoc`, `blueslide` từ `2af963e41`; `bluesheet` từ `4d86b3277`;
-`bluereader-native`, `blueeditor-native`, `blueocr` từ `5bac240e9`.
+**Bản exe chủ dự án đang dùng** (`out/desktop`): `bluedoc`, `bluereader-native`, `blueeditor-native`, `blueocr` từ `752edbffd`;
+`bluesheet`, `blueslide` là bản 28/12. BlueDoc và BlueSheet của `752edbffd` qua đủ 5 lượt tắt ngang; BlueSlide chưa thử.
 
 **Lỗi đã biết trong bản đang dùng:**
-- Chép từ BlueSlide sang PowerPoint chỉ còn chữ trơn; PowerPoint sang BlueSlide thành ảnh; BlueSheet sang Excel mất công thức, định dạng có điều kiện, biểu đồ.
-- BlueDoc, BlueSlide: chuyển một dãy sang trục phụ có thể chọn nhầm dãy; số trên trục, nhãn bị cắt còn hai chữ số (đã sửa trong `7c797e18d`).
-- BlueDoc: Enter trong ô kích thước của ribbon tách đoạn văn (sửa ở `doc-round-8`); nội dung đã xoá có thể còn trong tệp (sửa trong `7c797e18d`).
-- Excel không lưu sang `.ods` sổ có tiêu đề biểu đồ của mình (sửa ở `charts-titles`).
-- BlueSheet: chữ Ả Rập trong ô sai thứ tự; `MATCH` tìm nhị phân trên dữ liệu chưa xếp khác Excel.
-- Chữ trong SmartArt kiểu viền không hiện (`outline#3`, `crates/bo-pptx/src/render.rs`, một dòng).
+- BlueDoc: Alt+Home trong bảng đóng tài liệu; Enter trong ô kích thước của ribbon tách đoạn văn (cả hai đã sửa trong `d728e2e19`).
+- BlueDoc sang Word: hộp chữ, hình, nhóm hình thành ảnh (sửa trong `21ac5b4dd`; đã mở thử dữ liệu dán trong Word, chưa bấm dán thật).
+- BlueEditor: khung Edit Text trong bảng quá lớn, Enter làm mất giãn đoạn (sửa dở ở `pdf-round-40`).
+- BlueSlide sang PowerPoint chỉ còn chữ trơn. BlueSheet, BlueSlide bản cũ: chuyển một dãy sang trục phụ có thể chọn nhầm dãy, số trên trục cắt còn hai chữ số.
 
-**Làm tiếp theo thứ tự:** gộp `robust-speed`, `slide-parity` (`9f7739df7`), `pdf-round-40`; đọc các run còn chạy; kiểm lại cả bản; bốn lượt tắt
-ngang còn thiếu rồi giao exe; sửa `clipboard` (mất nội dung nặng nhất); các nhánh còn lại.
+**BlueDoc còn khác Word:** chú thích cuối trang khi cả trang là đề mục dính liền (`ww-16`); nhiều chú thích trong phần nhiều cột (`fb-47`, `fb-50`, `ft-47`);
+chữ phía trên bảng chưa chảy quanh hình có `layoutInCell=0`; hình tô ảnh hoặc hoạ tiết và WordArt vẫn dán sang Word thành ảnh.
+
+**Làm tiếp:** đọc ba run của `21ac5b4dd`; dán thật vào Word; tắt ngang 5 lượt rồi giao BlueDoc; vòng so sánh thẻ Layout, References, Review, View.
 
 **Chờ chủ dự án:** đẩy `main`; secret `BLUEID_PACKAGES_TOKEN`; 16 tệp server/engine/E2E chưa commit ở thư mục chính; duyệt ảnh mẫu
 `tests/visual`, `tests/fidelity/baseline`; hoạ tiết tô nền (`wip/win-patterns`, chỉ có trên máy); xoá nhánh cũ.

@@ -379,6 +379,11 @@ fn symbol_characters_are_shown() {
         text(&l.pages[0].lines[0]),
         "a\u{2611}\u{2611}\u{03B1}\u{D7}b"
     );
+    // The bundled fonts have a check mark, but no heavy one.
+    let mut check = para("", Vec::new());
+    check.runs.push(sym("Wingdings", "F0FC"));
+    let l = lay(vec![Block::Paragraph(check)], 15);
+    assert_eq!(text(&l.pages[0].lines[0]), "\u{2713}");
     // No line ends beside it.
     for n in 60..90 {
         let mut q = p.clone();

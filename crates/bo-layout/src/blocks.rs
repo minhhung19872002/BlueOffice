@@ -436,7 +436,7 @@ pub(crate) fn build_para(
         };
         props
             .num
-            .and_then(|n| crate::style::next_label(lists, ctx.doc, n))
+            .and_then(|n| crate::style::file_label(lists, ctx.doc, n))
     };
     let pure = props.num.is_none()
         && !p.runs.iter().any(|r| {

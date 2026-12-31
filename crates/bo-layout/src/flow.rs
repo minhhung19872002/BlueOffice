@@ -426,6 +426,9 @@ pub(crate) struct Flow {
     /// A page has begun since the first paragraph of the current keepNext chain: this one
     /// holds nothing but the chain, which cannot move on.
     chain_over: bool,
+    /// The next paragraph is of the same style and this one leaves out its space after
+    /// (§17.3.1.9 contextualSpacing).
+    no_after: bool,
     /// Space after of the last paragraph before the current page (see [`Flow::new_page`]).
     page_after: f32,
     /// Lines of empty section-mark paragraphs (page, line index): no room, so the
@@ -1114,6 +1117,7 @@ impl Flow {
             foot_slack: 0.0,
             kept_slack: 0.0,
             chain_over: false,
+            no_after: false,
             page_after: 0.0,
             mark_lines: Vec::new(),
             col_fresh: true,
@@ -1881,6 +1885,7 @@ impl Flow {
             return Ok(None);
         };
         let mut mark = None;
+        self.no_after = false;
         for (k, b) in sec.blocks.iter().enumerate() {
             let (built, base) = self.build(ctx, si, k, b)?;
             self.id_base = base;
@@ -2778,13 +2783,13 @@ impl Flow {
         zones
     }
 
-    /// How many of `lines` fit from the current position; `tail`: the space after that belongs
-    /// to the last of them beside an object. `tied`: whether a line stays with the one after it.
+    /// How many of `lines` fit from the current position; `after`: the space after the last of
+    /// them. `tied`: whether a line stays with the one after it.
     fn fit_count(
         &mut self,
         ctx: &mut Ctx<'_>,
         lines: &[Band],
-        tail: f32,
+        after: f32,
         tied: impl Fn(usize) -> bool,
     ) -> Result<usize, LayoutError> {
         let mut y = self.y;
@@ -2832,14 +2837,20 @@ impl Flow {
                     seen.push(*key);
                 }
             }
-            let own = if i + 1 == lines.len() { tail } else { 0.0 };
-            let ly = self.skip_excl(y, l.text_h + own);
+            let own = if i + 1 == lines.len() { after } else { 0.0 };
+            // Before compatibility mode 15 the space after belongs to the last line.
+            let ly = self.skip_excl(y, l.text_h + if modern { 0.0 } else { own });
             // The extra space a multiple of single spacing adds below the text may pass the
             // bottom margin (only the text must fit), but not into a footnote area on the
             // page: measured black-box, docs/ui/REPORT.md "Dàn trang vòng 3" (cal-31:
             // Calibri 11 pt at 1.15 / 1.5 lines, with and without footnotes); before
             // compatibility mode 15 it may (layout round 17, two files of 125 and 134 lines).
-            let need = if foot > 0.0 && modern { l.h } else { l.text_h };
+            // Nor may the space after the paragraph, in older modes too where its last line
+            // refers to the note (28 series of 100 places measured, layout round 20).
+            let mut need = if foot > 0.0 && modern { l.h } else { l.text_h };
+            if foot > 0.0 && !self.no_after && (modern || earlier.is_some()) {
+                need += own;
+            }
             if ly + need > self.bottom - foot + here + EPS {
                 return Ok(i);
             }
@@ -2948,9 +2959,16 @@ impl Flow {
         let whole = pb.keep_lines || pb.keep_next && !splits(pb);
         let left = self.bottom - self.foot_h + self.foot_slack - self.y;
         let (need, noted) = keep.needs(left);
+        let clear = self.keeps_clear_of_notes(ctx);
+        // Its space after keeps clear of the notes as well ([`Flow::fit_count`]).
+        let spare = if self.no_after || pb.keep_next {
+            0.0
+        } else {
+            pb.space_after
+        };
         let need = need.or_else(|| {
-            (whole && total <= full)
-                .then(|| total - loose_end(&pb.lines, self.keeps_clear_of_notes(ctx)))
+            let end = if clear { spare } else { 0.0 };
+            (whole && total <= full).then(|| total - loose_end(&pb.lines, clear) + end)
         });
         // §17.3.1.15 keepLines: with its footnotes, the last of which may be parted, wherever
         // its reference is (measured, 300 places per mode).
@@ -2962,7 +2980,8 @@ impl Flow {
         };
         let above_slack = self.foot_slack.max(self.kept_slack);
         let over = |h: f32| !self.fits(self.y, h, 0.0, above_slack);
-        let parted = with.is_some_and(|(add, slack)| !self.fits(self.y, total, add, slack));
+        let end = total + if modern { spare } else { 0.0 };
+        let parted = with.is_some_and(|(add, slack)| !self.fits(self.y, end, add, slack));
         // On a page filled by the chain alone the notes do not move it (one page measured,
         // which even sends the whole note on: docs/ui/REPORT.md, left as it is).
         let notes = !self.chain_over && (noted.is_some_and(|h| h <= full && over(h)) || parted);
@@ -3200,7 +3219,7 @@ impl Flow {
             let pb = owned.as_ref().unwrap_or(first);
             // Before compatibility mode 15 the space after belongs to the last line.
             let tail = if modern { 0.0 } else { pb.space_after };
-            let fit = self.fit_count(ctx, &pb.lines[i..], tail, |j| {
+            let fit = self.fit_count(ctx, &pb.lines[i..], pb.space_after, |j| {
                 let j = i + j;
                 pb.keep_lines || pb.widow_control && (j == 0 || j + 2 == n)
             })?;
@@ -4254,19 +4273,35 @@ impl Flow {
         let mut above: Option<ParaBlock> = None;
         let first = k + usize::from(cur.is_none());
         for j in first..blocks.len() {
-            let built = match cur {
-                Some(c) if j == k => c,
-                _ => {
-                    while ahead.len() < j - k {
-                        let i = k + 1 + ahead.len();
-                        let b = self.build(ctx, si, i, &blocks[i])?;
-                        ahead.push_back(b);
-                    }
-                    match ahead.get(j - k - 1) {
-                        Some((b, _)) => b,
-                        None => return Ok(keep.ends(need, foot, keys)),
-                    }
+            let is_cur = j == k && cur.is_some();
+            let mut last = if is_cur { k } else { j };
+            loop {
+                while ahead.len() < last - k {
+                    let i = k + 1 + ahead.len();
+                    let b = self.build(ctx, si, i, &blocks[i])?;
+                    ahead.push_back(b);
                 }
+                // A paragraph that leaves out its space after above its own style: with the
+                // paragraph below.
+                let this = cur
+                    .filter(|_| is_cur)
+                    .or_else(|| ahead.get(j.wrapping_sub(k + 1)).map(|b| &b.0));
+                let more = matches!(this, Some(Built::Para(p)) if p.contextual);
+                if last > j || !more || j + 1 >= blocks.len() {
+                    break;
+                }
+                last = j + 1;
+            }
+            let built = match cur {
+                Some(c) if is_cur => c,
+                _ => match ahead.get(j - k - 1) {
+                    Some((b, _)) => b,
+                    None => return Ok(keep.ends(need, foot, keys)),
+                },
+            };
+            let below = match ahead.get(j - k) {
+                Some((Built::Para(n), _)) => Some(n.as_ref()),
+                _ => None,
             };
             match built {
                 Built::Skip => {}
@@ -4290,9 +4325,19 @@ impl Flow {
                     // may be parted.
                     let head = note_keys(&p.lines[..kept_lines(p)]);
                     let (add, slack) = self.chain_notes(ctx, &keys, &head, modern)?;
-                    let head_foot = add - slack + self.foot_slack;
-                    let top = need + kept_head(p, noted);
+                    let mut head_foot = add - slack + self.foot_slack;
+                    let mut top = need + kept_head(p, noted);
                     if !p.keep_next || breaks || whole > full || modern && splits(p) {
+                        // A last paragraph that is kept whole keeps its space after clear of
+                        // the notes ([`Flow::fit_count`]).
+                        if modern && !p.keep_next && kept_lines(p) == p.lines.len() {
+                            let after = after_above(p, below);
+                            if noted {
+                                top += after;
+                            } else if head_foot > 0.0 {
+                                head_foot += after;
+                            }
+                        }
                         keys.extend(head);
                         return Ok(keep.ends(top, head_foot, keys));
                     }
@@ -4648,6 +4693,19 @@ impl Flow {
                         }
                     }
                 }
+                self.no_after = false;
+                if let Built::Para(pb) = &cur {
+                    // Only the footnotes of the page ask for it ([`Flow::fit_count`]).
+                    let notes = self.foot_h > 0.0 || pb.lines.iter().any(|l| !l.notes.is_empty());
+                    if pb.contextual && notes && k + 1 < sec.blocks.len() {
+                        if next.is_empty() {
+                            next.push_back(self.build(ctx, si, k + 1, &sec.blocks[k + 1])?);
+                        }
+                        if let Some((Built::Para(n), _)) = next.front() {
+                            self.no_after = n.style == pb.style;
+                        }
+                    }
+                }
                 self.id_base = base;
                 // §17.3.1.11 framePr dropCap: the paragraph is set beside the next one.
                 let drop_next = matches!(sec.blocks.get(k + 1), Some(Block::Paragraph(_)));
@@ -4716,6 +4774,7 @@ impl Flow {
                                 let bottom = self.bottom - self.foot_h;
                                 self.y = self.y.min(bottom);
                                 mark.space_before = 0.0;
+                                self.no_after = true;
                                 for l in &mut mark.lines {
                                     l.h = l.h.min(bottom - self.y);
                                     l.text_h = l.text_h.min(l.h);
@@ -5073,6 +5132,15 @@ impl Keep {
         };
         let noted = self.noted.and_then(|t| pick(&self.noted_stops, Some(t)));
         (pick(&self.stops, self.total), noted)
+    }
+}
+
+/// The space after `p` above the paragraph `below` (§17.3.1.9 contextualSpacing).
+fn after_above(p: &ParaBlock, below: Option<&ParaBlock>) -> f32 {
+    if p.contextual && below.is_some_and(|n| n.style == p.style) {
+        0.0
+    } else {
+        p.space_after
     }
 }
 

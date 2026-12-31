@@ -14,6 +14,9 @@ use bo_model::{Block, Document, Image, Paragraph, RunContent, Twips};
 use bo_rtf::{Other, Picture};
 use std::collections::HashMap;
 
+/// Makes the data of an embedded object for RTF from the bytes of its part.
+pub type Embed = dyn Fn(&OleObject, &[u8]) -> Option<Vec<u8>>;
+
 /// A copy ([`crate::Clip::internal`]) is one embedded object and nothing else.
 pub fn is_object(json: &str) -> bool {
     let Ok(clip) = paste::parse_clip(json) else {
@@ -38,7 +41,7 @@ pub fn is_object(json: &str) -> bool {
 pub fn from_clip(
     json: &str,
     draw: &mut dyn FnMut(&Document, &[Image]) -> Drawn,
-    embed: &dyn Fn(&OleObject, &[u8]) -> Option<Vec<u8>>,
+    embed: &Embed,
 ) -> Option<Vec<u8>> {
     let mut clip = paste::parse_clip(json).ok()?;
     let mut doc = clip.document()?;

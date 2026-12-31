@@ -8,7 +8,7 @@ use crate::ast::{
     SPILL_PRECEDENCE,
 };
 use crate::parser::{ParseOptions, RefStyle};
-use crate::reference::{col_to_letters, letters_to_col, CellAddr, RefKind, Reference, SheetRef};
+use crate::reference::{col_to_letters, CellAddr, RefKind, Reference, SheetRef};
 
 /// Format an expression in A1 style (without the leading `=`).
 pub fn format(expr: &Expr) -> String {
@@ -206,54 +206,8 @@ fn write_args(out: &mut String, args: &[Expr], opts: &Fmt) {
     out.push(')');
 }
 
-/// Whether a sheet name must be quoted in a reference.
-fn needs_quotes(name: &str) -> bool {
-    if name.is_empty() {
-        return true;
-    }
-    let first = name.chars().next().unwrap_or(' ');
-    if first.is_ascii_digit() || first == '.' {
-        return true;
-    }
-    if !name
-        .chars()
-        .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-    {
-        return true;
-    }
-    // Names that look like cell references (A1, R1C1) or booleans need quoting.
-    let up = name.to_ascii_uppercase();
-    if up == "TRUE" || up == "FALSE" || up == "R" || up == "C" {
-        return true;
-    }
-    let letters: String = up.chars().take_while(char::is_ascii_alphabetic).collect();
-    let rest = &up[letters.len()..];
-    if !letters.is_empty()
-        && letters_to_col(&letters).is_some()
-        && !rest.is_empty()
-        && rest.chars().all(|c| c.is_ascii_digit())
-    {
-        return true;
-    }
-    up.starts_with('R')
-        && up[1..].chars().any(|c| c == 'C')
-        && up.chars().skip(1).all(|c| c.is_ascii_digit() || c == 'C')
-}
-
 fn write_sheet(out: &mut String, s: &SheetRef) {
-    let quote = needs_quotes(&s.first) || s.last.as_deref().is_some_and(needs_quotes);
-    let mut text = s.first.clone();
-    if let Some(l) = &s.last {
-        text.push(':');
-        text.push_str(l);
-    }
-    if quote {
-        out.push('\'');
-        out.push_str(&text.replace('\'', "''"));
-        out.push('\'');
-    } else {
-        out.push_str(&text);
-    }
+    out.push_str(&crate::quote_sheets(&s.first, s.last.as_deref()));
     out.push('!');
 }
 

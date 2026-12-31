@@ -38,6 +38,10 @@ pub trait PdfWindow {
     fn set_active(&mut self, _on: bool) -> bool {
         false
     }
+    /// The clipboard has a picture, or text; `true` when that shows. Only whether, never what.
+    fn set_clipboard(&mut self, _picture: bool, _text: bool) -> bool {
+        false
+    }
     /// Open a document in a new tab.
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
     /// Open a document made here, in no file yet: closing it asks to save it.
@@ -405,6 +409,12 @@ impl PdfWindow for ReaderWindow {
 impl PdfWindow for EditorWindow {
     fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
         self.r.strings_fmt(key, args)
+    }
+    fn set_clipboard(&mut self, picture: bool, text: bool) -> bool {
+        let new = std::mem::replace(&mut self.clipboard40, (picture, text)) != (picture, text);
+        let on = picture || text;
+        self.r.enabled_override.insert("conv.clipboard", on);
+        new
     }
     fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
         self.r.unsaved_docs38(&self.typing38())

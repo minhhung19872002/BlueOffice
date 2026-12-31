@@ -327,7 +327,7 @@ pub(crate) fn gather(ctx: &Ctx, args: &[Value], opt: Gather) -> Result<Vec<f64>,
                     });
                 }
             }
-            _ => ctx.for_each_value(a, &mut push),
+            _ => ctx.for_each_filled(a, &mut push),
         }
     }
     match err {

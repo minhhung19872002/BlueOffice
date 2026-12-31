@@ -67,6 +67,30 @@ pub(crate) fn paths(items: &[PivotAxisItem]) -> Vec<Vec<u32>> {
         .collect()
 }
 
+/// The level of the row axis that holds the value names (§18.10.1.73 `dataOnRows`,
+/// `dataPosition`), `None` when they are not on the rows.
+pub(crate) fn values_level(
+    rows: &[u32],
+    values: usize,
+    on_rows: bool,
+    place: Option<u32>,
+) -> Option<usize> {
+    let m = rows.len();
+    (on_rows && values > 1).then(|| place.map_or(m, |p| (p as usize).min(m)))
+}
+
+/// [`values_level`] of a report.
+pub(crate) fn values_level_of(pt: &PivotTable) -> Option<usize> {
+    values_level(&pt.rows, pt.values.len(), pt.data_on_rows, pt.data_position)
+}
+
+/// The items of a line's path without the value field, and that value field.
+pub(crate) fn split_values(path: &[u32], values: Option<usize>) -> (Vec<u32>, Option<u32>) {
+    let mut items = path.to_vec();
+    let value = values.filter(|p| *p < items.len()).map(|p| items.remove(p));
+    (items, value)
+}
+
 /// Levels of `path` that name an item, of `levels` fields.
 pub(crate) fn depth(path: &[u32], levels: usize) -> usize {
     path.iter()
@@ -131,11 +155,18 @@ pub fn labels(
     let lines = (area.last.row + 1).saturating_sub(top);
     if m > 1 && pt.row_items.len() == lines as usize {
         let closed = collapsed(pt, cache, &pt.rows);
+        let values = values_level_of(pt);
+        // The button of axis level `l`: none for the value names and the innermost field.
         let button = |path: &[u32], l: usize| {
-            (l + 1 < m).then(|| Button {
-                field: pt.rows[l],
+            let f = match values {
+                Some(p) if l == p => return None,
+                Some(p) if l > p => l - 1,
+                _ => l,
+            };
+            (f + 1 < m).then(|| Button {
+                field: pt.rows[f],
                 item: path[l],
-                collapsed: closed[l].contains(&path[l]),
+                collapsed: closed[f].contains(&path[l]),
             })
         };
         // One character of indent takes as much room as a button (measured: 18 px instead of
@@ -155,22 +186,18 @@ pub fn labels(
             if !item.kind.is_empty() {
                 continue;
             }
-            let n = depth(&path, m);
+            // A line names the item of its last level; a collapsed item leaves levels out
+            // before the value name below it.
+            let n = path.len();
             match pt.layout {
                 PivotLayout::Tabular => {
                     // Every item that starts on this line.
                     for l in 0..n {
-                        if before.get(..=l) != path.get(..=l) {
+                        if path[l] != NO_ITEM && before.get(..=l) != path.get(..=l) {
                             if let Some(b) = button(&path, l) {
                                 push(row, area.first.col + l as u32, 0.0, Some(b));
                             }
                         }
-                    }
-                }
-                _ if path.len() > m => {
-                    // The name of a value field under its item.
-                    if pt.layout == PivotLayout::Compact {
-                        push(row, area.first.col, wider * m as f64, None);
                     }
                 }
                 PivotLayout::Compact if n > 0 => {

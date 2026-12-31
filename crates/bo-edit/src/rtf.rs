@@ -2,8 +2,9 @@
 //! the pictures of a word processor's web page, which only names files).
 
 use crate::blocks::{for_each_paragraph_mut, for_each_table_mut};
-use crate::drawn::{replace, to_draw, Drawn};
+use crate::drawn::{pack, replace, to_draw, Drawn};
 use crate::parcel::{each_list, plain_para, resolved};
+use crate::parts::Source;
 use crate::{effective_para, effective_run, html, paste, Session};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use bo_model::index::is_math_xml;
@@ -57,7 +58,8 @@ pub fn from_clip(
     }
     let objects = to_draw(&doc, &blocks);
     if !objects.is_empty() {
-        let drawn = draw(&doc, &objects);
+        let mut drawn = draw(&doc, &objects);
+        pack(&Source::new(&doc, None), &doc, &objects, &mut drawn);
         replace(&mut doc, &mut blocks, &drawn);
     }
     let other = |c: &RunContent| match c {

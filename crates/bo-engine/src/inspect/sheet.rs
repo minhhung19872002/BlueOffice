@@ -29,6 +29,7 @@ pub fn scan(wb: &Workbook) -> PackageScan {
             .iter()
             .map(|p| (p.name.as_str(), p.data.as_slice())),
     )
+    .with_unused(&wb.opaque.as_read)
 }
 
 /// Inspector, accessibility and compatibility report of a workbook.
@@ -131,6 +132,7 @@ fn inspector(wb: &Workbook, pkg: &PackageScan) -> Vec<Finding> {
         Finding::new(Category::HeadersFooters, hf, Action::Remove),
         Finding::new(Category::Embedded, pkg.embedded, Action::None)
             .with_details(pkg.embedded_names.iter().cloned()),
+        pkg.unused_finding(),
     ]
 }
 

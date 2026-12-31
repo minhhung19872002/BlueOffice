@@ -1381,7 +1381,9 @@ export class DocController {
   private async elsewhere(html: string): Promise<ClipboardContent | null> {
     if (!this.clipboard.read || !(this.clipboard.direct || clipMark(html))) return null;
     const all = await this.clipboard.read().catch(() => null);
-    return all && (all.text || all.html || all.image || all.own || all.rtf) ? all : null;
+    return all && (all.text || all.html || all.image || all.own || all.rtf || all.drawing)
+      ? all
+      : null;
   }
 
   private async pasteContent(all: ClipboardContent): Promise<EditResult | null> {
@@ -1396,6 +1398,12 @@ export class DocController {
     if (all.document && !internal) {
       const document = toBase64(all.document);
       const r = await this.query({ cmd: 'clipForms', document, html }).catch(() => null);
+      if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
+    }
+    // Shapes, charts and diagrams as such; the page of the same copy has a picture of them.
+    if (all.drawing && !internal) {
+      const drawing = toBase64(all.drawing);
+      const r = await this.query({ cmd: 'clipForms', drawing }).catch(() => null);
       if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
     }
     // The page of a word processor only names its pictures; the RTF of the same copy has them.
@@ -1624,11 +1632,12 @@ export class DocController {
             this.clipboard.direct && internal
               ? await ask.query({ cmd: 'clipForms', internal })
               : null;
-          const rtf = forms?.clip?.rtf;
+          const { rtf, drawing } = forms?.clip ?? {};
           await this.clipboard.writeItems({
             text,
             html,
             rtf: rtf ? fromBase64(rtf) : undefined,
+            drawing: drawing ? fromBase64(drawing) : undefined,
             // What has no text is a picture for other programs.
             png: !text && png ? fromBase64(png) : undefined,
             own: internal ? [{ mime: CLIP_MIME.doc, data: internal }] : undefined,
@@ -1662,7 +1671,7 @@ export class DocController {
     const all = await Promise.resolve()
       .then(() => this.clipboard.read?.())
       .catch(() => undefined);
-    if (all && (all.text || all.html || all.image || all.own || all.rtf)) {
+    if (all && (all.text || all.html || all.image || all.own || all.rtf || all.drawing)) {
       await this.pasteContent(all);
       return;
     }

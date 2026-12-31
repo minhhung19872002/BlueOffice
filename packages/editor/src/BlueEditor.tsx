@@ -39,6 +39,7 @@ import type {
   EquationTemplate,
   PdfExport,
   Platform,
+  BlockGalleryGroup,
   RecentFile,
   SelRect,
   SigningDefaults,
@@ -391,6 +392,7 @@ import { blockLabel } from './builtinBlocks';
 import {
   BlockGallery,
   BlockGalleryMenu,
+  BlockGalleryPanel,
   BlocksOrganizer,
   blockErrorKey,
   canSaveBlock,
@@ -519,7 +521,7 @@ import { DOC_MENU_KEYS } from './docMenuKeys';
 import { FontDialog } from './FontDialog';
 import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
-import { PageNumberMenu } from './PageNumberMenu';
+import { PageNumberMenu, PageNumberPanel, type NumberPart } from './PageNumberMenu';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import {
@@ -646,6 +648,8 @@ export interface BlueEditorProps {
 
 const ICON = 20;
 const NO_PAGES: DocInfo['pages'] = [];
+/** What Quick Parts offers. */
+const QUICK_PART_GROUPS: BlockGalleryGroup[] = ['quickParts', 'textBox', 'table'];
 const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
@@ -6444,25 +6448,26 @@ function EditorInner({
     }
   };
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
-  const quickParts = (iconOnly: boolean) => (
+  const quickPartActions = [
+    blockAction('insert.field', 'commands.insert.field'),
+    blockAction('insert.autoText', 'commands.insert.autoText'),
+    blockAction('insert.saveAutoText', 'commands.insert.saveAutoText'),
+    blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
+    blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
+  ];
+  const quickParts = (
     <BlockGalleryMenu
-      groups={['quickParts', 'textBox', 'table']}
+      groups={QUICK_PART_GROUPS}
       label={t('docRibbon.quickParts')}
       icon={<Icon name="doc.quickParts" size={20} />}
-      iconOnly={iconOnly}
-      testId={iconOnly ? 'building-blocks' : 'hf-quick-parts'}
+      iconOnly
+      testId="building-blocks"
       disabled={noDoc}
       run={runFocus}
       query={queryCommand}
       page={blockPage}
       properties
-      actions={[
-        blockAction('insert.field', 'commands.insert.field'),
-        blockAction('insert.autoText', 'commands.insert.autoText'),
-        blockAction('insert.saveAutoText', 'commands.insert.saveAutoText'),
-        blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
-        blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
-      ]}
+      actions={quickPartActions}
     />
   );
   /** A click or a drag on the page draws the shape. */
@@ -6500,6 +6505,32 @@ function EditorInner({
       {icon}
     </button>
   );
+  const headerActions = [
+    blockAction('insert.header', 'blocks.menu.editHeader'),
+    blockAction('insert.removeHeader', 'commands.insert.removeHeader'),
+    blockAction('insert.saveHeader', 'commands.insert.saveHeader'),
+  ];
+  const footerActions = [
+    blockAction('insert.footer', 'blocks.menu.editFooter'),
+    blockAction('insert.removeFooter', 'commands.insert.removeFooter'),
+    blockAction('insert.saveFooter', 'commands.insert.saveFooter'),
+  ];
+  const pageNumberActions = [
+    blockAction('insert.pageNumberFormat', 'commands.insert.pageNumberFormat'),
+    blockAction('insert.removePageNumbers', 'commands.insert.removePageNumbers'),
+  ];
+  const numberAtCaret = (parts: NumberPart[]) => {
+    void controller.current
+      ?.atomic(async (s) => {
+        for (const p of parts)
+          await s.run(
+            'text' in p
+              ? { cmd: 'insertText', text: p.text }
+              : { cmd: 'insertField', instr: p.field },
+          );
+      })
+      .then(() => activeView()?.focus());
+  };
   const headerGalleries: RibbonItem[] = [
     // The icon of the folded group.
     {
@@ -6514,11 +6545,7 @@ function EditorInner({
           run={runFocus}
           query={queryCommand}
           page={blockPage}
-          actions={[
-            blockAction('insert.header', 'blocks.menu.editHeader'),
-            blockAction('insert.removeHeader', 'commands.insert.removeHeader'),
-            blockAction('insert.saveHeader', 'commands.insert.saveHeader'),
-          ]}
+          actions={headerActions}
         />,
       ),
       iconName: 'insert.header',
@@ -6534,11 +6561,7 @@ function EditorInner({
         run={runFocus}
         query={queryCommand}
         page={blockPage}
-        actions={[
-          blockAction('insert.footer', 'blocks.menu.editFooter'),
-          blockAction('insert.removeFooter', 'commands.insert.removeFooter'),
-          blockAction('insert.saveFooter', 'commands.insert.saveFooter'),
-        ]}
+        actions={footerActions}
       />,
     ),
     custom(
@@ -6550,22 +6573,8 @@ function EditorInner({
         run={runFocus}
         query={queryCommand}
         page={blockPage}
-        actions={[
-          blockAction('insert.pageNumberFormat', 'commands.insert.pageNumberFormat'),
-          blockAction('insert.removePageNumbers', 'commands.insert.removePageNumbers'),
-        ]}
-        onCurrent={(parts) => {
-          void controller.current
-            ?.atomic(async (s) => {
-              for (const p of parts)
-                await s.run(
-                  'text' in p
-                    ? { cmd: 'insertText', text: p.text }
-                    : { cmd: 'insertField', instr: p.field },
-                );
-            })
-            .then(() => activeView()?.focus());
-        }}
+        actions={pageNumberActions}
+        onCurrent={numberAtCaret}
       />,
     ),
   ];
@@ -6705,15 +6714,76 @@ function EditorInner({
       : [];
   // Header & Footer (CORE-UI-001) while a header or footer is edited.
   const storyKind = state.edit?.story?.kind;
+  /** The galleries under large buttons, as the reference shows them on this tab only. */
+  const large = (
+    id: string,
+    label: string,
+    iconName: string,
+    menuContent: RibbonItem['menuContent'],
+  ): RibbonItem => ({
+    id,
+    label,
+    iconName,
+    size: 'large',
+    enabled: !noDoc,
+    menuOnly: true,
+    menuContent,
+    onSelect: () => undefined,
+  });
   const headerFooterTabs: RibbonTab[] =
     storyKind === 'header' || storyKind === 'footer'
       ? [
           headerFooterTab(docRibbon, {
-            galleries: headerGalleries,
-            quickParts: {
-              ...custom('hf.quickParts', quickParts(false)),
-              size: 'small',
-            },
+            galleries: [
+              ...(['header', 'footer'] as const).map((group) =>
+                large(
+                  `insert.${group}Gallery`,
+                  t(`commands.insert.${group}`),
+                  `insert.${group}`,
+                  (close) => (
+                    <BlockGalleryPanel
+                      groups={[group]}
+                      run={runFocus}
+                      query={queryCommand}
+                      page={blockPage}
+                      actions={group === 'header' ? headerActions : footerActions}
+                      close={close}
+                    />
+                  ),
+                ),
+              ),
+              large(
+                'insert.pageNumberGallery',
+                t('commands.insert.pageNumber'),
+                'insert.pageNumber',
+                (close) => (
+                  <PageNumberPanel
+                    run={runFocus}
+                    query={queryCommand}
+                    page={blockPage}
+                    actions={pageNumberActions}
+                    onCurrent={numberAtCaret}
+                    close={close}
+                  />
+                ),
+              ),
+            ],
+            quickParts: large(
+              'hf.quickParts',
+              t('docRibbon.quickParts'),
+              'doc.quickParts',
+              (close) => (
+                <BlockGalleryPanel
+                  groups={QUICK_PART_GROUPS}
+                  run={runFocus}
+                  query={queryCommand}
+                  page={blockPage}
+                  properties
+                  actions={quickPartActions}
+                  close={close}
+                />
+              ),
+            ),
             onStep: (by) => void stepStory(by),
           }),
         ]
@@ -7403,7 +7473,7 @@ function EditorInner({
               ),
             },
             {
-              ...custom('insert.buildingBlocks', quickParts(true)),
+              ...custom('insert.buildingBlocks', quickParts),
               size: 'small' as const,
             },
             {

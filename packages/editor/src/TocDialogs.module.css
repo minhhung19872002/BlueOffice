@@ -120,7 +120,8 @@
   flex-direction: column;
   gap: 10px;
   box-sizing: border-box;
-  min-height: 380px;
+  /* As high as its highest page: the window stays put when another tab opens. */
+  min-height: 422px;
   padding: 12px;
   border: 1px solid var(--bo-border);
   background: var(--bo-surface);

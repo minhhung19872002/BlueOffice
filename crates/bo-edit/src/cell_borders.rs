@@ -51,7 +51,7 @@ fn concerns(preset: BorderPreset, side: Side, outer: bool) -> bool {
     let level = matches!(side, Side::Top | Side::Bottom);
     match preset {
         BorderPreset::All | BorderPreset::None => true,
-        BorderPreset::Outside => outer,
+        BorderPreset::Outside | BorderPreset::Paint => outer,
         BorderPreset::Inside => !outer,
         BorderPreset::InsideH => !outer && level,
         BorderPreset::InsideV => !outer && !level,
@@ -112,7 +112,7 @@ fn shown(t: &Table, sheet: &StyleSheet, r: usize, i: usize, side: Side) -> Optio
 }
 
 /// Applies `preset` with the line `on` to the cells of `rows` × `cols`. The borders of one kind
-/// (Outside, Top…) go when all of them are there already with this line; All and None do not
+/// (Outside, Top…) go when all of them are there already with this line; All, None and Paint do not
 /// toggle, as in the reference.
 pub(crate) fn apply(
     t: &mut Table,
@@ -148,7 +148,7 @@ pub(crate) fn apply(
     };
     let off = match preset {
         BorderPreset::None => true,
-        BorderPreset::All => false,
+        BorderPreset::All | BorderPreset::Paint => false,
         _ => (sides.iter()).all(|&(r, i, _, _, side)| same(shown(t, sheet, r, i, side))),
     };
     let line = if off { nil_border() } else { on.clone() };

@@ -630,6 +630,8 @@ export type TableEdit =
         | 'all'
         | 'none'
         | 'outside'
+        /** As `outside`, but lines that are there already stay (Border Painter). */
+        | 'paint'
         | 'inside'
         | 'top'
         | 'bottom'

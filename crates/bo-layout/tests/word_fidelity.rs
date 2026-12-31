@@ -803,9 +803,9 @@ fn a_justified_line_at_its_limit_keeps_its_last_word() {
     if let Block::Paragraph(p) = &mut b {
         p.props.align = Some(Alignment::Justify);
         p.runs[0].props.kern = Some(HalfPoints(2));
-        p.runs[0].props.effects = Some(Box::new(bo_model::TextEffects {
+        p.runs[0].props.effects = Some(Box::new(bo_model::run_fx::TextEffects {
             ligatures: Some("standardContextual".into()),
-            ..bo_model::TextEffects::default()
+            ..bo_model::run_fx::TextEffects::default()
         }));
     }
     let mut d = doc(vec![b]);

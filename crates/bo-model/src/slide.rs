@@ -1899,6 +1899,10 @@ pub struct Presentation {
     /// What the file had unused when it was read.
     #[serde(default)]
     pub as_read: crate::as_read::AsRead,
+    /// Not a presentation but the diagram or shape group of a document: its text is set as the
+    /// document's own, not as that of slides.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub document: bool,
 }
 
 impl Presentation {

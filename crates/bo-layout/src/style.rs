@@ -729,6 +729,41 @@ pub(crate) fn symbol_font_text(text: &str, font: Option<&str>) -> String {
     text.chars().map(|c| own(c).map_or(c, sign)).collect()
 }
 
+/// [`symbol_font_text`] with a plainer sign where no font at hand has the nearest one: the
+/// bundled fonts have no heavy check mark, for one.
+pub(crate) fn shown_signs(
+    fonts: &mut FontManager,
+    face: FaceId,
+    text: &str,
+    font: Option<&str>,
+) -> String {
+    let plainer = |c: char| match c {
+        '\u{2714}' => '\u{2713}',              // check mark
+        '\u{2717}' => '\u{00D7}',              // multiplication sign
+        '\u{27A2}' => '\u{2023}',              // triangular bullet
+        '\u{2794}' => '\u{2192}',              // rightwards arrow
+        '\u{2756}' => '\u{25C6}',              // black diamond
+        '\u{2751}' | '\u{2752}' => '\u{25A1}', // white square
+        _ => c,
+    };
+    let mut shown = |c: char| {
+        let own = c.to_string();
+        let at = fonts.itemize(face, &own).first().map_or(face, |r| r.1);
+        fonts.has_glyph(at, c)
+    };
+    symbol_font_text(text, font)
+        .chars()
+        .map(|c| {
+            let other = plainer(c);
+            if other == c || shown(c) {
+                c
+            } else {
+                other
+            }
+        })
+        .collect()
+}
+
 /// The Unicode character nearest to a sign of the Wingdings font.
 fn wingdings_sign(b: u32) -> char {
     match b {

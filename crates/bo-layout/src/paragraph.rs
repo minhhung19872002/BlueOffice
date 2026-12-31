@@ -1528,7 +1528,7 @@ fn layout_uncached(
                 sign = Some(if fonts.draws_signs(styles[style].face, &own) {
                     own
                 } else {
-                    crate::style::symbol_font_text(&own, Some(&font))
+                    crate::style::shown_signs(fonts, styles[style].face, &own, Some(&font))
                 });
                 // It is a letter of the word it stands in (measured, layout round 20).
                 signs.push((sp.start, sp.end));
@@ -1780,7 +1780,7 @@ fn layout_uncached(
             let text = if fonts.draws_signs(styles[si].face, label) {
                 label.clone()
             } else {
-                crate::style::symbol_font_text(label, lrp.font.as_deref())
+                crate::style::shown_signs(fonts, styles[si].face, label, lrp.font.as_deref())
             };
             pieces.extend(label_pieces(&text, rtl, si, &styles, fonts));
         }

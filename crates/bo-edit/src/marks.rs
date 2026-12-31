@@ -516,18 +516,22 @@ impl Session {
     /// paragraph too. In track-changes mode they are marked as deleted (§17.13.5.14 del).
     fn drop_unseen_objects(&mut self) -> Result<()> {
         let (a, b) = self.selection.ordered();
+        // Whole cells have no edge inside a paragraph.
+        let cells = self.selected_parts(self.selection).cells;
+        let ids = self.selected_ids(self.selection);
         self.edit(|tx, sel| {
             let last = tx.paths().len().saturating_sub(1);
             let mark = tx.track.as_mut().map(crate::revisions::Tracker::mark);
-            for id in a.para..=b.para {
+            for &id in &ids {
                 let (path, p, atoms) = tx.atoms(id)?;
                 let len = crate::para::len(&atoms);
                 let mut changed = false;
                 let mut at = 0;
                 let mut kept = Vec::with_capacity(atoms.len());
                 for mut atom in atoms {
-                    let after = id > a.para || a.offset == 0 || at > a.offset;
-                    let before = id < b.para
+                    let after = cells || id != a.para || a.offset == 0 || at > a.offset;
+                    let before = cells
+                        || id != b.para
                         || at < b.offset
                         || (b.offset == len && (len > 0 || id == last));
                     at += crate::para::atom_len(&atom.1);

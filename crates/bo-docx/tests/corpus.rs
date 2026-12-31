@@ -357,7 +357,7 @@ fn the_paragraph_of_the_footnote_separator_is_kept() {
         space_after: Some(bo_model::Twips(60)),
         ..bo_model::ParaProps::default()
     };
-    doc.note_separator = Some(bo_model::Paragraph::new(props, Vec::new()));
+    doc.note_separator = Some(Box::new(bo_model::Paragraph::new(props, Vec::new())));
     // Editing a note rewrites the footnotes part.
     let id = *doc.footnotes.keys().next().unwrap();
     doc.footnotes.insert(id, Vec::new());

@@ -1,4 +1,5 @@
 windows: build -p bo-cli
-linux: test -p bo-render -p bo-pdf -p bo-text -p bo-layout -p bo-model -p bo-docx -p bo-pptx -p bo-engine -p bo-ui -p bo-cli --no-fail-fast
+linux: test -p bo-render -p bo-pdf -p bo-text -p bo-layout -p bo-model -p bo-docx -p bo-pptx -p bo-ui --no-fail-fast
+linux: test -p bo-engine -p bo-cli --no-fail-fast
 windows: clippy -p bo-render -p bo-pdf -p bo-text -p bo-layout -p bo-model -p bo-docx -p bo-pptx -p bo-engine --all-targets --keep-going -- -D warnings
 linux: fmt --all --check

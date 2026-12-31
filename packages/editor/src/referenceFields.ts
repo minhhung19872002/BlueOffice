@@ -12,16 +12,25 @@ export interface FiguresOptions {
   pageNumbers: boolean;
   rightAlign: boolean;
   hyperlinks: boolean;
+  /** Built from the paragraphs of this style instead of the captions of a label. */
+  style?: string;
+  /** The marked entries of the table with this letter come too. */
+  entries?: string;
 }
 
 /** `TOC \c "label"` (with label and number) or `\a` (caption text only); `\n` without page
- * numbers, `\p " "` page number right after the text, `\h` links. */
+ * numbers, `\p " "` page number right after the text, `\h` links; `\t` a style and `\f` marked entries,
+ * then `\c` without a label. */
 export function figuresInstr(o: FiguresOptions): string {
   const parts = ['TOC'];
   if (o.hyperlinks) parts.push('\\h', '\\z');
-  parts.push(`${o.includeLabel ? '\\c' : '\\a'} "${quoteFree(o.label)}"`);
+  const other = !!o.style || !!o.entries;
+  if (o.style) parts.push(`\\t "${quoteFree(o.style)},1"`);
+  if (o.entries) parts.push(`\\f ${o.entries}`);
+  if (!other) parts.push(`${o.includeLabel ? '\\c' : '\\a'} "${quoteFree(o.label)}"`);
   if (!o.pageNumbers) parts.push('\\n');
   else if (!o.rightAlign) parts.push('\\p " "');
+  if (other) parts.push('\\c');
   return parts.join(' ');
 }
 
@@ -53,14 +62,18 @@ export interface ToaOptions {
   passim: boolean;
   headings: boolean;
   rightAlign: boolean;
+  /** The citations look as in the text. */
+  keepFormat: boolean;
 }
 
-/** `TOA`: `\h` category headings, `\c` category, `\p` passim, `\e` tab. */
+/** `TOA`: `\h` category headings, `\c` category, `\p` passim, `\f` without the formatting of the
+ * text, `\e` tab. */
 export function toaInstr(o: ToaOptions): string {
   const parts = ['TOA'];
   if (o.headings) parts.push('\\h');
   parts.push(`\\c "${Math.max(0, Math.min(16, Math.round(o.category)))}"`);
   if (o.passim) parts.push('\\p');
+  if (!o.keepFormat) parts.push('\\f');
   if (o.rightAlign) parts.push('\\e "\t"');
   return parts.join(' ');
 }

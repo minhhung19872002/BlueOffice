@@ -184,8 +184,7 @@ impl Session {
             });
             num_id
         };
-        let (a, b) = self.selection.ordered();
-        let ids: Vec<usize> = (a.para..=b.para).collect();
+        let ids = self.selected_ids(self.selection);
         self.edit(move |tx, sel| {
             if new != old {
                 tx.push(Op::Numbering {

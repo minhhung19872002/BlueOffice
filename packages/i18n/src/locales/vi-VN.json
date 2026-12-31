@@ -1174,6 +1174,7 @@
       "fromText": "Đổi văn bản thành bảng…",
       "draw": "Vẽ bảng",
       "textDirection": "Xoay chữ",
+      "textDirectionDialog": "Hướng chữ…",
       "wrap": "Cho chữ bao quanh bảng",
       "modifyStyle": "Sửa kiểu bảng",
       "newStyle": "Kiểu bảng mới",
@@ -8040,7 +8041,7 @@
     "short": "Trích dẫn rút gọn",
     "category": "Nhóm:",
     "toaTitle": "Bảng trích dẫn pháp lý",
-    "allCategories": "Tất cả các nhóm",
+    "allCategories": "Tất cả",
     "passim": "Ghi “passim” khi có từ năm trang trở lên",
     "categoryHeadings": "Tiêu đề nhóm",
     "convertTitle": "Chuyển đổi chú thích",
@@ -8076,7 +8077,20 @@
       "sub1": "đối chiếu",
       "sub2": "thu hồi",
       "third": "Cước phí"
-    }
+    },
+    "keepFormat": "Giữ định dạng gốc",
+    "type": "Kiểu:",
+    "tables": "Các bảng",
+    "tabs": {
+      "index": "Chỉ mục",
+      "toc": "Mục lục",
+      "figures": "Mục lục hình/bảng",
+      "toa": "Bảng trích dẫn pháp lý"
+    },
+    "figuresOptions": "Tùy chọn mục lục hình/bảng",
+    "figuresFrom": "Lập mục lục hình/bảng từ:",
+    "fromStyle": "Kiểu:",
+    "styleName": "Kiểu"
   },
   "tableDesign": {
     "tab": "Thiết kế bảng",
@@ -10900,7 +10914,6 @@
     "references_goToNote": "Đi tới cước chú",
     "references_goToEndnote": "Đi tới chú thích cuối",
     "insert_dropCap": "Chữ hoa đầu đoạn…",
-    "table_textDirection": "Hướng chữ",
     "format_bordersDialog": "Viền và tô nền…",
     "review_reopenComment": "Mở lại chú thích",
     "menu_tableSelect": "Chọn",
@@ -20249,6 +20262,16 @@
     "oddPage": "Trang lẻ",
     "oddPageHint": "Bắt đầu section mới ở trang lẻ kế tiếp."
   },
+  "cellDirection": {
+    "title": "Hướng chữ - Ô của bảng",
+    "orientation": "Hướng",
+    "preview": "Xem trước",
+    "text": "Chữ",
+    "across": "Nằm ngang",
+    "btLr": "Từ dưới lên",
+    "tbRl": "Từ trên xuống",
+    "sample": "Dòng chữ này cho thấy hướng của chữ trong ô."
+  },
   "zoomDialog": {
     "title": "Thu phóng",
     "zoomTo": "Thu phóng tới",
@@ -20257,7 +20280,6 @@
     "percent": "Phần trăm:",
     "textWidth": "Vừa bề rộng &chữ",
     "manyPages": "&Nhiều trang:",
-    "preview": "Xem trước",
     "pagesOf": "{{down}} × {{across}} trang"
   },
   "dateTimeDialog": {
@@ -24288,7 +24310,8 @@
     "updateAll": "Toàn &bộ mục lục",
     "entryTitle": "Đánh dấu mục cho mục lục",
     "entry": "&Mục:",
-    "mark": "Đánh &dấu"
+    "mark": "Đánh &dấu",
+    "identifier": "Mã bảng:"
   },
   "noteDialog": {
     "title": "Chú thích và chú thích cuối",
@@ -26595,13 +26618,14 @@
     "revised": "Tài liệu đã &sửa",
     "choose": "(chọn)",
     "open": "{{name}} (đang mở)",
-    "browseOriginal": "&Chọn tệp…",
-    "browseRevised": "Chọn tệ&p…",
+    "browseOriginal": "Chọn tệp tài liệu gốc",
+    "browseRevised": "Chọn tệp tài liệu đã sửa",
     "swap": "Đổi chỗ hai tài liệu",
-    "label": "Tên n&gười sửa:",
-    "showIn": "Hiện thay đổi trong",
-    "inOpen": "Tài liệu đ&ang mở",
-    "inNew": "Tài liệu &mới",
+    "label": {
+      "original": "Ghi thay đổi với tên",
+      "revised": "Ghi thay đổi với tên"
+    },
+    "showIn": "Hiện thay đổi trong:",
     "sources": "Tài liệu nguồn",
     "originalTitle": "Tài liệu gốc",
     "revisedTitle": "Tài liệu đã sửa",
@@ -26609,14 +26633,29 @@
     "pages": "Các trang",
     "page": "Trang {{n}}",
     "resultName": "Kết quả so sánh {{name}}",
-    "settings": "So sánh",
+    "settings": "Nội dung so sánh",
     "formatting": "Định dạng",
     "case": "Chữ hoa, chữ thường",
     "whiteSpace": "Khoảng trắng",
     "tables": "Bảng",
-    "level": "Đánh dấu thay đổi theo",
-    "characters": "Ký tự",
-    "words": "Từ"
+    "level": "Đánh dấu theo:",
+    "characters": "Từng ký tự",
+    "words": "Từng từ",
+    "more": "Thêm >>",
+    "less": "<< Thu gọn",
+    "changes": "Chèn và xoá",
+    "moves": "Di chuyển",
+    "comments": "Bình luận",
+    "headers": "Đầu trang và chân trang",
+    "notes": "Cước chú và chú thích cuối",
+    "textBoxes": "Hộp văn bản",
+    "fields": "Trường",
+    "show": "Hiện thay đổi",
+    "in": {
+      "original": "Tài liệu gốc",
+      "revised": "Tài liệu đã sửa",
+      "new": "Tài liệu mới"
+    }
   },
   "pdfOcr39": {
     "currentFile": "Tệp hiện tại...",

@@ -169,4 +169,35 @@ describe('DocController.run', () => {
     await c.run({ cmd: 'insertText', text: 'a' });
     expect(shown).toEqual(['insertText']);
   });
+
+  it('Backspace asks what to delete of a block of cells, not of whole rows', async () => {
+    const sent: string[] = [];
+    let table: unknown = null;
+    const c = new DocController(
+      {
+        command: async (q: EditCommand) => {
+          sent.push(q.cmd);
+          return { dirty: [], rects: [], format: { table } };
+        },
+      } as never,
+      { refresh: () => {}, setSelection: () => {} },
+      { readText: async () => '', writeText: async () => {}, writeHtml: async () => {} },
+      () => {},
+      () => {},
+    );
+    let asked = 0;
+    c.onDeleteCells = () => (asked += 1);
+    const back = async (t: unknown) => {
+      table = t;
+      await c.run({ cmd: 'move', motion: 'right', extend: true });
+      c.input({ type: 'key', key: 'Backspace', ctrl: false, shift: false, alt: false } as never);
+      await c.run({ cmd: 'state' });
+    };
+    await back({ multiCell: true });
+    expect([asked, sent.includes('deleteBackward')]).toEqual([1, false]);
+    await back({ multiCell: true, part: 'rows' });
+    await back(null);
+    expect(asked).toBe(1);
+    expect(sent.filter((x) => x === 'deleteBackward')).toHaveLength(2);
+  });
 });

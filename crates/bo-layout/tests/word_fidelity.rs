@@ -1303,7 +1303,7 @@ fn the_footnote_separator_takes_the_normal_paragraph_spacing() {
                 line_spacing: Some(SINGLE),
                 ..ParaProps::default()
             };
-            Paragraph::new(props, Vec::new())
+            Box::new(Paragraph::new(props, Vec::new()))
         });
         d.footnotes.insert(1, vec![para("The note.", 0, 0, SINGLE)]);
         let l = run(&d);

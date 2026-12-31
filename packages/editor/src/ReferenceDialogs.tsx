@@ -9,8 +9,8 @@ import { Dialog } from '@blueoffice/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 import { categoryName } from './referenceFields';
-import { AuthoritiesDialog, IndexDialog, TableOfFiguresDialog } from './ReferenceTableDialogs';
-import { TocDialog, TocEntryDialog, UpdateTocDialog } from './TocDialogs';
+import { ReferenceTablesDialog, type ReferenceTable } from './ReferenceTableDialogs';
+import { TocEntryDialog, UpdateTocDialog } from './TocDialogs';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -384,31 +384,32 @@ export function ReferenceDialog({
   /** Choose a document for AutoMark…. */
   pickFile: () => Promise<{ name: string; base64: string } | null>;
 }) {
+  const tables = (first: ReferenceTable) => (
+    <ReferenceTablesDialog
+      first={first}
+      run={run}
+      language={language}
+      onClose={onClose}
+      onMarkEntry={() => onOpen('markEntry')}
+      onMarkCitation={() => onOpen('markCitation')}
+      pickFile={pickFile}
+    />
+  );
   switch (which) {
     case 'tableOfFigures':
-      return <TableOfFiguresDialog run={run} onClose={onClose} />;
+      return tables('figures');
     case 'markEntry':
       return <MarkEntryDialog run={run} onClose={onClose} />;
     case 'insertIndex':
-      return (
-        <IndexDialog
-          run={run}
-          language={language}
-          onClose={onClose}
-          onMark={() => onOpen('markEntry')}
-          pickFile={pickFile}
-        />
-      );
+      return tables('index');
     case 'markCitation':
       return <MarkCitationDialog run={run} onClose={onClose} />;
     case 'insertToa':
-      return (
-        <AuthoritiesDialog run={run} onClose={onClose} onMark={() => onOpen('markCitation')} />
-      );
+      return tables('toa');
     case 'convertNotes':
       return <ConvertNotesDialog run={run} onClose={onClose} />;
     case 'toc':
-      return <TocDialog run={run} onClose={onClose} />;
+      return tables('toc');
     case 'updateToc':
       return <UpdateTocDialog run={run} onClose={onClose} />;
     case 'tocEntry':

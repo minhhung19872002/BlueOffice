@@ -1,12 +1,19 @@
 /**
  * Dialogs of the BlueDoc table tools (ECMA-376 Part 1, §17.4): sort rows, cell formula
- * (§17.16.3 `=` field) and converting text to a table and back.
+ * (§17.16.3 `=` field), converting text to a table and back, and the text direction of cells (§17.4.72).
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { EditCommand, EditResult, TableSortKey, TableState } from '@blueoffice/platform';
-import { Dialog } from '@blueoffice/ui';
+import type {
+  EditCommand,
+  EditResult,
+  TableSortKey,
+  TableState,
+  TextDirection,
+} from '@blueoffice/platform';
+import { Dialog, DialogButtons, DialogGroup } from '@blueoffice/ui';
 import { useState } from 'react';
 import styles from './Editor.module.css';
+import own from './TableToolDialogs.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -38,6 +45,93 @@ function Buttons({
         {t('pageSetup.ok')}
       </button>
     </>
+  );
+}
+
+/** The directions of the dialog: across, then upwards and downwards side by side. */
+const DIRECTIONS = [null, 'btLr', 'tbRl'] as const;
+
+/** Text Direction… of the selected cells, with a picture of the choice. */
+export function CellDirectionDialog({
+  table,
+  run,
+  onClose,
+}: {
+  table?: TableState | null;
+  run: Run;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const now = table?.direction;
+  const [dir, setDir] = useState<TextDirection | null>(
+    now === 'btLr' || now === 'tbRl' ? now : null,
+  );
+  return (
+    <Dialog
+      open
+      dense
+      width={360}
+      title={t('cellDirection.title')}
+      testId="cell-direction"
+      onOpenChange={(o) => !o && onClose()}
+      footer={
+        <DialogButtons
+          testId="cell-direction-ok"
+          onCancel={onClose}
+          onOk={() => {
+            onClose();
+            void run({ cmd: 'tableEdit', edit: { kind: 'textDirection', dir } });
+          }}
+        />
+      }
+    >
+      <div className={own.halves}>
+        <DialogGroup title={t('cellDirection.orientation')}>
+          <div
+            className={own.orientation}
+            role="radiogroup"
+            aria-label={t('cellDirection.orientation')}
+            onKeyDown={(e) => {
+              const step = /^Arrow(Right|Down)$/.test(e.key)
+                ? 1
+                : /^Arrow(Left|Up)$/.test(e.key)
+                  ? 2
+                  : 0;
+              if (!step) return;
+              e.preventDefault();
+              const at = DIRECTIONS.findIndex((d) => d === dir);
+              const next = DIRECTIONS[(at + step) % DIRECTIONS.length] ?? null;
+              setDir(next);
+              e.currentTarget
+                .querySelector<HTMLElement>(`[data-dir="${next ?? 'across'}"]`)
+                ?.focus();
+            }}
+          >
+            {DIRECTIONS.map((d) => (
+              <button
+                key={d ?? 'across'}
+                type="button"
+                role="radio"
+                aria-checked={dir === d}
+                aria-label={t(`cellDirection.${d ?? 'across'}`)}
+                tabIndex={dir === d ? 0 : -1}
+                data-autofocus={dir === d || undefined}
+                data-dir={d ?? 'across'}
+                data-testid={`cell-direction-${d ?? 'across'}`}
+                onClick={() => setDir(d)}
+              >
+                <span data-turned={d ?? undefined}>{t('cellDirection.text')}</span>
+              </button>
+            ))}
+          </div>
+        </DialogGroup>
+        <DialogGroup title={t('cellDirection.preview')}>
+          <div className={own.cell} aria-hidden="true">
+            <span data-turned={dir ?? undefined}>{t('cellDirection.sample')}</span>
+          </div>
+        </DialogGroup>
+      </div>
+    </Dialog>
   );
 }
 

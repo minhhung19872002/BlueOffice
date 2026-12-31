@@ -3285,7 +3285,7 @@ mod tests {
         let near = |a: f64, b: f64| assert!((a - b).abs() < 0.02, "{a} and not {b}");
         // Tinos has the external leading of Times New Roman, 0.042 em, above the text.
         near(
-            lines_in("Times New Roman", true, 100_000, 110.0, 20.0)[0],
+            lines_in("Times New Roman", true, 100_000, 115.0, 20.0)[0],
             (0.891_113 + 0.042_480) * 18.0,
         );
         let mut set = |document, spacing, width, height| {
@@ -3293,20 +3293,20 @@ mod tests {
         };
         // Carlito has the 0.952 and 0.269 em of Calibri: 21.97 pt at 18 pt, not 21.6.
         let (asc, line) = (0.952_148 * 18.0, 1.220_703 * 18.0);
-        let one = set(true, 100_000, 110.0, 20.0);
+        let one = set(true, 100_000, 115.0, 20.0);
         assert_eq!(one.len(), 2);
         near(one[0], asc);
         near(one[1] - one[0], line);
         assert!(
-            set(false, 100_000, 110.0, 20.0)[0] < 10.0,
+            set(false, 100_000, 115.0, 20.0)[0] < 10.0,
             "a slide centres it"
         );
-        let wide = set(true, 150_000, 110.0, 20.0);
+        let wide = set(true, 150_000, 115.0, 20.0);
         near(wide[0], asc);
         near(wide[1] - wide[0], 1.5 * line);
-        near(set(true, 90_000, 110.0, 20.0)[0], 0.9 * asc);
+        near(set(true, 90_000, 115.0, 20.0)[0], 0.9 * asc);
         // In the middle with the room under the last line.
-        near(set(true, 150_000, 110.0, 100.0)[0], 50.0 - 1.5 * line + asc);
+        near(set(true, 150_000, 115.0, 100.0)[0], 50.0 - 1.5 * line + asc);
     }
 
     /// Without a theme the text of a document's drawing is in Arial (measured).

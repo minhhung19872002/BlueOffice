@@ -122,7 +122,7 @@ fn six_per_page_a4_frames_and_vertical_order() {
     // A cell is 41 % × 22 % of the page, 244.0630 × 185.2158, the first at 7 % and 10 %, the next
     // column at 52 %. The slide fills the width: 137.2854 high, 23.9652 below the cell's top.
     let p = placements(page);
-    close(p[0][0], 244.0630 / 960.0);
+    close(p[0][0], 244.063 / 960.0);
     close(p[0][1], 41.6693);
     close(p[0][2], 108.1542);
     close(p[1][1], 309.5433);

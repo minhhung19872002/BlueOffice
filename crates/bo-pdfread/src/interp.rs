@@ -8,7 +8,7 @@ use crate::function::Function;
 use crate::image::{self, Cut, Image};
 use crate::lexer::{Lexer, Op};
 use crate::store::Document;
-use crate::{RenderOptions, TextChar};
+use crate::{CharLook, RenderOptions, TextChar};
 use bo_render::{BlendMode, Command, Glyph, GradientStop, Paint, PathSeg, Rgba, SoftMask, Stroke};
 use bo_text::FontManager;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
@@ -388,6 +388,8 @@ pub(crate) struct Interp<'s, 'a> {
     clip_mark: Option<usize>,
     /// Colour of all shown text, fill and stroke (BlueReader Night Mode); alpha is kept.
     pub(crate) text_color: Option<Rgba>,
+    /// Text is read, not drawn ([`crate::RenderExtra::no_text`]).
+    pub(crate) no_text: bool,
     /// Simulate overprinting ([`crate::RenderExtra::overprint`]).
     pub(crate) overprint: bool,
 }
@@ -433,6 +435,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             image_prefix,
             clip_mark: None,
             text_color: None,
+            no_text: false,
             overprint: false,
         }
     }
@@ -1424,7 +1427,7 @@ impl<'s, 'a> Interp<'s, 'a> {
         let fs = self.gs.size;
         let th = self.gs.th;
         let mode = self.gs.mode;
-        let visible = !self.hidden() && !matches!(mode, 3 | 7) && fs != 0.0;
+        let visible = !self.hidden() && !matches!(mode, 3 | 7) && fs != 0.0 && !self.no_text;
         let fill = !matches!(mode, 1 | 5);
         let stroke = matches!(mode, 1 | 2 | 5 | 6);
         let clip_mode = mode >= 4;
@@ -1452,6 +1455,14 @@ impl<'s, 'a> Interp<'s, 'a> {
         let mut run_lin = [0.0_f32; 4];
         let mut run_size = 0.0_f32;
         let mut glyph_path: Vec<PathSeg> = Vec::new();
+        let look = Arc::new(CharLook {
+            family: font.look.0.clone(),
+            // Filled and stroked text (§9.3.6) is a common way to make it bold.
+            bold: font.look.1 || mode == 2,
+            italic: font.look.2,
+            color: [color.0, color.1, color.2],
+            hidden: matches!(mode, 3 | 7),
+        });
         let sub_data = font.substitute_data();
         let sub_face = sub_data
             .as_ref()
@@ -1503,6 +1514,7 @@ impl<'s, 'a> Interp<'s, 'a> {
                         dir: [bx - ox, by - oy],
                         size: scale_of(trm),
                         veil: self.veils.last().copied().flatten(),
+                        look: Some(look.clone()),
                     });
                 }
             }

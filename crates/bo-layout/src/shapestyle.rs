@@ -87,11 +87,12 @@ pub(crate) fn gradient_paint(g: &ShapeGradient, w: f32, h: f32) -> PathPaint {
             stops,
         }
     } else {
-        // §20.1.8.46 path: from the focus rectangle (fillToRect) outwards; rectangular and
-        // shape paths are drawn as circles reaching the farthest corner.
-        let [l, t, r, b] = g
+        // §20.1.8.46 path: from the focus rectangle (fillToRect) outwards; shape paths
+        // are drawn as circles reaching the farthest corner.
+        let edges = g
             .focus
             .map(|v| (v.clamp(-100_000, 200_000) as f32) / 100_000.0);
+        let [l, t, r, b] = edges;
         let (fx, fy) = (f32::midpoint(l, 1.0 - r) * w, f32::midpoint(t, 1.0 - b) * h);
         let far = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
             .iter()
@@ -103,6 +104,7 @@ pub(crate) fn gradient_paint(g: &ShapeGradient, w: f32, h: f32) -> PathPaint {
             cy: fy,
             r: r.max(0.5),
             stops,
+            rect: (g.kind == "rect").then_some([w, h, edges[0], edges[1], edges[2], edges[3]]),
         }
     }
 }

@@ -272,20 +272,29 @@ impl TextStyleStack {
             .placeholder
             .as_ref()
             .map(|p| master_kind(norm_kind(p.kind.as_deref())).to_owned());
-        if let Some(d) = &pres.default_text_style {
-            if ph_kind.is_none() {
-                layers.push((**d).clone());
-            }
-        }
-        if let Some(m) = master {
-            let ts = &m.text_styles;
-            let st = match ph_kind.as_deref() {
-                Some("title") => ts.title.as_ref(),
-                Some("body") => ts.body.as_ref(),
-                _ => ts.other.as_ref(),
-            };
-            if let Some(s) = st {
-                layers.push(s.clone());
+        let ts = master.map(|m| &m.text_styles);
+        match ph_kind.as_deref() {
+            Some("title") => layers.extend(ts.and_then(|t| t.title.clone())),
+            Some("body") => layers.extend(ts.and_then(|t| t.body.clone())),
+            // Text boxes, shapes, footers, dates and numbers take the style of the presentation
+            // (§19.2.1.8 defaultTextStyle) and Arial without one. §19.3.1.35 otherStyle is for
+            // tables only: measured with the reference application, against its name.
+            _ => {
+                let arial = RunProps {
+                    latin: Some(bo_model::slide::TextFont {
+                        typeface: "Arial".into(),
+                        attrs: vec![],
+                    }),
+                    ..RunProps::default()
+                };
+                layers.push(bo_model::slide::ListStyle {
+                    def: Some(ParaProps {
+                        def_rpr: Some(arial),
+                        ..ParaProps::default()
+                    }),
+                    ..Default::default()
+                });
+                layers.extend(pres.default_text_style.as_deref().cloned());
             }
         }
         let master_layers = layers.len();

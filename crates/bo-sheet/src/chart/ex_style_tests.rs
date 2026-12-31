@@ -5,6 +5,7 @@ use super::*;
 use bo_model::chart_style::{DataLabels, PartStyle, StyleEntry, StyleFill};
 
 const ACCENT: Rgba = Rgba(0x44, 0x72, 0xC4, 255);
+const WHITE: Rgba = Rgba(255, 255, 255, 255);
 
 fn color(c: Option<&ChartColor>, i: usize) -> Rgba {
     match c.and_then(ChartColor::scheme_name) {
@@ -115,6 +116,76 @@ fn a_gradient_of_the_style_has_the_measured_stops() {
             assert!(got.abs_diff(want) <= 1, "{:?} for {w:?}", s.color);
         }
     }
+}
+
+// Measured on 2026-12-28: a funnel of 100 … 3 with labels of 40.0 pt leaves them out from the bar of
+// 39.0 pt on.
+#[test]
+fn a_funnel_has_labels_as_wide_as_the_bars() {
+    let mut c = chart(
+        ChartKind::Funnel,
+        &[400_000.0, 40_000.0, 4.0],
+        PartStyle::default(),
+    );
+    c.axes.cat.deleted = true;
+    let (_, texts) = drawn(&c);
+    let has = |t: &str| texts.iter().any(|x| x.0 == t);
+    // Bars of about 346, 35 and 0 pt.
+    assert!(has("400000") && has("40000") && !has("4"), "{texts:?}");
+}
+
+// Thirty-six equal parts, as measured on 2026-12-28: the palette comes again darker, lighter and so
+// on, parts of one name are not one, and a white name turns dark on the light ones.
+#[test]
+fn parts_of_a_sunburst_vary_the_palette() {
+    let point = StyleEntry {
+        fill: solid("phClr"),
+        ..StyleEntry::default()
+    };
+    let label = StyleEntry {
+        color: Some(ChartColor::Scheme("bg1".into())),
+        ..StyleEntry::default()
+    };
+    let style = PartStyle {
+        point,
+        label,
+        ..PartStyle::default()
+    };
+    let mut c = chart(ChartKind::Sunburst, &[1.0; 36], style);
+    for name in &mut c.plots[0].series[0].categories {
+        *name = "N".into();
+    }
+    c.format.data_labels = Some(DataLabels {
+        category: true,
+        ..DataLabels::default()
+    });
+    let (cmds, texts) = drawn(&c);
+    let fills: Vec<Rgba> = (cmds.iter())
+        .filter_map(|c| match c {
+            Command::Path {
+                fill: Some(Paint::Solid { color }),
+                ..
+            } => Some(*color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((fills.len(), texts.len()), (36, 36));
+    // The first colour in its six forms.
+    let want = [
+        0x44_72C4, 0x26_4478, 0x69_8ED0, 0x33_5AA1, 0x8F_AADC, 0x20_3864,
+    ];
+    for (k, want) in want.into_iter().enumerate() {
+        let Rgba(r, g, b, _) = fills[k * 6];
+        let [_, wr, wg, wb] = u32::to_be_bytes(want);
+        for (got, want) in [(r, wr), (g, wg), (b, wb)] {
+            assert!(got.abs_diff(want) <= 2, "{k}: {:?}", fills[k * 6]);
+        }
+    }
+    // White on the first, dark where the part is light.
+    assert_eq!(texts[0].1, WHITE);
+    let on = |v: [u8; 3]| ex_style::readable(WHITE, Rgba(v[0], v[1], v[2], 255)).0;
+    assert_eq!(on([0x8B, 0xC1, 0x68]), 255);
+    assert!(on([0xB7, 0xB7, 0xB7]) <= 8 && on([0xFF, 0xC0, 0]) < 0x40);
 }
 
 // A negative value of a funnel has a name but neither bar nor label.

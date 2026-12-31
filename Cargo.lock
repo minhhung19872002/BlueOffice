@@ -534,6 +534,7 @@ dependencies = [
  "base64 0.22.1",
  "bo-crypto",
  "bo-encoding",
+ "bo-formula",
  "bo-model",
  "bo-opc",
  "bo-xlsx",
@@ -888,6 +889,7 @@ dependencies = [
  "bo-docx",
  "bo-drawingml",
  "bo-engine",
+ "bo-formula",
  "bo-layout",
  "bo-math",
  "bo-model",
@@ -928,6 +930,21 @@ dependencies = [
  "subsetter",
  "thiserror 2.0.21",
  "unicode-normalization",
+]
+
+[[package]]
+name = "bo-pdfconv"
+version = "0.1.0"
+dependencies = [
+ "bo-opc",
+ "bo-pdfread",
+ "bo-pptx",
+ "bo-raster",
+ "bo-render",
+ "bo-text",
+ "lopdf",
+ "tiny-skia",
+ "zip",
 ]
 
 [[package]]
@@ -1140,6 +1157,7 @@ dependencies = [
  "bo-ocr",
  "bo-opc",
  "bo-pdf",
+ "bo-pdfconv",
  "bo-pdfread",
  "bo-pptx",
  "bo-raster",

@@ -345,8 +345,8 @@ fn trim_references() {
 fn external_references_parse() {
     // Stored external references parse; without the linked book they evaluate to #REF!.
     for (f, shown) in [
-        ("[1]Sheet1!A1", "'[1]Sheet1'!A1"),
-        ("SUM([2]Data!A1:B2)", "SUM('[2]Data'!A1:B2)"),
+        ("[1]Sheet1!A1", "[1]Sheet1!A1"),
+        ("SUM([2]Data!A1:B2)", "SUM([2]Data!A1:B2)"),
     ] {
         let e = bo_formula::parse(f).unwrap();
         assert_eq!(bo_formula::format(&e), shown);

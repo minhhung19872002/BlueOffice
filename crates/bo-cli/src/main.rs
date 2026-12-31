@@ -1813,7 +1813,9 @@ fn show_gif(engine: &mut Engine) -> Result<Vec<u8>, Box<dyn std::error::Error>> 
     )
 }
 
-/// Spreadsheet output via `SheetEngine` (`sheet` is 1-based for CSV).
+/// Spreadsheet output via `SheetEngine` (`sheet` is 1-based for CSV). `BLUEOFFICE_SCREEN_DPI`
+/// lays pages out as printed from a screen of that many dots an inch, which the desktop apps and
+/// the reference take from the PC (default: the one the file was saved on).
 fn sheet_convert(
     bytes: &[u8],
     name: &str,
@@ -1822,6 +1824,11 @@ fn sheet_convert(
     pdf: bo_pdf::ExportChoices,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut engine = local_clock(bo_engine::SheetEngine::with_bundled_fonts());
+    let dpi = std::env::var("BLUEOFFICE_SCREEN_DPI").ok();
+    let dpi = dpi.and_then(|v| v.parse::<f64>().ok());
+    if let Some(dpi) = dpi.filter(|d| (72.0..=768.0).contains(d)) {
+        engine.set_display_scale(Some(dpi / 72.0));
+    }
     engine.open(bytes, name)?;
     Ok(match to {
         "pdf" if pdf == bo_pdf::ExportChoices::default() => engine.export_pdf()?,

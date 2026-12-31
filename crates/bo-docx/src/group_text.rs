@@ -34,7 +34,7 @@ fn child<'a>(el: &'a mut XmlElement, name: &str, first: bool) -> &'a mut XmlElem
     match &mut el.children[at] {
         XmlNode::Element(e) => e,
         // `at` is the place of an element.
-        _ => unreachable!("an element was found or put in here"),
+        XmlNode::Text(_) => unreachable!("an element was found or put in here"),
     }
 }
 
@@ -200,11 +200,13 @@ mod tests {
 
     #[test]
     fn grouped_text_has_what_its_styles_give() {
-        let mut doc = Document::default();
-        doc.default_run = RunProps {
-            font: Some("Arial".into()),
-            size: Some(HalfPoints(26)),
-            ..RunProps::default()
+        let mut doc = Document {
+            default_run: RunProps {
+                font: Some("Arial".into()),
+                size: Some(HalfPoints(26)),
+                ..RunProps::default()
+            },
+            ..Document::default()
         };
         doc.styles.styles = vec![
             style(

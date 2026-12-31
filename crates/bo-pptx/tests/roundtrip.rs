@@ -292,3 +292,12 @@ fn notes_slides_use_the_notes_master_of_the_deck() {
     let saved = read_pptx(&write_pptx(&deck).unwrap()).unwrap();
     assert_eq!(masters(&saved), before);
 }
+
+/// Text of a deck keeps the lines of slides: only a drawing of a document has those of its
+/// document (`Presentation::document`), and no deck says it is one.
+#[test]
+fn no_deck_is_a_drawing_of_a_document() {
+    for (name, data) in corpus() {
+        assert!(!read_pptx(&data).unwrap().document, "{name}");
+    }
+}

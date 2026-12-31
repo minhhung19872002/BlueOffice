@@ -630,6 +630,10 @@ impl Writer<'_> {
         if s.underline {
             o.push_str(r#"<w:u w:val="single"/>"#);
         }
+        if let Some(b) = s.frame {
+            // §17.3.2.4
+            let _ = write!(o, r#"<w:bdr {} w:space="0"/>"#, line(b));
+        }
         match s.script {
             1 => o.push_str(r#"<w:vertAlign w:val="superscript"/>"#),
             -1 => o.push_str(r#"<w:vertAlign w:val="subscript"/>"#),

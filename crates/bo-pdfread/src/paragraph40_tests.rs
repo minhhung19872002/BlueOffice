@@ -208,3 +208,47 @@ fn a_joined_paragraph_keeps_its_looks() {
     assert_eq!(plain(end + 5), plain(0));
     assert_eq!(drawn(&mut doc).len(), 1);
 }
+
+#[test]
+fn a_typed_paragraph_end_leaves_the_space_of_the_others() {
+    // Lines 12 apart, paragraphs 18.
+    let mut doc = page(
+        "BT /F1 10 Tf 12 TL 20 270 Td (The quick brown fox jumps over) Tj \
+         T* (the lazy dog and keeps on.) Tj 0 -18 Td (A second paragraph follows it) Tj \
+         T* (in the same column.) Tj 0 -18 Td (And one more of these comes) Tj \
+         T* (at the end.) Tj ET",
+    );
+    let top = |doc: &mut PdfDocument, start: &str| {
+        let objs = doc.page_objects(0).expect("objects");
+        let o = objs.iter().find(|o| o.text.starts_with(start));
+        o.expect("the text").bbox[1]
+    };
+    let last = top(&mut doc, "And one");
+    let mut e = edit(&mut doc, "A second");
+    let n = e.text.len();
+    e.insert(n, "\n");
+    doc.block_edit_update(&mut e).expect("updates");
+    // The caret stands where the next letter goes.
+    let caret = e.caret_box(n + 1);
+    e.insert(n + 1, "New words");
+    doc.block_edit_update(&mut e).expect("updates");
+    assert_eq!(e.lines, 3);
+    let y = |i: usize| e.char_boxes[i][3];
+    assert!(
+        (y(n + 1) - y(n - 1) - 18.0).abs() < 0.3,
+        "{}",
+        y(n + 1) - y(n - 1)
+    );
+    assert!((caret[3] - y(n + 1)).abs() < 0.3, "{caret:?}");
+    // What follows moves by as much.
+    let moved = top(&mut doc, "And one") - last;
+    assert!((moved - 18.0).abs() < 0.3, "{moved}");
+    // The last paragraph of a box takes the space above it.
+    doc.end_block_edit(&e);
+    let mut e = edit(&mut doc, "And one");
+    let n = e.text.len();
+    e.insert(n, "\nx");
+    doc.block_edit_update(&mut e).expect("updates");
+    let step = e.char_boxes[n + 1][3] - e.char_boxes[n - 1][3];
+    assert!((step - 18.0).abs() < 0.3, "{step}");
+}

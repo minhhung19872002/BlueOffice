@@ -102,6 +102,7 @@ impl VLine {
 /// Text of a page by lines, in content order.
 pub(crate) fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
     let mut out: Vec<VLine> = Vec::new();
+    let rules = RuledLines::of(objs);
     for l in crate::text_lines(objs) {
         let Some((full, origin)) = l.ids.first().and_then(|&i| run_frame(&objs[i].rec)) else {
             continue;
@@ -117,6 +118,12 @@ pub(crate) fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
                 && (origin.1 - v.baseline).abs() < 0.2 * em
                 && gap > -0.3 * em
                 && gap < 1.5 * em
+                && !rules.between_words(
+                    v.bbox[2],
+                    l.bbox[0],
+                    f32::midpoint(l.bbox[1], l.bbox[3]),
+                    em,
+                )
             {
                 if gap > 0.2 * em && !v.text.ends_with(' ') && !l.text.starts_with(' ') {
                     v.text.push(' ');
@@ -260,9 +267,14 @@ const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 /// Group the text of a page into paragraph blocks (content order).
 pub fn text_blocks(objs: &[PageObject]) -> Vec<TextBlock> {
     let mut groups: Vec<Vec<VLine>> = Vec::new();
+    let rules = RuledLines::of(objs);
+    let parted = |g: &[VLine], n: &VLine| {
+        g.last()
+            .is_some_and(|l| rules.between_texts(l.bbox, n.bbox, n.size.max(1.0)))
+    };
     for v in visual_lines(objs) {
         match groups.last_mut() {
-            Some(g) if continues(g, &v) => g.push(v),
+            Some(g) if continues(g, &v) && !parted(g, &v) => g.push(v),
             _ => groups.push(vec![v]),
         }
     }
@@ -417,6 +429,9 @@ pub struct BlockEdit {
     pub bbox: [f32; 4],
     /// Baseline-to-baseline distance (page points).
     pub pitch: f32,
+    /// Space a typed paragraph end adds below its line: what the paragraphs around this one
+    /// have between them (page points).
+    pub(crate) after: f32,
     /// Number of lines after the last layout.
     pub lines: usize,
     /// Top-left of the first line's baseline (page points).
@@ -456,7 +471,8 @@ impl BlockEdit {
         let b = self.char_boxes[n - 1];
         if self.text[n - 1] == '\n' {
             // Start of the empty line after a typed break.
-            let (dx, dy) = (self.pitch * self.v.0, self.pitch * self.v.1);
+            let d = self.pitch + self.after;
+            let (dx, dy) = (d * self.v.0, d * self.v.1);
             let x = self.origin.0 + self.indent * self.u.0 + dx;
             return [x, b[1] + dy, x, b[3] + dy];
         }
@@ -891,6 +907,7 @@ impl PdfDocument {
             line_of,
             bbox: block.bbox,
             pitch,
+            after: 0.0,
             lines: block.lines,
             origin,
             width,
@@ -1153,9 +1170,16 @@ impl PdfDocument {
                 }
             }
         }
+        // How far each line is below the first.
+        let mut down = Vec::with_capacity(lines.len());
+        let mut d = 0.0;
+        for l in &lines {
+            down.push(d);
+            d += e.pitch + if l.2 { e.after } else { 0.0 };
+        }
         // Boxes.
         let at = |e: &BlockEdit, x: f32, line: usize| {
-            let d = line as f32 * e.pitch;
+            let d = down[line];
             (
                 e.origin.0 + x * e.u.0 + d * e.v.0,
                 e.origin.1 + x * e.u.1 + d * e.v.1,

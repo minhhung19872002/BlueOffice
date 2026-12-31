@@ -196,7 +196,9 @@ fn decode_png(bytes: &[u8]) -> Option<print::PrintPage> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
+    // A few bytes can declare a picture of gigabytes.
+    let size = reader.output_buffer_size().filter(|n| *n <= 800_000_000)?;
+    let mut buf = vec![0; size];
     let info = reader.next_frame(&mut buf).ok()?;
     buf.truncate(info.buffer_size());
     let n = match info.color_type {

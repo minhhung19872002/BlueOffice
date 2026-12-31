@@ -226,7 +226,8 @@ fn free_form(l: &Layout, b: &mut Bits<'_>) -> Vec<Tri> {
 }
 
 fn lattice(l: &Layout, b: &mut Bits<'_>, per_row: usize) -> Vec<Tri> {
-    if per_row < 2 {
+    // A net of one row draws nothing.
+    if per_row < 2 || per_row > MAX_TRIANGLES {
         return Vec::new();
     }
     let mut rows: Vec<Vec<Vertex>> = Vec::new();

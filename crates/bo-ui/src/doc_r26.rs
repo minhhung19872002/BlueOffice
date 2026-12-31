@@ -77,36 +77,7 @@ fn mods(m: Mods) -> M {
     }
 }
 
-/// Alt+X: the hex code before `end` of `text` (up to 6 digits, an optional `U+` before them)
-/// as its character, or the character before `end` as 4+ upper-case hex digits — as the
-/// reference's ToggleCharacterCode (measured: "é" → "00E9", "1e9" → "ǩ", "U+00e9" → "é").
-pub(crate) fn toggle_code(text: &str, end: usize) -> Option<(usize, String)> {
-    let before = text.get(..end)?;
-    let digits: String = before
-        .chars()
-        .rev()
-        .take_while(char::is_ascii_hexdigit)
-        .take(6)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    if !digits.is_empty() {
-        if let Some(c) = u32::from_str_radix(&digits, 16)
-            .ok()
-            .filter(|v| *v >= 0x20)
-            .and_then(char::from_u32)
-        {
-            let mut start = end - digits.len();
-            if before[..start].ends_with("U+") || before[..start].ends_with("u+") {
-                start -= 2;
-            }
-            return Some((start, c.to_string()));
-        }
-    }
-    let c = before.chars().next_back()?;
-    Some((end - c.len_utf8(), format!("{:04X}", u32::from(c))))
-}
+pub(crate) use bo_edit::toggle_code;
 
 /// Keys the Outline view leaves to the window: its level / expand / first-line keys
 /// (Alt+Shift+A, L, 1–9, +, -), the view keys (Ctrl+Alt+P / O / N) and zoom (Ctrl+= / - / 0).

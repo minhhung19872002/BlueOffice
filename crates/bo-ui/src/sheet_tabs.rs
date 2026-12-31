@@ -150,11 +150,12 @@ impl SheetWindow {
                 if (x - d.x0).abs() < self.px(4.0) && d.to.is_none() {
                     return Some(false);
                 }
-                // Insertion point: before the first tab whose middle is right of the pointer.
+                // Insertion point: before the first tab whose middle is behind the pointer.
+                let rtl = self.view.rtl();
                 let to = self
                     .tab_rects
                     .iter()
-                    .position(|(_, tx, tw)| x < tx + tw / 2.0)
+                    .position(|(_, tx, tw)| (x < tx + tw / 2.0) != rtl)
                     .unwrap_or(self.tab_rects.len());
                 if let Some(t) = self.tab_drag.as_mut() {
                     t.to = Some(to);
@@ -660,11 +661,13 @@ impl SheetWindow {
             }
         }
         if let Some(TabDrag { to: Some(slot), .. }) = self.tab_drag {
+            let rtl = self.view.rtl();
+            let (start, end) = if rtl { (1.0, 0.0) } else { (0.0, 1.0) };
             let x = self
                 .tab_rects
                 .get(slot)
-                .map(|t| t.1)
-                .or_else(|| self.tab_rects.last().map(|t| t.1 + t.2))
+                .map(|t| t.1 + start * t.2)
+                .or_else(|| self.tab_rects.last().map(|t| t.1 + end * t.2))
                 .unwrap_or(0.0);
             let k = self.px(4.0);
             p.path(

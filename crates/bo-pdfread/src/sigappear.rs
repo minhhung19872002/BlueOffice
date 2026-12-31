@@ -119,6 +119,9 @@ pub(crate) fn advance(face: &ttf_parser::Face<'_>, text: &str, size: f32) -> f32
         .sum()
 }
 
+/// Largest picture of a signature.
+const MAX_PIXELS: usize = 1 << 26;
+
 /// Decode a PNG or JPEG into 8-bit RGB on white.
 pub fn picture_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if bytes.starts_with(&[0xff, 0xd8]) {
@@ -127,18 +130,22 @@ pub fn picture_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
             zune_jpeg::zune_core::options::DecoderOptions::default()
                 .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGB),
         );
+        d.decode_headers().map_err(|e| format!("JPEG: {e:?}"))?;
+        if d.dimensions().is_none_or(|(w, h)| w * h > MAX_PIXELS) {
+            return Err("the picture is too large".into());
+        }
         let px = d.decode().map_err(|e| format!("JPEG: {e:?}"))?;
         let (w, h) = d.dimensions().ok_or("JPEG size")?;
         return Ok((w as u32, h as u32, px));
     }
     let dec = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG size")?];
+    let mut buf = crate::objects::png_room(&reader)?;
     let frame = reader
         .next_frame(&mut buf)
         .map_err(|e| format!("PNG: {e}"))?;
     let (w, h) = (frame.width as usize, frame.height as usize);
-    if w == 0 || h == 0 || w * h > 1 << 26 || frame.bit_depth != png::BitDepth::Eight {
+    if w == 0 || h == 0 || w * h > MAX_PIXELS || frame.bit_depth != png::BitDepth::Eight {
         return Err("PNG: only 8-bit pictures".into());
     }
     let line = frame.line_size;
@@ -291,6 +298,18 @@ mod tests {
             .filter_map(|t| t.parse::<f32>().ok())
             .collect();
         assert!(nums.iter().all(|v| *v >= -1.0 && *v <= 201.0));
+    }
+
+    #[test]
+    fn a_picture_that_declares_gigabytes_is_refused() {
+        // 65 500 × 65 500 pixels in some bytes.
+        let png = crate::objects::huge_png();
+        assert!(picture_rgb(&png).is_err());
+        assert!(signature_appearance(100.0, 40.0, "A", &["x".into()], Some(&png)).is_err());
+        let mut jpeg = b"\xff\xd8\xff\xc0\0\x11\x08\x3f\xff\x3f\xff\x03".to_vec();
+        jpeg.extend(b"\x01\x11\0\x02\x11\0\x03\x11\0\xff\xda\0\x0c\x03\x01\0\x02\0\x03\0\0\x3f\0");
+        jpeg.extend([0; 40]);
+        assert!(picture_rgb(&jpeg).is_err());
     }
 
     #[test]

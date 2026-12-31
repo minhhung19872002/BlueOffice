@@ -164,6 +164,14 @@ impl BlockEdit {
             let margin = x0.clamp(0.0, 36.0);
             (margin, (page - margin).max(x1))
         };
+        // Not over the sides of a table cell.
+        let (left, right) = crate::rules41::RuledLines::of(objs).beside(self.bbox);
+        if let Some(x) = left {
+            l = l.max((x + 0.3 * em).min(x0));
+        }
+        if let Some(x) = right {
+            r = r.min((x - 0.3 * em).max(x1));
+        }
         // Not into the text beside it.
         for o in objs {
             let b = o.bbox;

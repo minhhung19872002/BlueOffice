@@ -197,6 +197,17 @@ fn png_bytes(w: u32, h: u32) -> Vec<u8> {
 }
 
 #[test]
+fn a_png_that_declares_gigabytes_is_not_placed() {
+    let huge = crate::objects::huge_png();
+    let mut doc = open(objects_pdf(0));
+    let r = [10.0, 10.0, 70.0, 70.0];
+    assert!(doc.add_image(0, r, NewImage(&huge)).is_err());
+    // The document is as it was, and takes the next one.
+    doc.add_image(0, r, NewImage(&png_bytes(4, 3)))
+        .expect("adds");
+}
+
+#[test]
 fn add_text_add_and_replace_images() {
     let mut doc = open(objects_pdf(90));
     // Rotated page: shown 200 × 300.

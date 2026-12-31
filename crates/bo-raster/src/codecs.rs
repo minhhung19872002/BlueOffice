@@ -205,7 +205,11 @@ pub fn decode_gif(b: &[u8]) -> Option<Rgba> {
                     data.extend_from_slice(b.get(i..i + n)?);
                     i += n;
                 }
-                let total = (fw as usize).checked_mul(fh as usize)?;
+                let total = u64::from(fw) * u64::from(fh);
+                if total > MAX_PIXELS {
+                    return None;
+                }
+                let total = total as usize;
                 let idx = gif_lzw(&data, min, total);
                 // Interlaced rows come in passes 0,8,…; 4,12,…; 2,6,…; 1,3,…
                 let rows: Vec<u32> = if f & 0x40 != 0 {
@@ -580,8 +584,13 @@ pub fn decode_tiff(b: &[u8]) -> Option<Rgba> {
     let mut tag = std::collections::HashMap::new();
     for k in 0..n.min(512) {
         let e = ifd + 2 + k * 12;
+        // Only those read below.
+        let id = t.u16(e)?;
+        if !(256..=320).contains(&id) {
+            continue;
+        }
         if let Some(v) = t.values(e) {
-            tag.insert(t.u16(e)?, v);
+            tag.insert(id, v);
         }
     }
     let one = |id: u16, d: u32| tag.get(&id).and_then(|v| v.first().copied()).unwrap_or(d);
@@ -597,11 +606,14 @@ pub fn decode_tiff(b: &[u8]) -> Option<Rgba> {
     if one(284, 1) != 1 || !(bps == 1 || bps == 4 || bps == 8) {
         return None;
     }
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return None;
+    }
     let row_bytes = (w as usize * spp as usize * bps as usize).div_ceil(8);
     let mut data = Vec::new();
     for (k, (&o, &c)) in offsets.iter().zip(counts).enumerate() {
         let strip = b.get(o as usize..(o as usize).checked_add(c as usize)?)?;
-        let rows = rps.min(h.saturating_sub(k as u32 * rps)) as usize;
+        let rows = rps.min(h.saturating_sub(k as u32).saturating_mul(rps)) as usize;
         let want = rows * row_bytes;
         let mut s = match comp {
             1 => strip.to_vec(),
@@ -710,6 +722,40 @@ mod tests {
         // Bits LSB first: 100 001 000 101 → 0b00_001_100 = 0x0C, 0b0000_1010 … = 0x0A
         let idx = gif_lzw(&[0x0C, 0x0A], 2, 16);
         assert_eq!(idx, vec![1, 0]);
+    }
+
+    #[test]
+    fn a_tiff_or_gif_that_declares_gigabytes_is_no_picture() {
+        // One strip of one byte; `rows` rows a strip.
+        let tiff = |w: u32, h: u32, rows: u32| {
+            let mut b = b"II*\0\x08\0\0\0".to_vec();
+            let tags = [
+                (256, w),
+                (257, h),
+                (258, 8),
+                (259, 32773),
+                (262, 1),
+                (273, 0),
+                (277, 1),
+                (278, rows),
+                (279, 1),
+            ];
+            b.extend((tags.len() as u16).to_le_bytes());
+            for (id, v) in tags {
+                b.extend(u16::to_le_bytes(id));
+                b.extend(4u16.to_le_bytes());
+                b.extend(1u32.to_le_bytes());
+                b.extend(u32::to_le_bytes(v));
+            }
+            b
+        };
+        assert!(decode(&tiff(10, 10, u32::MAX)).is_some());
+        assert!(decode(&tiff(100_000, 100_000, 100_000)).is_none());
+        assert!(decode(&tiff(u32::MAX, u32::MAX, u32::MAX)).is_none());
+        // A frame larger than the picture it is on.
+        let mut gif = b"GIF89a\x01\0\x01\0\0\0\0".to_vec();
+        gif.extend(b"\x2c\0\0\0\0\xff\xff\xff\xff\0\x02\x01\x0c\0");
+        assert!(decode(&gif).is_none());
     }
 
     #[test]

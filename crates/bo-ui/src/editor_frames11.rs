@@ -8,15 +8,15 @@ use crate::editor_edit::Editing;
 use crate::editor_window::EditTool;
 use crate::reader_view::ReaderView;
 use crate::Painter;
-use bo_pdfread::TextBlock;
+use bo_pdfread::{RuledLines, TextBlock};
 use bo_render::{PathSeg, Rgba};
 
 /// The idle frame colour measured on the reference.
 pub(crate) const FRAME: Rgba = Rgba(0xC0, 0xC0, 0xC0, 255);
 
 /// Text boxes of a page: paragraphs joined down a column while each starts within two lines
-/// (of the larger font size) of the box so far (page points, left, top, right, bottom).
-pub(crate) fn text_boxes(blocks: &[TextBlock]) -> Vec<[f32; 4]> {
+/// (of the larger font size) of the box so far and no ruled line parts them (page points, left, top, right, bottom).
+pub(crate) fn text_boxes(blocks: &[TextBlock], lines: &RuledLines) -> Vec<[f32; 4]> {
     let mut order: Vec<&TextBlock> = blocks
         .iter()
         .filter(|b| !b.text.trim().is_empty())
@@ -29,7 +29,10 @@ pub(crate) fn text_boxes(blocks: &[TextBlock]) -> Vec<[f32; 4]> {
         let joined = boxes.iter_mut().rev().find(|(r, s)| {
             let overlap = b.bbox[0] < r[2] && b.bbox[2] > r[0];
             let gap = b.bbox[1] - r[3];
-            overlap && gap >= -0.25 * size && gap <= 2.0 * s.max(size)
+            overlap
+                && gap >= -0.25 * size
+                && gap <= 2.0 * s.max(size)
+                && !lines.between_texts(*r, b.bbox, size)
         });
         match joined {
             Some((r, s)) => {
@@ -59,7 +62,7 @@ impl Editing {
         let b = v
             .doc_mut()
             .page_objects(i)
-            .map(|o| text_boxes(&bo_pdfread::text_blocks(&o)))
+            .map(|o| text_boxes(&bo_pdfread::text_blocks(&o), &RuledLines::of(&o)))
             .unwrap_or_default();
         if self.frames11.len() > 64 {
             self.frames11.clear();
@@ -140,7 +143,7 @@ mod tests {
             block(180.0, 204.0, 12.0),
             block(300.0, 324.0, 12.0),
         ];
-        let boxes = text_boxes(&blocks);
+        let boxes = text_boxes(&blocks, &RuledLines::default());
         assert_eq!(
             boxes,
             vec![[72.0, 100.0, 400.0, 204.0], [72.0, 300.0, 400.0, 324.0]]
@@ -154,7 +157,10 @@ mod tests {
         right.bbox[2] = 600.0;
         let mut empty = block(140.0, 150.0, 12.0);
         empty.text = " ".into();
-        let boxes = text_boxes(&[block(100.0, 136.0, 12.0), right, empty]);
+        let boxes = text_boxes(
+            &[block(100.0, 136.0, 12.0), right, empty],
+            &RuledLines::default(),
+        );
         assert_eq!(boxes.len(), 2);
     }
 }

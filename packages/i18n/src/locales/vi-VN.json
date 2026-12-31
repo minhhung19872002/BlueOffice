@@ -365,10 +365,6 @@
     "comingLater": "Sẽ có ở phiên bản sau"
   },
   "commands": {
-    "anim": {
-      "copy": "Sao chép hiệu ứng",
-      "paste": "Dán hiệu ứng"
-    },
     "hf": {
       "showText": "Hiện văn bản tài liệu"
     },
@@ -382,6 +378,7 @@
       "addins": "Phần bổ trợ"
     },
     "slide": {
+      "selectAll": "Chọn tất cả",
       "new": "Trang chiếu mới",
       "layout": "Bố cục",
       "duplicate": "Nhân bản trang chiếu",
@@ -727,7 +724,6 @@
       "exportPdfOptions": "Xuất PDF/A, PDF có thẻ…"
     },
     "edit": {
-      "findNext": "Tìm tiếp",
       "blockSelect": "Chọn khối",
       "paste": "Dán",
       "copy": "Sao chép",
@@ -747,7 +743,18 @@
       "selectObjects": "Chọn đối tượng",
       "selectSimilar": "Chọn văn bản cùng định dạng",
       "lastEdit": "Về chỗ sửa trước",
-      "lastEditBack": "Trở lại chỗ sửa trước"
+      "lastEditBack": "Trở lại chỗ sửa trước",
+      "extendSelection": "Mở rộng vùng chọn",
+      "shrinkSelection": "Thu hẹp vùng chọn",
+      "toggleCharCode": "Ký tự ↔ mã",
+      "repeatFind": "Tìm lại",
+      "browseNext": "Trang hoặc kết quả sau",
+      "browsePrevious": "Trang hoặc kết quả trước",
+      "goToWindowStart": "Về đầu cửa sổ",
+      "goToWindowEnd": "Về cuối cửa sổ",
+      "extendToWindowStart": "Chọn tới đầu cửa sổ",
+      "extendToWindowEnd": "Chọn tới cuối cửa sổ",
+      "findNext": "Tìm tiếp"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -836,7 +843,11 @@
       "paragraphSettings": "Thiết lập đoạn văn",
       "objectPane": "Định dạng đối tượng…",
       "sizePane": "Kích thước và vị trí…",
-      "textPane": "Định dạng hiệu ứng chữ…"
+      "textPane": "Định dạng hiệu ứng chữ…",
+      "wordUnderline": "Chỉ gạch chân từ",
+      "hidden": "Văn bản ẩn",
+      "symbolFont": "Phông Symbol",
+      "distribute": "Phân bố"
     },
     "insert": {
       "alignTab": "Chèn tab căn chỉnh",
@@ -912,7 +923,17 @@
       "tableDialog": "Chèn bảng…",
       "copyrightSign": "Chèn ©",
       "registeredSign": "Chèn ®",
-      "trademarkSign": "Chèn ™"
+      "trademarkSign": "Chèn ™",
+      "euroSign": "Ký hiệu euro",
+      "ellipsis": "Dấu ba chấm",
+      "enDash": "Gạch ngang ngắn",
+      "emDash": "Gạch ngang dài",
+      "invertedExclamation": "Dấu chấm than ngược",
+      "invertedQuestion": "Dấu hỏi ngược",
+      "nonBreakingHyphen": "Gạch nối không ngắt",
+      "optionalHyphen": "Gạch nối tuỳ chọn",
+      "tab": "Ký tự tab",
+      "listNumField": "Trường số danh sách"
     },
     "layout": {
       "margins": "Lề",
@@ -1041,7 +1062,9 @@
         "original": "Hiện tài liệu gốc",
         "revised": "Hiện tài liệu đã sửa",
         "both": "Hiện cả hai"
-      }
+      },
+      "editComment": "Sửa chú thích",
+      "replyComment": "Trả lời chú thích"
     },
     "references": {
       "removeToc": "Xoá mục lục",
@@ -1069,7 +1092,8 @@
       "toc": "Mục lục",
       "customToc": "Mục lục tùy chỉnh…",
       "markTocEntry": "Đánh dấu mục cho mục lục",
-      "noteDialog": "Chú thích và chú thích cuối…"
+      "noteDialog": "Chú thích và chú thích cuối…",
+      "goToNote": "Đi tới dấu của chú thích"
     },
     "mailings": {
       "kind": {
@@ -1152,9 +1176,11 @@
       "textDirection": "Xoay chữ",
       "wrap": "Cho chữ bao quanh bảng",
       "modifyStyle": "Sửa kiểu bảng",
-      "newStyle": "Kiểu bảng mới"
+      "newStyle": "Kiểu bảng mới",
+      "selectTable": "Chọn bảng"
     },
     "chart": {
+      "font": "Phông chữ biểu đồ",
       "edit": "Sửa dữ liệu biểu đồ",
       "type": {
         "column": "Đổi thành biểu đồ cột",
@@ -1210,7 +1236,17 @@
       "demote": "Hạ cấp đề mục",
       "bodyText": "Chuyển thành văn bản thường",
       "moveUp": "Đưa lên",
-      "moveDown": "Đưa xuống"
+      "moveDown": "Đưa xuống",
+      "level1": "Hiện đến cấp 1",
+      "level2": "Hiện đến cấp 2",
+      "level3": "Hiện đến cấp 3",
+      "level4": "Hiện đến cấp 4",
+      "level5": "Hiện đến cấp 5",
+      "level6": "Hiện đến cấp 6",
+      "level7": "Hiện đến cấp 7",
+      "level8": "Hiện đến cấp 8",
+      "level9": "Hiện đến cấp 9",
+      "levelAll": "Hiện mọi cấp"
     },
     "object": {
       "insert": "Đối tượng sổ làm việc",
@@ -1258,6 +1294,10 @@
       "savePicture": "Lưu thành ảnh…",
       "setDefault": "Đặt làm mặc định",
       "editPoints": "Sửa điểm"
+    },
+    "anim": {
+      "copy": "Sao chép hiệu ứng",
+      "paste": "Dán hiệu ứng"
     }
   },
   "status": {
@@ -2062,6 +2102,7 @@
       "reference": "Tham chiếu",
       "invalid": "Tham chiếu không hợp lệ"
     },
+    "chartInGroup": "Không chép hoặc cắt riêng được biểu đồ nằm trong nhóm. Chưa có gì được chép.",
     "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
     "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
     "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",
@@ -3182,57 +3223,6 @@
       "fine": "Mảnh",
       "medium": "Vừa",
       "bold": "Đậm"
-    }
-  },
-  "showMenu": {
-    "label": "Menu trình chiếu",
-    "next": "Tiếp",
-    "previous": "Trước",
-    "lastViewed": "Trang vừa xem",
-    "allSlides": "Xem tất cả trang chiếu",
-    "zoomIn": "Phóng to",
-    "zoomOut": "Thu nhỏ",
-    "customShow": "Trình chiếu tuỳ chỉnh",
-    "presenter": "Mở dạng xem người thuyết trình",
-    "screen": "Màn hình",
-    "black": "Màn hình đen",
-    "white": "Màn hình trắng",
-    "ink": "Hiện nét mực",
-    "pointerOptions": "Tuỳ chọn con trỏ",
-    "clearInk": "Xoá mọi nét mực trên trang",
-    "keys": "Phím dùng khi trình chiếu",
-    "pause": "Tạm dừng",
-    "resume": "Tiếp tục",
-    "end": "Kết thúc trình chiếu",
-    "key": {
-      "next": "Hiệu ứng hoặc trang tiếp theo",
-      "previous": "Hiệu ứng hoặc trang trước",
-      "goTo": "Tới trang có số này",
-      "firstLast": "Trang đầu, trang cuối",
-      "nextHidden": "Trang tiếp theo, nếu đang ẩn",
-      "allSlides": "Xem tất cả trang chiếu",
-      "black": "Bật hoặc tắt màn hình đen",
-      "white": "Bật hoặc tắt màn hình trắng",
-      "pause": "Dừng hoặc chạy lại trình chiếu tự động",
-      "pen": "Bút",
-      "highlighter": "Bút dạ quang",
-      "laser": "Điểm sáng laser",
-      "eraser": "Tẩy nét mực",
-      "pointer": "Con trỏ chuột",
-      "clearInk": "Xoá nét mực trên trang này",
-      "ink": "Hiện hoặc ẩn nét mực",
-      "pointerShown": "Hiện hoặc ẩn con trỏ",
-      "zoomIn": "Phóng to hoặc thu nhỏ",
-      "captions": "Bật hoặc tắt phụ đề",
-      "media": "Phát hoặc tạm dừng đoạn phim, âm thanh",
-      "mediaStop": "Dừng đoạn phim, âm thanh",
-      "mediaMark": "Dấu trang trước, sau của đoạn phim",
-      "mediaVolume": "Tăng, giảm âm lượng",
-      "mediaMute": "Bật hoặc tắt tiếng",
-      "mediaSkip": "Lùi, tiến 3 giây",
-      "mediaStep": "Lùi, tiến một phần tư giây rồi tạm dừng",
-      "menu": "Mở menu",
-      "end": "Kết thúc trình chiếu"
     }
   },
   "showTools": {
@@ -5226,7 +5216,9 @@
     "noMatches": "Không tìm thấy người phù hợp",
     "people": "Người để nhắc tên",
     "assignedTo": "Đã giao cho {{name}}",
-    "taskDone": "Đã giao cho {{name}} · hoàn thành"
+    "taskDone": "Đã giao cho {{name}} · hoàn thành",
+    "edit": "Sửa",
+    "save": "Lưu"
   },
   "references": {
     "captionTitle": "Chèn tiêu đề hình/bảng",
@@ -6135,6 +6127,8 @@
       "notice": "Sổ tính này có phần BlueSheet chưa hiển thị được: {{parts}}.",
       "title": "Lưu thiếu một số phần",
       "message": "Tệp lưu ra sẽ không còn các phần này của bản gốc: {{parts}}. Hãy giữ tệp gốc nếu còn cần.",
+      "prompt": "Tệp lưu ra sẽ không có các phần sau của tệp gốc:",
+      "detail": "Tệp gốc giữ nguyên. Vẫn lưu?",
       "conditionalFormats": "định dạng có điều kiện",
       "validation": "kiểm tra dữ liệu nhập",
       "filters": "bộ lọc",
@@ -6147,6 +6141,9 @@
       "tables": "bảng",
       "notes": "ghi chú",
       "macroSheets": "trang macro",
+      "sparklines": "biểu đồ thu nhỏ",
+      "slicers": "slicer",
+      "connections": "kết nối dữ liệu",
       "docNotice": "Tài liệu này có phần BlueDoc chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .docx mới không có các phần này.",
       "pptNotice": "Bản trình chiếu này có phần BlueSlide chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .pptx mới không có các phần này.",
       "pptRecovered": "Tệp này bị hỏng. Các trang chiếu được tìm lại bằng cách dò trong tệp: có thể thiếu nội dung, sai thứ tự, và có cả trang đã bị xoá trước đó. Hãy kiểm tra trước khi chia sẻ tệp.",
@@ -8014,7 +8011,7 @@
     "ok": "Đồng ý",
     "cancel": "Hủy",
     "figuresTitle": "Mục lục hình/bảng",
-    "captionLabel": "Nhãn tiêu đề",
+    "captionLabel": "Nhãn tiêu đề:",
     "includeLabel": "Kèm nhãn và số thứ tự",
     "markEntryTitle": "Đánh dấu mục chỉ mục",
     "main": "Mục chính",
@@ -8029,18 +8026,18 @@
     "markAll": "Đánh dấu tất cả",
     "seeDefault": "Xem ",
     "indexTitle": "Chỉ mục",
-    "columns": "Số cột",
+    "columns": "Số cột:",
     "layout": "Kiểu trình bày",
     "indented": "Thụt lề từng cấp",
     "runIn": "Liền dòng",
     "headings": "Tiêu đề chữ cái",
-    "language": "Thứ tự sắp xếp",
+    "language": "Thứ tự sắp xếp:",
     "vietnamese": "Tiếng Việt",
     "english": "Tiếng Anh",
     "markCitationTitle": "Đánh dấu trích dẫn",
     "long": "Trích dẫn đầy đủ",
     "short": "Trích dẫn rút gọn",
-    "category": "Nhóm",
+    "category": "Nhóm:",
     "toaTitle": "Bảng trích dẫn pháp lý",
     "allCategories": "Tất cả các nhóm",
     "passim": "Ghi “passim” khi có từ năm trang trở lên",
@@ -10312,17 +10309,17 @@
       "modifyNamed": "Sửa {{name}}"
     },
     "selection": {
+      "title": "Chọn đối tượng",
+      "empty": "Trang chiếu này chưa có đối tượng.",
+      "hint": "Đối tượng trên cùng ở đầu danh sách; Ctrl+nhấp để chọn thêm.",
+      "forward": "Đưa lên một lớp",
+      "backward": "Đưa xuống một lớp",
       "showAll": "Hiện tất cả",
       "hideAll": "Ẩn tất cả",
       "show": "Hiện",
       "hide": "Ẩn",
       "rename": "Tên đối tượng",
-      "isHidden": "{{name}} (đang ẩn)",
-      "title": "Chọn đối tượng",
-      "empty": "Trang chiếu này chưa có đối tượng.",
-      "hint": "Đối tượng trên cùng ở đầu danh sách; Ctrl+nhấp để chọn thêm.",
-      "forward": "Đưa lên một lớp",
-      "backward": "Đưa xuống một lớp"
+      "isHidden": "{{name}} (đang ẩn)"
     }
   },
   "script": {
@@ -10841,6 +10838,16 @@
     }
   },
   "contextMenu": {
+    "search": "Tìm trong các menu",
+    "pasteHeading": "Tuỳ chọn dán:",
+    "menu_chartData": "Sửa dữ liệu",
+    "menu_changePicture": "Đổi ảnh",
+    "picture_fromFile": "Từ tệp…",
+    "picture_fromClipboard": "Từ bảng tạm",
+    "picture_fromIcon": "Từ biểu tượng…",
+    "table_selectTable": "Chọn bảng",
+    "chart_formatPart": "Định dạng {{part}}…",
+    "quickBar": "Thanh công cụ hình",
     "review_newComment": "Chú thích mới",
     "fields_edit": "Sửa trường…",
     "shape_formatPane": "Định dạng hình…",
@@ -10850,8 +10857,6 @@
     "tabColor": "Màu tab…",
     "spelling": "Gợi ý chính tả",
     "menu_tableInsert": "Chèn",
-    "menu_tableDelete": "Xoá",
-    "menu_tableSelect": "Chọn",
     "menu_autoFit": "Tự động khít",
     "menu_front": "Đưa lên trước",
     "menu_back": "Đưa ra sau",
@@ -10875,6 +10880,29 @@
     "picture_altText": "Sửa văn bản thay thế…",
     "picture_sizeDialog": "Kích thước và vị trí…",
     "picture_adjust": "Định dạng ảnh…",
+    "references_updateFields": "Cập nhật trường",
+    "fields_toggleOne": "Bật/tắt mã trường",
+    "references_noteDialog": "Tuỳ chọn chú thích…",
+    "editHeader": "Sửa đầu trang",
+    "editFooter": "Sửa chân trang",
+    "format_defineList": "Chỉnh thụt lề danh sách…",
+    "format_continueNumbering": "Đánh số tiếp",
+    "format_setNumberingValue": "Đặt giá trị đánh số…",
+    "review_accept": "Chấp nhận thay đổi",
+    "review_reject": "Từ chối thay đổi",
+    "review_trackChanges": "Theo dõi thay đổi",
+    "review_readAloud": "Đọc to",
+    "review_editComment": "Sửa chú thích",
+    "review_replyComment": "Trả lời chú thích",
+    "review_deleteComment": "Xoá chú thích",
+    "review_resolveComment": "Đánh dấu chú thích đã xong",
+    "references_goToNote": "Đi tới cước chú",
+    "references_goToEndnote": "Đi tới chú thích cuối",
+    "insert_dropCap": "Chữ hoa đầu đoạn…",
+    "table_textDirection": "Hướng chữ",
+    "format_bordersDialog": "Viền và tô nền…",
+    "review_reopenComment": "Mở lại chú thích",
+    "menu_tableSelect": "Chọn",
     "picture_change": "Đổi ảnh…",
     "slide_cut": "Cắt",
     "slide_copy": "Sao chép",
@@ -10882,10 +10910,7 @@
     "slide_duplicate": "Nhân bản slide",
     "slide_delete": "Xoá slide",
     "section_add": "Thêm phần",
-    "show_fromCurrent": "Trình chiếu",
-    "references_updateFields": "Cập nhật trường",
-    "fields_toggleOne": "Bật/tắt mã trường",
-    "references_noteDialog": "Tuỳ chọn chú thích…"
+    "show_fromCurrent": "Trình chiếu"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",
@@ -11797,6 +11822,7 @@
     "comments": "Bình luận",
     "fit": "Vừa trang chiếu với cửa sổ",
     "edit": "Sửa",
+    "extending": "Mở rộng vùng chọn",
     "point": "Chỉ ô",
     "select": {
       "extend": "Mở rộng vùng chọn",
@@ -12393,6 +12419,7 @@
       "insert": "Chèn bảng"
     },
     "font": {
+      "theme": "Phông của chủ đề",
       "title": "Phông chữ",
       "face": "Phông",
       "style": "Kiểu",
@@ -26657,6 +26684,57 @@
     "timesheet": {
       "name": "Bảng chấm công tuần",
       "description": "Giờ làm, giờ nghỉ và tiền công một tuần."
+    }
+  },
+  "showMenu": {
+    "label": "Menu trình chiếu",
+    "next": "Tiếp",
+    "previous": "Trước",
+    "lastViewed": "Trang vừa xem",
+    "allSlides": "Xem tất cả trang chiếu",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "customShow": "Trình chiếu tuỳ chỉnh",
+    "presenter": "Mở dạng xem người thuyết trình",
+    "screen": "Màn hình",
+    "black": "Màn hình đen",
+    "white": "Màn hình trắng",
+    "ink": "Hiện nét mực",
+    "pointerOptions": "Tuỳ chọn con trỏ",
+    "clearInk": "Xoá mọi nét mực trên trang",
+    "keys": "Phím dùng khi trình chiếu",
+    "pause": "Tạm dừng",
+    "resume": "Tiếp tục",
+    "end": "Kết thúc trình chiếu",
+    "key": {
+      "next": "Hiệu ứng hoặc trang tiếp theo",
+      "previous": "Hiệu ứng hoặc trang trước",
+      "goTo": "Tới trang có số này",
+      "firstLast": "Trang đầu, trang cuối",
+      "nextHidden": "Trang tiếp theo, nếu đang ẩn",
+      "allSlides": "Xem tất cả trang chiếu",
+      "black": "Bật hoặc tắt màn hình đen",
+      "white": "Bật hoặc tắt màn hình trắng",
+      "pause": "Dừng hoặc chạy lại trình chiếu tự động",
+      "pen": "Bút",
+      "highlighter": "Bút dạ quang",
+      "laser": "Điểm sáng laser",
+      "eraser": "Tẩy nét mực",
+      "pointer": "Con trỏ chuột",
+      "clearInk": "Xoá nét mực trên trang này",
+      "ink": "Hiện hoặc ẩn nét mực",
+      "pointerShown": "Hiện hoặc ẩn con trỏ",
+      "zoomIn": "Phóng to hoặc thu nhỏ",
+      "captions": "Bật hoặc tắt phụ đề",
+      "media": "Phát hoặc tạm dừng đoạn phim, âm thanh",
+      "mediaStop": "Dừng đoạn phim, âm thanh",
+      "mediaMark": "Dấu trang trước, sau của đoạn phim",
+      "mediaVolume": "Tăng, giảm âm lượng",
+      "mediaMute": "Bật hoặc tắt tiếng",
+      "mediaSkip": "Lùi, tiến 3 giây",
+      "mediaStep": "Lùi, tiến một phần tư giây rồi tạm dừng",
+      "menu": "Mở menu",
+      "end": "Kết thúc trình chiếu"
     }
   },
   "sheetKeys": {

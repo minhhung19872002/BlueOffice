@@ -810,7 +810,9 @@ pub(crate) fn read(doc: &mut PdfDocument, index: usize) -> Result<(Raw, Page), S
     let (mut level, turned): (Vec<_>, Vec<_>) = shown
         .into_iter()
         .partition(|c| c.dir[0] > 0.0 && c.dir[1].abs() < 0.03 * c.dir[0]);
+    let at: Vec<Rect> = level.iter().map(|c| c.rect).collect();
     recognised(&mut level, doc.fonts());
+    crate::weight::heavy(&mut level, &at, &raw.pics, &page);
     let hidden = level
         .iter()
         .filter(|c| c.look.as_ref().is_some_and(|l| l.hidden))

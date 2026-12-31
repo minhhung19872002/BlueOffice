@@ -330,6 +330,15 @@ fn the_button_of_an_item_collapses_it() {
         None,
         "an innermost item has none"
     );
+    // On a page too, where the cells stand elsewhere.
+    w.view_mut().set_page_layout(true, true);
+    let b = w.view().cell_box(at.0, at.1).expect("cell on a page");
+    let y = f32::midpoint(b[1], b[3]);
+    let point = w.view().cell_point(at.0, at.1);
+    assert_eq!(w.view().cell_under(b[0] + 1.0, y), Some(at));
+    assert_eq!(w.drill_button_at(b[0] + 7.0 * point, y), Some(at));
+    assert_eq!(w.drill_button_at(b[2] - 2.0, y), None);
+    w.view_mut().set_page_layout(false, true);
     assert!(w.drill_press(at), "{}", w.status);
     assert!(column(&w, 0).len() < before);
     assert!(w.drill_press(at));

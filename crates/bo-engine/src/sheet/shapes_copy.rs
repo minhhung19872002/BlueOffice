@@ -2,6 +2,7 @@
 //! (ECMA-376 Part 1, §20.5.2.33 anchors). A copy names its images, so it can be put on another
 //! sheet or into another workbook.
 
+use super::clip_data::ChartSource;
 use super::cmd::Recalc;
 use super::drawing_insert::image_ext;
 use super::shape_arrange::{chart_link, place_chart, Picks};
@@ -124,6 +125,9 @@ impl CopiedChart {
 #[derive(Debug, Serialize, Deserialize)]
 struct Clip {
     shapes: Vec<Copied>,
+    /// What their charts read, for another workbook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<ChartSource>,
 }
 
 /// The image parts an element names.
@@ -228,7 +232,7 @@ impl SheetEngine {
 
     /// Puts copies on the sheet, each where its place says.
     pub(super) fn put_copies(&mut self, sheet: usize, copies: &[Copied]) -> Result<()> {
-        self.add_copies(sheet, copies, [0.0, 0.0], false)
+        self.add_copies(sheet, copies, [0.0, 0.0], false, None)
             .map(|_| ())
     }
 
@@ -236,6 +240,7 @@ impl SheetEngine {
         let list = self.copied(sheet, picks)?;
         Ok(Clip {
             shapes: list.into_iter().map(|(_, _, copy)| copy).collect(),
+            source: None,
         })
     }
 
@@ -291,14 +296,27 @@ impl SheetEngine {
         Ok(list)
     }
 
-    /// Objects `picks` as text for a clipboard; `cut` takes them away.
+    /// Objects `picks` as text for a clipboard; `cut` takes them away. `name`: the file they
+    /// are of, for charts pasted into another workbook.
     pub(super) fn copy_shapes(
         &mut self,
         sheet: usize,
         picks: Picks<'_>,
         cut: bool,
+        name: Option<&str>,
     ) -> Result<Value> {
-        let clip = self.clip(sheet, picks)?;
+        let mut clip = self.clip(sheet, picks)?;
+        if let Some(name) = name {
+            // With the values the cells have now, not those of the file.
+            for c in clip.shapes.iter_mut().flat_map(|s| &mut s.charts) {
+                let now = self.live_chart(sheet, &c.chart);
+                if now != c.chart {
+                    c.chart = Chart { dirty: true, ..now };
+                }
+            }
+            let wb = self.wb()?;
+            clip.source = ChartSource::of(wb, &wb.sheets[sheet].name, name, &clip.shapes);
+        }
         let data = serde_json::to_string(&clip).map_err(|e| bad(&e.to_string()))?;
         // What another program pastes: the texts of the shapes, else their names.
         let read = |f: &dyn Fn(&XmlElement) -> Option<String>| -> String {
@@ -358,6 +376,7 @@ impl SheetEngine {
         sheet: usize,
         data: &str,
         at: Option<[u32; 2]>,
+        foreign: bool,
     ) -> Result<Value> {
         let clip: Clip = serde_json::from_str(data).map_err(|_| bad("not objects of a sheet"))?;
         let ok = |s: &Copied| {
@@ -386,7 +405,8 @@ impl SheetEngine {
         let by = at.map_or([0.0, 0.0], |[r, c]| {
             [geom.col_x(c) - left, geom.row_y(r) - top]
         });
-        self.add_copies(sheet, &clip.shapes, by, true)
+        let source = clip.source.as_ref().filter(|_| foreign);
+        self.add_copies(sheet, &clip.shapes, by, true, source)
     }
 
     /// Every object of sheet `from` at its place on sheet `to`, a copy of that sheet.
@@ -404,7 +424,7 @@ impl SheetEngine {
             charts: &charts,
         };
         let clip = self.clip(from, picks)?;
-        self.add_copies(to, &clip.shapes, [0.0, 0.0], false)?;
+        self.add_copies(to, &clip.shapes, [0.0, 0.0], false, None)?;
         Ok(())
     }
 
@@ -419,7 +439,8 @@ impl SheetEngine {
             return Err(bad("bad distance"));
         }
         let clip = self.clip(sheet, picks)?;
-        self.add_copies(sheet, &clip.shapes, by.unwrap_or_default(), by.is_none())
+        let step = by.is_none();
+        self.add_copies(sheet, &clip.shapes, by.unwrap_or_default(), step, None)
     }
 
     fn add_copies(
@@ -428,6 +449,7 @@ impl SheetEngine {
         shapes: &[Copied],
         [dx, dy]: [f64; 2],
         step: bool,
+        source: Option<&ChartSource>,
     ) -> Result<Value> {
         let geom: SheetGeometry = self.geometry(sheet)?.clone();
         let ws = self.sheet(sheet)?;
@@ -451,6 +473,7 @@ impl SheetEngine {
             let not = || bad("not objects of a sheet");
             let mut added = Vec::new();
             let mut charts = Vec::new();
+            let before = wb.sheets[sheet].charts.len();
             for s in shapes {
                 if s.xml.is_empty() {
                     let copy = s.charts.first().ok_or_else(not)?;
@@ -503,6 +526,11 @@ impl SheetEngine {
                 added.push(ws.shape_groups.len());
                 ws.shape_groups.push(g);
                 bo_xlsx::group::link_charts(ws, &key);
+            }
+            if let Some(source) = source {
+                let mut all = std::mem::take(&mut wb.sheets[sheet].charts);
+                source.relink(wb, all.get_mut(before..).unwrap_or_default());
+                wb.sheets[sheet].charts = all;
             }
             Ok(json!({ "indexes": added, "charts": charts }))
         })

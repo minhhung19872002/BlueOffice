@@ -1399,3 +1399,20 @@ Hai trang một tờ hiện thẳng đứng; trên giấy ngang hai trang đứn
 | Ảnh chụp có bóng | 0,0 | 0,2 | 0,7 | 20 / 21,9 / 27,3 |
 
 Các trang này tự tạo, không phải bản quét thật. Ảnh: `pdf40-*.png`.
+
+## Vòng 41 (2026-12-31): kích thước ghi trong tệp, khung chữ trong bảng, khoảng cách đoạn
+
+**Kích thước ảnh ghi trong tệp.** Vài byte có thể khai một ảnh hàng chục GB. Nay kiểm trước khi xin bộ nhớ:
+
+- PNG chèn vào trang, vào chữ ký, và PNG lúc in: tối đa 200 triệu điểm ảnh hoặc 800 MB. JPEG của chữ ký: 67 triệu.
+- JPEG 2000: số thành phần, số ô, số khối mã, số kênh của bảng màu. JBIG2: từng vùng, tổng các vùng, lưới halftone. Kích thước từng ký hiệu JBIG2 nằm trong dữ liệu nén nên chưa kiểm được trước.
+- TIFF và GIF từ máy quét: 64 triệu điểm ảnh, kiểm trước khi giải nén từng dải.
+- CCITT, ảnh trong dòng, SMask đã có giới hạn từ trước. Mỗi loại sửa có thử nghiệm với tệp độc hại.
+
+**Sửa chữ trong bảng.** Đường kẻ nay ngắt dòng, đoạn và khung: mỗi ô một khung, tiêu đề ở trên bảng có khung riêng. Đường kẻ vẽ từng ô hay vẽ một nét đều được; gạch chân không ngắt đoạn.
+
+**Enter trong đoạn.** Đoạn mới cách đoạn cũ bằng khoảng cách của các đoạn quanh nó; phần bên dưới dời theo. Dòng ngắt cố ý (tiêu đề giữa, địa chỉ) không thêm khoảng cách.
+
+**PDF sang Word.** Khoảng trống sau số đề mục giữ bằng tab; dòng đậm của bản quét nhận ra từ độ dày nét chữ trong ảnh (cần từ 20 điểm ảnh một cỡ chữ); trường điền giữ khung và độ rộng.
+
+Vòng này chỉ kiểm bằng thử nghiệm tự động, chưa xem trên cửa sổ thật hay trong Word.

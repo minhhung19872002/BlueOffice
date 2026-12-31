@@ -16,8 +16,8 @@ use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_formula::{format, parse, same_name, Expr, SheetRef};
 use bo_model::sheet::{
-    Cell, CellRange, CellRef, CellValue, DefinedName, ExternalLink, RowInfo, Table, Workbook,
-    Worksheet, MAX_COLS, MAX_ROWS,
+    Cell, CellRange, CellRef, CellValue, Chart, DefinedName, ExternalLink, RowInfo, Table,
+    Workbook, Worksheet, MAX_COLS, MAX_ROWS,
 };
 use bo_sheet::line_copy::Lines;
 use bo_sheet::merged::{overlaps, within};
@@ -899,6 +899,48 @@ impl Linker<'_> {
         };
         self.numbers[n] = Some(number);
         Some(format!("[{number}]{}", known.name))
+    }
+}
+
+/// The workbook charts copied alone are of, for another workbook: they go on reading its cells
+/// as a link (§18.14.7 `externalBook`), as charts copied with their cells do.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ChartSource {
+    links: Vec<LinkedBook>,
+}
+
+impl ChartSource {
+    /// Of `objects` of the sheet `own` of `wb`, a file called `name`; `None` without charts.
+    pub(super) fn of(
+        wb: &Workbook,
+        own: &str,
+        name: &str,
+        objects: &[Copied],
+    ) -> Option<ChartSource> {
+        let texts: Vec<String> = objects.iter().flat_map(Copied::refs).cloned().collect();
+        if texts.is_empty() {
+            return None;
+        }
+        let mut links = Books(wb).linked(&texts, own);
+        links[0].target = target_of(name);
+        Some(ChartSource { links })
+    }
+
+    /// The references of `charts`, now in `wb`, become links; one that cannot be a link goes,
+    /// and the chart shows the values it brought instead of cells that happen to be there.
+    pub(super) fn relink(&self, wb: &mut Workbook, charts: &mut [Chart]) {
+        let mut linker = Linker {
+            books: &self.links,
+            numbers: vec![None; self.links.len()],
+        };
+        for c in charts {
+            for s in c.plots.iter_mut().flat_map(|p| &mut p.series) {
+                for r in [&mut s.name_ref, &mut s.cat_ref, &mut s.val_ref] {
+                    *r = (r.take()).and_then(|t| relink(&t, &mut |s| linker.sheet(wb, s)));
+                }
+            }
+            c.dirty = true;
+        }
     }
 }
 

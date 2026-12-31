@@ -549,6 +549,52 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
     ] {
         v.push((name, picture(dict, &[0x5a; 400]), true));
     }
+    // A small JBIG2 page with kept regions of 65 535 × 65 535 pixels, and one with a grid of as
+    // many cells.
+    let segment = |kind: u8, body: &[&[u8]]| {
+        let body = body.concat();
+        let len = (body.len() as u32).to_be_bytes();
+        [&[0, 0, 0, 1, kind, 0, 1][..], &len, &body].concat()
+    };
+    let side = 65_535_u32.to_be_bytes();
+    let small = 100_u32.to_be_bytes();
+    let first = segment(48, &[&small, &small, &[0; 11]]);
+    let kept = segment(36, &[&side, &side, &[0; 40]]);
+    let grid = segment(22, &[&small, &small, &[0; 10], &side, &side, &[0; 40]]);
+    for (name, data) in [
+        (
+            "kept JBIG2 regions",
+            [first.clone(), kept.repeat(8)].concat(),
+        ),
+        ("a JBIG2 grid", [first, grid].concat()),
+    ] {
+        v.push((
+            name,
+            picture(
+                "/Width 100/Height 100/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/JBIG2Decode",
+                &data,
+            ),
+            true,
+        ));
+    }
+    // JPEG 2000: 4000 × 4000 pixels of 16 000 components.
+    let mut jpx = b"\xff\x4f\xff\x51".to_vec();
+    jpx.extend((38 + 3 * 16_000_u16).to_be_bytes());
+    jpx.extend([0, 0]);
+    for v in [4000_u32, 4000, 0, 0, 4000, 4000, 0, 0] {
+        jpx.extend(v.to_be_bytes());
+    }
+    jpx.extend(16_000_u16.to_be_bytes());
+    jpx.extend([7, 1, 1].repeat(16_000));
+    jpx.extend(b"\xff\x52\0\x0c\0\0\0\x01\0\x01\x04\x04\0\x01");
+    jpx.extend(b"\xff\x5c\0\x07\x40\x40\x48\x48\x50");
+    jpx.extend(b"\xff\x90\0\x0a\0\0\0\0\0\0\0\x01\xff\x93");
+    jpx.extend([0; 100]);
+    v.push((
+        "a JPEG 2000 of very many parts",
+        picture("/Width 4000/Height 4000/Filter/JPXDecode", &jpx),
+        true,
+    ));
     // JPEG headers that promise 65 500 × 65 500 pixels.
     let mut jpeg = b"\xff\xd8\xff\xdb\0\x43\0".to_vec();
     jpeg.extend_from_slice(&[1; 64]);
@@ -977,7 +1023,11 @@ fn mutated_files() {
 #[test]
 #[ignore = "takes twenty minutes"]
 fn mutated_files_for_long() {
-    mutated(60, Duration::from_mins(20));
+    // Other files on every run; the name of a file that fails has its round.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let from = now.map_or(60, |t| t.as_secs());
+    println!("from round {from}");
+    mutated(from, Duration::from_mins(20));
 }
 
 /// Mutations from round `from` on, until `BO_PDF_FUZZ` rounds or `time` have passed.
@@ -988,7 +1038,7 @@ fn mutated(from: u64, time: Duration) {
     let rounds = std::env::var("BO_PDF_FUZZ")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(if from == 0 { 60_u64 } else { 1_000_000 });
+        .unwrap_or(if from == 0 { 60_u64 } else { u64::MAX });
     let start = Instant::now();
     let mut files = 0;
     let mut bad = Vec::new();

@@ -2,6 +2,7 @@
 //! JBIG2Decode, §7.4.9 JPXDecode), decoded with the hayro decoders (MIT / Apache-2.0).
 //! Bi-level codecs return packed 1-bit rows in the PDF convention (0 = black unless
 //! `/BlackIs1`), so the caller treats them like any other 1-bit image.
+use crate::sizes41::{jbig2_is_sane, jpx_is_sane};
 use crate::store::Document;
 use lopdf::{Dictionary, Object};
 
@@ -121,7 +122,7 @@ pub(crate) fn ccitt(
     let columns = usize::try_from(columns).ok().filter(|c| *c > 0)?;
     let rows = usize::try_from(int(params, b"Rows", 0)).unwrap_or(0);
     let rows = if rows > 0 { rows } else { height };
-    if (columns as u64) * (rows as u64) > crate::image::MAX_SOURCE {
+    if (columns as u64).saturating_mul(rows as u64) > crate::image::MAX_SOURCE {
         return None;
     }
     let settings = hayro_ccitt::DecodeSettings {
@@ -157,6 +158,9 @@ pub(crate) fn jbig2(
     width: usize,
     height: usize,
 ) -> Option<Vec<u8>> {
+    if !jbig2_is_sane(data) || !globals.is_none_or(jbig2_is_sane) {
+        return None;
+    }
     let settings = hayro_jbig2::DecodeSettings::default();
     let globals = globals.and_then(|g| hayro_jbig2::Globals::new(g, &settings).ok());
     let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
@@ -193,6 +197,9 @@ pub(crate) type Pixels = (Vec<[u8; 3]>, Vec<u8>, usize, usize);
 
 /// A JPEG 2000 image (§7.4.9) as RGB samples, alpha and its size.
 pub(crate) fn jpx(data: &[u8]) -> Option<Pixels> {
+    if !jpx_is_sane(data) {
+        return None;
+    }
     let settings = hayro_jpeg2000::DecodeSettings::default();
     let image = hayro_jpeg2000::Image::new(data, &settings).ok()?;
     let (w, h) = (image.width() as usize, image.height() as usize);

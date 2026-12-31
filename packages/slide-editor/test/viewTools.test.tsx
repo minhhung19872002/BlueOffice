@@ -23,7 +23,7 @@ import {
   straight,
   type LineTool,
 } from '../src/shapeLibrary';
-import { withSubmenus } from '../src/slideMenus';
+import { withPasteOptions, withSubmenus } from '../src/slideMenus';
 import { GRID_DEFAULT, ViewDialogs, gridMove, windowItems, type ViewTools } from '../src/viewTools';
 
 beforeEach(() => localStorage.clear());
@@ -270,7 +270,7 @@ describe('Insert › Shapes', () => {
 
 describe('context menus', () => {
   const entry = (id: string) => ({ id, label: id, onSelect: () => undefined });
-  it('Layout and Paste Options open submenus', () => {
+  it('Layout opens a submenu, Paste shows its options as pictures', () => {
     const onPick = vi.fn();
     const lookup = withSubmenus(entry, {
       name: (id) => id,
@@ -278,15 +278,22 @@ describe('context menus', () => {
         label: 'Layout',
         items: [{ id: 'design.layout.0', label: 'Title', onSelect: () => undefined }],
       },
-      paste: { label: 'Paste Options', choices: ['theme', 'keep'], name: (c) => c, onPick },
     });
-    const menu = resolveMenu(SLIDE_MENUS.canvas, lookup).filter((l) => 'id' in l);
+    const menu = withPasteOptions(
+      resolveMenu(SLIDE_MENUS.canvas, lookup),
+      { choices: ['theme', 'keep'], clip: null },
+      { heading: 'Paste Options', name: (c) => c, icon: () => null, onPick },
+    ).filter((l) => 'id' in l);
     const of = (id: string) =>
       menu.find((l) => 'id' in l && l.id === id) as {
-        submenu?: { label: string; onSelect: () => void }[];
+        submenu?: { label: string }[];
+        tile?: boolean;
+        onSelect: () => void;
       };
     expect(of('slide.layout').submenu!.map((l) => l.label)).toEqual(['Title']);
-    of('edit.pasteOptions').submenu![1]!.onSelect();
+    expect(of('edit.paste')).toBeUndefined();
+    expect(of('paste.keep').tile).toBe(true);
+    of('paste.keep').onSelect();
     expect(onPick).toHaveBeenCalledWith('keep');
     expect(of('view.gridSettings')).toBeTruthy();
   });
@@ -296,7 +303,6 @@ describe('context menus', () => {
       {
         name: (id) => `name of ${id}`,
         layout: null,
-        paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
       },
     );
     const front = lookup('menu.front')!;
@@ -314,9 +320,10 @@ describe('context menus', () => {
     const lookup = withSubmenus(entry, {
       name: (id) => id,
       layout: null,
-      paste: { label: '', choices: [], name: (c) => c, onPick: vi.fn() },
     });
     expect(lookup('slide.layout')).toBeUndefined();
-    expect(lookup('edit.pasteOptions')).toBeUndefined();
+    const lines = [entry('edit.paste')];
+    const x = { heading: '', name: (c: string) => c, icon: () => null, onPick: vi.fn() };
+    expect(withPasteOptions(lines, { choices: [], clip: null }, x)).toEqual(lines);
   });
 });

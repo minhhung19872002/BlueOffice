@@ -88,7 +88,7 @@ fn hostile_drawings_do_no_harm_to_a_document() {
             let saved = e.save_docx().unwrap();
             let pkg = Package::read(&saved, &Limits::default()).unwrap();
             nothing_outside(d.name, &pkg);
-            Engine::new().open(&saved, "b.docx").unwrap();
+            Engine::with_bundled_fonts().open(&saved, "b.docx").unwrap();
         }
         let took = start.elapsed();
         assert!(took < Duration::from_secs(60), "{}: {took:?}", d.name);

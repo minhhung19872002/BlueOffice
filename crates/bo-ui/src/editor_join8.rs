@@ -79,12 +79,14 @@ impl Editing {
         let (Some(ub), Some(lb)) = (list[upper].block.clone(), list[lower].block.clone()) else {
             return true;
         };
-        let moved = lb.text.clone();
         let upper_box = ub.bbox;
-        if let Err(e) = v.doc_mut().delete_objects(page, &lb.ids) {
-            self.status = Some(e);
-            return true;
-        }
+        let moved = match v.doc_mut().take_text(page, &lb) {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = Some(e);
+                return true;
+            }
+        };
         v.invalidate_page(page);
         let list = self.items(v, page).to_vec();
         let Some(k) = closest(&list, upper_box) else {
@@ -100,7 +102,7 @@ impl Editing {
                     self.status = Some(e);
                 }
                 let join = blk.text.len();
-                let _ = blk.insert(join, &moved);
+                let _ = blk.insert_styled(join, &moved);
                 self.typing = Some(Typing {
                     page,
                     block: Some(blk),

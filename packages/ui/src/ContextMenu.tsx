@@ -9,7 +9,8 @@ export interface MenuEntry {
   shortcut?: string;
   /**
    * Letter that runs the entry while its menu is open, shown underlined in the label
-   * (`withAccessKeys` gives a menu its letters).
+   * (`withAccessKeys` gives a menu its letters). Of several characters the last one is the
+   * letter and all of them say where it stands: `Fr` is the r of "Bring to Front".
    */
   accessKey?: string;
   enabled?: boolean;
@@ -65,10 +66,20 @@ export interface ContextMenuProps {
   flipX?: number;
 }
 
+/** The person last used the pointer, not a key: how a menu that opens now was asked for. */
+let pointerLast = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => (pointerLast = true), true);
+  window.addEventListener('keydown', () => (pointerLast = false), true);
+}
+
+const letterOf = (e: MenuEntry | undefined) => e?.accessKey?.slice(-1).toLocaleLowerCase();
+
 /** The label with its letter underlined (its first one); without it the label as it is. */
 function underlined(label: string, key: string | undefined): ReactNode {
-  const at = key ? label.toLocaleLowerCase().indexOf(key.toLocaleLowerCase()) : -1;
-  if (at < 0) return label;
+  const found = key ? label.toLocaleLowerCase().indexOf(key.toLocaleLowerCase()) : -1;
+  if (!key || found < 0) return label;
+  const at = found + key.length - 1;
   return (
     <>
       {label.slice(0, at)}
@@ -96,6 +107,8 @@ export function ContextMenu({
 }: ContextMenuProps) {
   const ids = useId();
   const field = useRef<HTMLInputElement>(null);
+  /** Has the focus while no entry is chosen, so that keys arrive and the menu is announced. */
+  const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   /** The keys are for the search field. */
   const [searching, setSearching] = useState(false);
@@ -113,7 +126,14 @@ export function ContextMenu({
   // The item chosen with the arrows / pointer; until then (or once it is disabled) the first
   // enabled one, as the commands' state may still change after the menu opens.
   const [chosen, setActive] = useState<number | null>(null);
-  const active = chosen !== null && enabled.includes(chosen) ? chosen : (enabled[0] ?? -1);
+  // Opened with the pointer no entry is chosen before the first key or the pointer does it.
+  const [byPointer] = useState(() => pointerLast && !onBack);
+  const active =
+    chosen !== null && enabled.includes(chosen)
+      ? chosen
+      : byPointer && chosen === null && !typed
+        ? -1
+        : (enabled[0] ?? -1);
   /** In the empty field no entry is chosen. */
   const shown = searching && !typed ? -1 : active;
   const closeRef = useRef(onClose);
@@ -152,6 +172,7 @@ export function ContextMenu({
   useEffect(() => {
     if (sub) return;
     if (searching) field.current?.focus();
+    else if (active < 0) list.current?.focus();
     else ref.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.focus();
   }, [active, sub, searching]);
 
@@ -220,12 +241,12 @@ export function ContextMenu({
   /** The entry whose letter it is runs; of several the next one is chosen. */
   const byLetter = (letter: string) => {
     const key = letter.toLocaleLowerCase();
-    const its = enabled.filter((i) => entries[i]?.accessKey?.toLocaleLowerCase() === key);
+    const its = enabled.filter((i) => letterOf(entries[i]) === key);
     if (its.length === 1) {
       setActive(its[0]!);
       run(its[0]!);
     } else if (its.length) setActive(its.find((i) => i > active) ?? its[0]!);
-    else if (!entries.some((e) => e.accessKey?.toLocaleLowerCase() === key)) stepTo(letter);
+    else if (!entries.some((e) => letterOf(e) === key)) stepTo(letter);
   };
   /** Keys while the search field has them; the others are typed into it. */
   const onFieldKey = (e: KeyboardEvent): boolean => {
@@ -254,7 +275,11 @@ export function ContextMenu({
     if (sub) return;
     let handled = true;
     if (searching) handled = onFieldKey(e);
-    else if (search && e.key === 'ArrowUp' && active === enabled[0]) setSearching(true);
+    // Assumed, not measured: arrow up reaches the field, and a letter without a command of its
+    // own goes to the next entry that starts with it.
+    else if (search && e.key === 'ArrowUp' && (active < 0 || active === enabled[0]))
+      setSearching(true);
+    else if (active < 0 && e.key === 'ArrowUp') setActive(enabled[enabled.length - 1] ?? -1);
     else if (search && e.key === 'ArrowDown' && active === enabled[enabled.length - 1])
       setSearching(true);
     else if (e.key === 'ArrowDown') stepLine(1);
@@ -299,7 +324,7 @@ export function ContextMenu({
         aria-checked={checkable ? line.checked : undefined}
         aria-disabled={line.enabled === false || undefined}
         aria-keyshortcuts={
-          [line.accessKey?.toUpperCase(), line.shortcut].filter(Boolean).join(' ') || undefined
+          [letterOf(line)?.toUpperCase(), line.shortcut].filter(Boolean).join(' ') || undefined
         }
         id={`${ids}-${i}`}
         tabIndex={i === shown ? 0 : -1}
@@ -386,7 +411,10 @@ export function ContextMenu({
           />
         )}
         <div
+          ref={list}
           id={`${ids}-list`}
+          tabIndex={-1}
+          className={styles.list}
           hidden={typed && lines.length === 0}
           role="menu"
           aria-label={label}

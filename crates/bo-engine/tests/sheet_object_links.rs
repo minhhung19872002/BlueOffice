@@ -182,10 +182,10 @@ fn a_macro_of_the_file_is_named_as_its_own() {
         json!({ "cmd": "assignMacro", "sheet": 0, "indexes": [i], "name": name }),
     );
     assert_eq!(object(&mut e, i)["macro"], name.as_str());
-    let bytes = e.save("xlsm", 0).unwrap();
+    let bytes = e.save("xlsx", 0).unwrap();
     let p = Package::read(&bytes, &Limits::default()).unwrap();
     let own = format!("macro=\"[0]!{name}\"");
-    let written = (p.parts())
+    let written = (p.parts().iter())
         .filter(|p| p.name.starts_with("/xl/drawings/drawing"))
         .any(|p| String::from_utf8_lossy(&p.data).contains(&own));
     assert!(written, "{own}");
@@ -307,5 +307,9 @@ fn text_typed_into_a_shape_has_the_wordart_style_set_before() {
     let (_, bytes) = reopened(&mut e);
     let drawing = part(&bytes, "/xl/drawings/drawing1.xml");
     let run = &drawing[drawing.find("<a:r>").unwrap()..drawing.find("<a:t>Hi").unwrap()];
-    assert!(run.contains("Fill>") && run.contains("<a:ln"), "{run}");
+    // That style has a fill and a shadow.
+    assert!(
+        run.contains("<a:schemeClr val=\"accent1\"/>") && run.contains("<a:outerShdw "),
+        "{run}"
+    );
 }

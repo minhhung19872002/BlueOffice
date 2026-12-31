@@ -615,13 +615,35 @@ impl Ctx<'_> {
                 return Value::Array(arr);
             }
         }
-        let mut data = Vec::with_capacity(a.size() as usize);
-        for r in a.r1..=a.r2 {
-            for c in a.c1..=a.c2 {
-                data.push(self.provider.cell_value(a.sheet, r, c));
-            }
+        let read = |r, c| Some(self.provider.cell_value(a.sheet, r, c));
+        // Finding the used extent can take longer than reading a small area.
+        let used = if a.size() < 4096 {
+            (u32::MAX, u32::MAX)
+        } else {
+            self.provider.used_extent(a.sheet)
+        };
+        match a.read_used(used, read) {
+            Some(data) => Value::from(Array::new(a.rows() as usize, a.cols() as usize, data)),
+            None => Value::Error(ErrorKind::Num),
         }
-        Value::from(Array::new(a.rows() as usize, a.cols() as usize, data))
+    }
+
+    /// `a` without the rows below the last used one of its sheet, which are blank. Two rows
+    /// stay at least (one cell alone is no array); small areas are left as they are.
+    pub(crate) fn used_rows(&self, a: &Area) -> Area {
+        /// Finding the used extent can take longer than reading a small area.
+        const SMALL: u64 = 4096;
+        if a.size() < SMALL {
+            return *a;
+        }
+        let (rows, _) = self.provider.used_extent(a.sheet);
+        // No extent: the sheet is not there and its cells are errors.
+        let r2 = if rows == 0 {
+            a.r2
+        } else {
+            a.r2.min((rows - 1).max(a.r1.saturating_add(1)))
+        };
+        Area { r2, ..*a }
     }
 
     /// Clip very large areas (whole rows/columns) to the used extent.
@@ -707,15 +729,47 @@ impl Ctx<'_> {
         }
     }
 
+    /// [`Ctx::for_each_value`] for a reader that ignores blank cells of ranges: those of a large
+    /// area with few cells are passed over.
+    pub(crate) fn for_each_filled(&self, v: &Value, f: &mut dyn FnMut(&Value, bool)) {
+        /// Smaller areas are read cell by cell.
+        const LARGE: u64 = 1 << 16;
+        let areas = match v {
+            Value::Ref(a) => std::slice::from_ref(a),
+            Value::Refs(list) => &list[..],
+            _ => return self.for_each_value(v, f),
+        };
+        for a in areas {
+            let clipped = self.clip(a);
+            let few = Some(&clipped).filter(|a| a.size() > LARGE);
+            match few.and_then(|a| self.provider.few_cells(a)) {
+                Some(cells) => self.for_each_stored(clipped.sheet, &cells, &mut |_, _, x| {
+                    f(&x, true);
+                }),
+                None => self.for_each_area(a, &mut |_, _, x| f(&x, true)),
+            }
+        }
+    }
+
+    fn for_each_stored(
+        &self,
+        sheet: usize,
+        cells: &crate::provider::StoredCells,
+        f: &mut dyn FnMut(u32, u32, Value),
+    ) {
+        for (r, c, v) in cells {
+            let read = || self.provider.cell_value(sheet, *r, *c);
+            f(*r, *c, v.clone().unwrap_or_else(read));
+        }
+    }
+
     /// Visit every cell of an area (clipped) with its row/column. Of an area larger than an
     /// array may be, blank cells can be passed over: a reader must not count on them.
     pub(crate) fn for_each_area(&self, a: &Area, f: &mut dyn FnMut(u32, u32, Value)) {
         let a = self.clip(a);
         if a.size() > MAX_ARRAY {
             if let Some(cells) = self.provider.stored_cells(&a) {
-                for (r, c) in cells {
-                    f(r, c, self.provider.cell_value(a.sheet, r, c));
-                }
+                self.for_each_stored(a.sheet, &cells, f);
                 return;
             }
         }

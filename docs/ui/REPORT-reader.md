@@ -1444,3 +1444,9 @@ Còn khác: Time Stamp Document và ký nhiều tệp một lúc vẫn nạp c�
 - Khi chưa mở tài liệu, trước chỉ có Help; nay có Search & Highlight, View Setting, Form to sheet, Sign & Certify, Tracker như bản đối chiếu.
 - Thông báo dài ở thanh trạng thái không còn đè lên các nút bên phải.
 - Bản khôi phục: như BlueEditor. Chưa thử trên ổ mạng.
+
+## Vòng 40 (2026-12-28): in ra PDF còn chữ
+
+- Danh sách máy in có "Save as PDF file", không cần trình điều khiển. Bản in ra PDF có chữ chọn được; số từ bằng tệp gốc ở sáu tệp. In dạng ảnh, đen trắng hay overprint vẫn là ảnh.
+- Hai trang một tờ: tờ hiện thẳng đứng; trên giấy ngang hai trang đứng cạnh nhau.
+- Chữ có khoảng cách thay cho dấu cách (trang của TeX) nay được tách từ đúng khi tìm liên kết và trường điền. Xem `REPORT-editor.md`, vòng 40.

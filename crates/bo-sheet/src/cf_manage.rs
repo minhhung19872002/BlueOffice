@@ -109,7 +109,7 @@ fn hex_of(c: Option<&SheetColor>, wb: &Workbook) -> Option<String> {
 }
 
 fn style_of(wb: &Workbook, r: &CfRule) -> CfStyle {
-    let Some(d): Option<&Dxf> = r.dxf_id.and_then(|i| wb.styles.dxfs.get(i as usize)) else {
+    let Some(d): Option<&Dxf> = r.format(&wb.styles) else {
         return CfStyle::default();
     };
     let fill = match &d.fill {

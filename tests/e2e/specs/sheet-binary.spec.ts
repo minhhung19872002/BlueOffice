@@ -7,27 +7,13 @@ import { fileURLToPath } from 'node:url';
 const fixture = (name: string) =>
   fileURLToPath(new URL(`../../../crates/bo-engine/tests/fixtures/${name}`, import.meta.url));
 
-type Chosen = string | { name: string; mimeType: string; buffer: Buffer };
-
-async function open(page: Page, file: Chosen) {
+async function open(page: Page, name: string) {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Control+o');
-  await (await chooser).setFiles(typeof file === 'string' ? fixture(file) : file);
-}
-
-/** A sample whose sheet `name` is a macro sheet: `dt` of its BoundSheet8 ([MS-XLS] §2.4.28). */
-function withMacroSheet(sample: string, name: string) {
-  const buffer = readFileSync(fixture(sample));
-  // Type 0x0085, then the size, `lbPlyPos`, the state, `dt` and the name with its two counts.
-  let at = buffer.indexOf(Buffer.from([0x85, 0x00]));
-  while (at >= 0 && buffer.toString('latin1', at + 12, at + 12 + name.length) !== name)
-    at = buffer.indexOf(Buffer.from([0x85, 0x00]), at + 1);
-  expect(at).toBeGreaterThan(0);
-  buffer[at + 9] = 1;
-  return { name: 'macro-sheet.xls', mimeType: 'application/vnd.ms-excel', buffer };
+  await (await chooser).setFiles(fixture(name));
 }
 
 test('an .xls with a pivot table keeps it: no warning', async ({ page }) => {
@@ -40,10 +26,10 @@ test('an .xls with a pivot table keeps it: no warning', async ({ page }) => {
   await expect(page.getByTestId('lost-warning')).toHaveCount(0);
 });
 
-test('an .xls with a macro sheet warns before it is lost', async ({ page }) => {
-  await open(page, withMacroSheet('look.xls', 'Very'));
+test('a pivot table over an outside connection warns before it is lost', async ({ page }) => {
+  await open(page, 'pivot-outside.xlsb');
   const notice = page.getByTestId('lost-notice');
-  await expect(notice).toContainText('macro sheets');
+  await expect(notice).toContainText('pivot tables');
   await expect(notice).not.toContainText('charts');
   await notice.getByRole('button').click();
   await expect(notice).toHaveCount(0);
@@ -53,7 +39,7 @@ test('an .xls with a macro sheet warns before it is lost', async ({ page }) => {
   page.on('download', () => (files += 1));
   await page.keyboard.press('Control+s');
   const warning = page.getByTestId('lost-warning');
-  await expect(warning).toContainText('macro sheets');
+  await expect(warning).toContainText('pivot tables');
   await page.keyboard.press('Escape');
   await expect(warning).toHaveCount(0);
   expect(files).toBe(0);
@@ -62,7 +48,7 @@ test('an .xls with a macro sheet warns before it is lost', async ({ page }) => {
   await page.keyboard.press('Control+s');
   let download = page.waitForEvent('download');
   await page.getByTestId('lost-warning-ok').click();
-  expect((await download).suggestedFilename()).toBe('macro-sheet.xlsx');
+  expect((await download).suggestedFilename()).toBe('pivot-outside.xlsx');
   download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   await download;

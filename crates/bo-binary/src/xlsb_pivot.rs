@@ -2,13 +2,14 @@
 //!
 //! The records ([MS-XLSB] §2.1.7.38 to §2.1.7.40: the cache, its rows, the table) say what the
 //! elements of ECMA-376 Part 1, §18.10 say, so they are written out as those. Tables over a cube,
-//! an external connection or another file are not read, nor caches with calculated items.
+//! an external connection or several ranges are not read.
 
-use crate::bytes::{f64_at, slice, u16_at, u32_at, u8_at};
+use crate::bytes::{f64_at, i32_at, slice, u16_at, u32_at, u8_at};
 use crate::filters::XlsbFilter;
 use crate::sheet::error_text;
-use crate::xls_formula::{formula_to_text_with, Dialect, FormulaCtx};
+use crate::xls_formula::{fmt_number, formula_to_text_with, Dialect, FormulaCtx};
 use crate::xlsb::{records, wide_string};
+use crate::xlsb_rule::{self, Area};
 use crate::{malformed, Result};
 use bo_model::sheet::OpaquePart;
 use bo_opc::{rels_part_name, resolve_target, Package, TargetMode};
@@ -16,7 +17,7 @@ use std::fmt::Write as _;
 
 pub(crate) const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 pub(crate) const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+pub(crate) const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const CT: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
 /// Fields of one cache; a sheet has no more columns.
 const MAX_FIELDS: usize = 16_384;
@@ -223,15 +224,32 @@ enum Inline {
     Text,
 }
 
+/// §2.5.100 PCDIAddlInfo: what a value of a list is besides, as attributes (§18.10.1.85 s).
+fn besides(typ: u32, d: &[u8]) -> Result<String> {
+    let at = match typ {
+        27 => 0,
+        28 | 32 => 8,
+        29 | 30 => 1,
+        31 => wide_string(d, 0)?.1,
+        _ => return Ok(String::new()),
+    };
+    let mut a = String::new();
+    let flags = u16_at(d, at)?;
+    switch(&mut a, "u", flags & 1 != 0, false);
+    switch(&mut a, "f", flags & 2 != 0, false);
+    Ok(a)
+}
+
 /// One value of a list or of a row (BrtPCDI*; BrtPCDIA*, the same with what it is besides).
 fn item(out: &mut String, typ: u32, d: &[u8]) -> Result<bool> {
+    let more = besides(typ, d)?;
     let _ = match typ {
-        20 | 27 => write!(out, "<m/>"),
-        21 | 28 => write!(out, "<n v=\"{}\"/>", f64_at(d, 0)?),
-        22 | 29 => write!(out, "<b v=\"{}\"/>", u8::from(u8_at(d, 0)? != 0)),
-        23 | 30 => write!(out, "<e v=\"{}\"/>", esc(&error_text(u8_at(d, 0)?))),
-        24 | 31 => write!(out, "<s v=\"{}\"/>", esc(&wide_string(d, 0)?.0)),
-        25 | 32 => write!(out, "<d v=\"{}\"/>", date_time(d, 0)?),
+        20 | 27 => write!(out, "<m{more}/>"),
+        21 | 28 => write!(out, "<n v=\"{}\"{more}/>", f64_at(d, 0)?),
+        22 | 29 => write!(out, "<b v=\"{}\"{more}/>", u8::from(u8_at(d, 0)? != 0)),
+        23 | 30 => write!(out, "<e v=\"{}\"{more}/>", esc(&error_text(u8_at(d, 0)?))),
+        24 | 31 => write!(out, "<s v=\"{}\"{more}/>", esc(&wide_string(d, 0)?.0)),
+        25 | 32 => write!(out, "<d v=\"{}\"{more}/>", date_time(d, 0)?),
         26 => write!(out, "<x v=\"{}\"/>", u32_at(d, 0)?),
         _ => return Ok(false),
     };
@@ -239,7 +257,7 @@ fn item(out: &mut String, typ: u32, d: &[u8]) -> Result<bool> {
 }
 
 /// §2.4.142 BrtBeginPCDIRun: values of one type.
-fn run(out: &mut String, d: &[u8]) -> Result<()> {
+fn run(out: &mut String, names: &mut Vec<String>, d: &[u8]) -> Result<()> {
     let count = u32_at(d, 2)? as usize;
     let mut at = 6;
     let kind = u16_at(d, 0)?;
@@ -251,7 +269,9 @@ fn run(out: &mut String, d: &[u8]) -> Result<()> {
             0x20 => (25, 8),
             _ => return Err(malformed("values of a pivot cache")),
         };
-        item(out, typ, slice(d, at, size)?)?;
+        let one = slice(d, at, size)?;
+        item(out, typ, one)?;
+        names.extend(item_name(typ, one)?);
         at += size;
         if out.len() > MAX_TEXT {
             return Err(malformed("a pivot cache too large"));
@@ -266,6 +286,19 @@ fn day(serial: f64) -> Result<String> {
         return Err(malformed("a date of a pivot cache"));
     }
     Ok(bo_xlsx::serial_to_iso(serial))
+}
+
+/// A value of a list as formulas name it (`Region[North]`).
+fn item_name(typ: u32, d: &[u8]) -> Result<Option<String>> {
+    Ok(Some(match typ {
+        20 | 27 => "(blank)".to_owned(),
+        21 | 28 => fmt_number(f64_at(d, 0)?),
+        22 | 29 => if u8_at(d, 0)? != 0 { "TRUE" } else { "FALSE" }.to_owned(),
+        23 | 30 => error_text(u8_at(d, 0)?),
+        24 | 31 => wide_string(d, 0)?.0,
+        25 | 32 => date_time(d, 0)?,
+        _ => return Ok(None),
+    }))
 }
 
 /// A field name in a formula: quoted when it is not one word.
@@ -290,6 +323,8 @@ struct Field {
     used: Vec<u32>,
     shared: String,
     items: String,
+    /// The values of the list, in its order.
+    names: Vec<String>,
     group: String,
     derived: bool,
     inline: Option<Inline>,
@@ -300,6 +335,8 @@ struct Definition {
     /// Up to the relationship of the rows, and after it.
     xml: (String, String),
     kinds: Vec<Inline>,
+    /// The relationship to the file the values come from.
+    file: Option<String>,
 }
 
 /// §2.4.168 BrtBeginPivotCacheDef.
@@ -335,16 +372,25 @@ fn definition_attrs(d: &[u8]) -> Result<String> {
     Ok(a)
 }
 
+/// Relationship of a cache to the file its values come from.
+const FILE_REL: &str = "rId2";
+
+/// Where the values of a cache come from (§18.10.1.95 worksheetSource).
+struct Source {
+    attrs: String,
+    /// The relationship to another file.
+    file: Option<String>,
+}
+
 /// §2.4.167 BrtBeginPCDSRange.
-fn source(d: &[u8]) -> Result<String> {
+fn source(d: &[u8]) -> Result<Source> {
     let mut a = String::new();
     let named = u8_at(d, 0)? & 1 != 0;
     let load = u8_at(d, 2)?;
-    if load & 1 != 0 {
-        return Err(malformed("a pivot table over another file"));
-    }
     let mut s = Strings { d, at: 3 };
     let sheet = s.next_if(load & 2 != 0)?;
+    // The file the values come from.
+    let file = s.next_if(load & 1 != 0)?;
     if named {
         let name = s.next()?;
         let built_in = u8_at(d, 1)? & 1 != 0 && !name.starts_with("_xlnm.");
@@ -358,7 +404,10 @@ fn source(d: &[u8]) -> Result<String> {
     if let Some(sheet) = sheet {
         text(&mut a, "sheet", &sheet);
     }
-    Ok(a)
+    if file.is_some() {
+        text(&mut a, "r:id", FILE_REL);
+    }
+    Ok(Source { attrs: a, file })
 }
 
 /// §2.4.131 BrtBeginPCDFAtbl as the attributes of sharedItems, and what a row holds.
@@ -458,10 +507,80 @@ fn field(d: &[u8]) -> Result<Field> {
     })
 }
 
+/// The text of a formula of a cache, which names `names` (`PtgSxName`).
+fn parsed_formula((rgce, rgcb): &(Vec<u8>, Vec<u8>), names: Vec<String>) -> Result<String> {
+    let ctx = FormulaCtx {
+        pivot_names: names,
+        ..FormulaCtx::default()
+    };
+    formula_to_text_with(Dialect::Biff12, rgce, rgcb, &ctx, (0, 0))
+}
+
+/// A calculated item while its records come.
+#[derive(Default)]
+struct CalcItem {
+    formula: (Vec<u8>, Vec<u8>),
+    names: Vec<String>,
+    /// The item itself, a `pivotArea`.
+    place: String,
+    area: Option<Area>,
+}
+
+/// The records of the calculated items (§2.4.124 BrtBeginPCDCalcItem).
+fn calculated_item(items: &mut Vec<CalcItem>, typ: u32, d: &[u8], fields: &[Field]) -> Result<()> {
+    if typ == 245 {
+        let cce = u32_at(d, 4)? as usize;
+        let rgce = slice(d, 8, cce)?.to_vec();
+        let cb = u32_at(d, 8 + cce)? as usize;
+        let rgcb = slice(d, 12 + cce, cb)?.to_vec();
+        items.push(CalcItem {
+            formula: (rgce, rgcb),
+            ..CalcItem::default()
+        });
+        return Ok(());
+    }
+    let Some(i) = items.last_mut() else {
+        return Ok(());
+    };
+    if let Some(area) = &mut i.area {
+        if let Some(xml) = area.record(typ, d)? {
+            i.place = xml;
+            i.area = None;
+        }
+        return Ok(());
+    }
+    match typ {
+        xlsb_rule::BEGIN => i.area = Some(xlsb_rule::begin(d)?),
+        // §2.4.178 BrtBeginPNPair: an item, by its number in the list or by its place in the
+        // table (`Region[1]`, `Region[-1]`).
+        259 => {
+            let flags = u8_at(d, 0)?;
+            let (field, item) = (u32_at(d, 1)? as usize, i32_at(d, 5)?);
+            let field = fields.get(field);
+            let field = field.ok_or_else(|| malformed("an item of a pivot cache"))?;
+            let name = if flags & 1 == 0 {
+                let name = usize::try_from(item).ok().and_then(|k| field.names.get(k));
+                field_name(name.ok_or_else(|| malformed("an item of a pivot cache"))?)
+            } else if flags & 2 != 0 {
+                format!("{item:+}")
+            } else {
+                (item + 1).to_string()
+            };
+            i.names.push(format!("{}[{name}]", field_name(&field.name)));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn definition(b: &[u8]) -> Result<Definition> {
     let mut head = None;
     let mut from = None;
     let mut fields: Vec<Field> = Vec::new();
+    let mut calculated: Option<Vec<CalcItem>> = None;
+    let mut ext = String::new();
+    // Only the formulas of calculated items name values.
+    let named = records(b).any(|r| r.typ == 243);
     // Where values go: to the list of the field or to that of its group.
     let mut in_group = false;
     for rec in records(b) {
@@ -478,10 +597,25 @@ fn definition(b: &[u8]) -> Result<Definition> {
                 in_group = false;
                 continue;
             }
-            // BrtBeginPCDCalcItems, BrtBeginPCDHierarchies
-            // a calculated item or a cube
-            243 | 195 => return Err(malformed("a pivot cache of another kind")),
+            // BrtBeginPCDHierarchies: a cube
+            195 => return Err(malformed("a pivot cache of another kind")),
+            243 => {
+                calculated = Some(Vec::new());
+                continue;
+            }
+            // §2.4.123 BrtBeginPCD14: the number slicers know the cache by
+            1066 => {
+                let id = u32_at(d, 5)?;
+                if id != 0 {
+                    ext = format!("<extLst><ext uri=\"{{725AE2AE-9491-48be-B2B4-4EB974FC3084}}\" xmlns:x14=\"{NS_X14}\"><x14:pivotCacheDefinition pivotCacheId=\"{id}\"/></ext></extLst>");
+                }
+                continue;
+            }
             _ => {}
+        }
+        if let Some(items) = &mut calculated {
+            calculated_item(items, rec.typ, d, &fields)?;
+            continue;
         }
         let Some(f) = fields.last_mut() else {
             continue;
@@ -492,7 +626,12 @@ fn definition(b: &[u8]) -> Result<Definition> {
                 f.shared = attrs;
                 f.inline = Some(kind);
             }
-            191 => run(if in_group { &mut f.group } else { &mut f.items }, d)?,
+            191 if in_group || !named => run(
+                if in_group { &mut f.group } else { &mut f.items },
+                &mut Vec::new(),
+                d,
+            )?,
+            191 => run(&mut f.items, &mut f.names, d)?,
             // BrtBeginPName: the field a formula names.
             255 => f.used.push(u32_at(d, 0)?),
             219 => {
@@ -523,7 +662,14 @@ fn definition(b: &[u8]) -> Result<Definition> {
                 in_group = false;
             }
             typ @ 20..=32 => {
-                item(if in_group { &mut f.group } else { &mut f.items }, typ, d)?;
+                if in_group {
+                    item(&mut f.group, typ, d)?;
+                } else {
+                    item(&mut f.items, typ, d)?;
+                    if named {
+                        f.names.extend(item_name(typ, d)?);
+                    }
+                }
             }
             _ => {}
         }
@@ -537,19 +683,17 @@ fn definition(b: &[u8]) -> Result<Definition> {
         .map(|f| f.inline.unwrap_or(Inline::Text))
         .collect();
     let mut rest = format!(
-        "{head}><cacheSource type=\"worksheet\"><worksheetSource{from}/></cacheSource><cacheFields count=\"{}\">",
+        "{head}><cacheSource type=\"worksheet\"><worksheetSource{}/></cacheSource><cacheFields count=\"{}\">",
+        from.attrs,
         fields.len()
     );
     let names: Vec<String> = fields.iter().map(|f| field_name(&f.name)).collect();
     for f in fields {
         let _ = write!(rest, "<cacheField{}", f.attrs);
-        if let Some((rgce, rgcb)) = f.formula {
+        if let Some(tokens) = f.formula {
             let used = (f.used.iter()).map(|i| names.get(*i as usize).cloned());
-            let ctx = FormulaCtx {
-                pivot_names: used.map(|n| n.unwrap_or_else(|| "#NAME?".into())).collect(),
-                ..FormulaCtx::default()
-            };
-            let formula = formula_to_text_with(Dialect::Biff12, &rgce, &rgcb, &ctx, (0, 0))?;
+            let used = used.map(|n| n.unwrap_or_else(|| "#NAME?".into())).collect();
+            let formula = parsed_formula(&tokens, used)?;
             text(&mut rest, "formula", &formula);
         }
         rest.push('>');
@@ -559,13 +703,26 @@ fn definition(b: &[u8]) -> Result<Definition> {
         rest.push_str(&f.group);
         rest.push_str("</cacheField>");
     }
-    rest.push_str("</cacheFields></pivotCacheDefinition>");
+    rest.push_str("</cacheFields>");
+    // §18.10.1.9 calculatedItems
+    if let Some(items) = calculated.filter(|i| !i.is_empty()) {
+        let _ = write!(rest, "<calculatedItems count=\"{}\">", items.len());
+        for i in items {
+            rest.push_str("<calculatedItem");
+            let formula = parsed_formula(&i.formula, i.names)?;
+            text(&mut rest, "formula", &formula);
+            let _ = write!(rest, ">{}</calculatedItem>", i.place);
+        }
+        rest.push_str("</calculatedItems>");
+    }
+    let _ = write!(rest, "{ext}</pivotCacheDefinition>");
     let start = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<pivotCacheDefinition xmlns=\"{NS}\" xmlns:r=\"{NS_R}\""
     );
     Ok(Definition {
         xml: (start, rest),
         kinds,
+        file: from.file,
     })
 }
 
@@ -658,6 +815,11 @@ fn view(d: &[u8]) -> Result<(String, u32)> {
     // 1: none.
     if auto_format > 1 {
         number(&mut a, "autoFormatId", auto_format);
+    }
+    // The number its next chart gets.
+    let chart_format = u32_at(d, 24)?;
+    if chart_format != 0 {
+        number(&mut a, "chartFormat", chart_format);
     }
     for (k, name) in [
         (48, "applyNumberFormats"),
@@ -952,6 +1114,10 @@ fn table(b: &[u8], dxfs: usize) -> Result<(String, u32)> {
     let mut auto = XlsbFilter::default();
     // Within: the sort of a field, a filter, one value field.
     let (mut sort, mut in_filter, mut open_data) = (false, false, false);
+    // §18.10.1.33 formats, §18.10.1.19 conditionalFormats, §18.10.1.13 chartFormats
+    let mut looks = String::new();
+    let mut area: Option<Area> = None;
+    let mut newer = false;
     let mut fill_down = false;
     let count = |tag: &str, d: &[u8]| -> Result<String> {
         Ok(format!("<{tag} count=\"{}\">", u32_at(d, 0)?))
@@ -970,22 +1136,15 @@ fn table(b: &[u8], dxfs: usize) -> Result<(String, u32)> {
             }
             continue;
         }
-        if sort {
-            match rec.typ {
-                460 => {
-                    fields.push_str("</autoSortScope>");
-                    sort = false;
-                }
-                // BrtBeginPRFItem after a filter over the values (field -2)
-                382 => {
-                    let start = fields.rfind("<autoSortScope>").unwrap_or(fields.len());
-                    fields.truncate(start);
-                    fields.push_str(sorted_by(u32_at(d, 0)?).trim_end_matches("</autoSortScope>"));
-                }
-                251 if u32_at(d, 0)? != 0xFFFF_FFFE => {
-                    return Err(malformed("the sort of a pivot table"));
-                }
-                _ => {}
+        // Rules of the 2010 extension: conditional formats keep to their cells.
+        if newer {
+            newer = rec.typ != 1150;
+            continue;
+        }
+        if let Some(rule) = &mut area {
+            if let Some(xml) = rule.record(rec.typ, d)? {
+                if sort { &mut fields } else { &mut looks }.push_str(&xml);
+                area = None;
             }
             continue;
         }
@@ -1011,6 +1170,59 @@ fn table(b: &[u8], dxfs: usize) -> Result<(String, u32)> {
                 fields.push_str("<autoSortScope>");
                 sort = true;
             }
+            460 => {
+                fields.push_str("</autoSortScope>");
+                sort = false;
+            }
+            xlsb_rule::BEGIN => area = Some(xlsb_rule::begin(d)?),
+            305 => looks.push_str(&count("formats", d)?),
+            306 => looks.push_str("</formats>"),
+            // §2.4.246 BrtBeginSXFormat
+            303 => {
+                looks.push_str("<format");
+                let dxf = u32_at(d, 2)?;
+                if u16_at(d, 0)? == 0 {
+                    text(&mut looks, "action", "blank");
+                } else if (dxf as usize) < dxfs {
+                    number(&mut looks, "dxfId", dxf);
+                }
+                looks.push('>');
+            }
+            304 => looks.push_str("</format>"),
+            560 => looks.push_str(&count("conditionalFormats", d)?),
+            561 => looks.push_str("</conditionalFormats>"),
+            // §2.4.238 BrtBeginSXCondFmt
+            558 => {
+                looks.push_str("<conditionalFormat");
+                match u32_at(d, 0)? {
+                    1 => text(&mut looks, "scope", "data"),
+                    2 => text(&mut looks, "scope", "field"),
+                    _ => {}
+                }
+                match u32_at(d, 4)? {
+                    1 => text(&mut looks, "type", "all"),
+                    2 => text(&mut looks, "type", "row"),
+                    3 => text(&mut looks, "type", "column"),
+                    _ => {}
+                }
+                number(&mut looks, "priority", u32_at(d, 8)?);
+                looks.push('>');
+            }
+            559 => looks.push_str("</conditionalFormat>"),
+            641 => looks.push_str(&count("pivotAreas", d)?),
+            642 => looks.push_str("</pivotAreas>"),
+            483 => looks.push_str(&count("chartFormats", d)?),
+            484 => looks.push_str("</chartFormats>"),
+            // §2.4.242 BrtBeginSXCrtFormat
+            481 => {
+                looks.push_str("<chartFormat");
+                number(&mut looks, "chart", u32_at(d, 0)?);
+                number(&mut looks, "format", u32_at(d, 4)?);
+                switch(&mut looks, "series", u32_at(d, 8)? != 0, false);
+                looks.push('>');
+            }
+            482 => looks.push_str("</chartFormat>"),
+            1149 => newer = true,
             // BrtSXVD14
             1061 => fill_down = u32_at(d, 4)? != 0,
             286 => {
@@ -1131,23 +1343,42 @@ fn table(b: &[u8], dxfs: usize) -> Result<(String, u32)> {
         }
     }
     let cache = cache.ok_or_else(|| malformed("a part without a pivot table"))?;
-    if sort || in_filter || place.is_empty() {
+    if sort || in_filter || newer || area.is_some() || place.is_empty() {
         return Err(malformed("a pivot table cut short"));
     }
     let _ = write!(
         out,
-        ">{place}{fields}{lines}{pages}{data}{style}{filters}{exts}</pivotTableDefinition>"
+        ">{place}{fields}{lines}{pages}{data}{looks}{style}{filters}{exts}</pivotTableDefinition>"
     );
     Ok((out, cache))
 }
 
 /// The same part name with the ending of an XML part.
-fn xml_name(name: &str) -> String {
+pub(crate) fn xml_name(name: &str) -> String {
     format!("{}.xml", name.strip_suffix(".bin").unwrap_or(name))
 }
 
-fn rels(kind: &str, target: &str) -> Vec<u8> {
-    format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{NS_R}/{kind}\" Target=\"{}\"/></Relationships>", esc(target)).into_bytes()
+/// Relationships: number, kind, target.
+fn rels(list: &[(&str, &str, String, TargetMode)]) -> Vec<u8> {
+    let mut out = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">".to_owned();
+    for (id, kind, target, mode) in list {
+        let mode = match mode {
+            TargetMode::External => " TargetMode=\"External\"",
+            TargetMode::Internal => "",
+        };
+        let _ = write!(
+            out,
+            "<Relationship Id=\"{id}\" Type=\"{NS_R}/{kind}\" Target=\"{}\"{mode}/>",
+            esc(target)
+        );
+    }
+    out.push_str("</Relationships>");
+    out.into_bytes()
+}
+
+/// The only relationship of a part.
+fn one_rel(kind: &str, target: &str) -> Vec<u8> {
+    rels(&[("rId1", kind, target.to_owned(), TargetMode::Internal)])
 }
 
 /// A part written from records that may end in the middle of a table: what is not closed is not
@@ -1175,7 +1406,11 @@ impl Pivots {
         if let Some(rows) = rows {
             let at = format!("/xl/pivotCache/pivotCacheRecords{id}.xml");
             self.put(&at, Some("pivotCacheRecords"), rows);
-            self.put(&rels_part_name(&to), None, rels("pivotCacheRecords", &at));
+            self.put(
+                &rels_part_name(&to),
+                None,
+                one_rel("pivotCacheRecords", &at),
+            );
         }
         self.put(&to, Some("pivotCacheDefinition"), definition);
         self.caches.push((id, to));
@@ -1186,7 +1421,7 @@ impl Pivots {
         let Some((_, cache)) = self.caches.iter().find(|c| c.0 == id) else {
             return false;
         };
-        let links = rels("pivotCacheDefinition", cache);
+        let links = one_rel("pivotCacheDefinition", cache);
         let to = format!("/xl/pivotTables/pivotTable{}.xml", self.tables.len() + 1);
         self.put(&to, Some("pivotTable"), xml);
         self.put(&rels_part_name(&to), None, links);
@@ -1208,6 +1443,12 @@ impl Pivots {
             .find(|r| r.mode == TargetMode::Internal && r.rel_type.ends_with("/pivotCacheRecords"));
         let records = records.map(|r| resolve_target(name, &r.target));
         let mut link = "";
+        let mut out = Vec::new();
+        if let Some(id) = &d.file {
+            let file = links.iter().find(|r| r.id == *id);
+            let file = file.ok_or_else(|| malformed("a pivot cache without its file"))?;
+            out.push((FILE_REL, "externalLinkPath", file.target.clone(), file.mode));
+        }
         let mut values = None;
         if let Some(part) = records.as_deref().and_then(|n| pkg.part(n)) {
             let xml = whole(rows(&part.data, &d.kinds)?)?;
@@ -1218,7 +1459,10 @@ impl Pivots {
         let xml = whole(format!("{head}{link}{rest}"))?;
         if let Some((at, values)) = values {
             self.put(&at, Some("pivotCacheRecords"), values);
-            self.put(&rels_part_name(&to), None, rels("pivotCacheRecords", &at));
+            out.push(("rId1", "pivotCacheRecords", at, TargetMode::Internal));
+        }
+        if !out.is_empty() {
+            self.put(&rels_part_name(&to), None, rels(&out));
         }
         self.put(&to, Some("pivotCacheDefinition"), xml);
         self.caches.push((id, to));
@@ -1247,7 +1491,7 @@ impl Pivots {
         self.put(
             &rels_part_name(&to),
             None,
-            rels("pivotCacheDefinition", &cache),
+            rels(&[("rId1", "pivotCacheDefinition", cache, TargetMode::Internal)]),
         );
         self.tables.push((sheet, to));
         Ok(())

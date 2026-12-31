@@ -52,6 +52,8 @@ pub mod outline;
 pub mod outline_styles;
 pub mod own_view;
 pub mod pivot;
+#[cfg(test)]
+mod print_tests;
 pub mod render;
 pub mod rich;
 #[cfg(test)]

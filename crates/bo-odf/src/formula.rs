@@ -109,11 +109,6 @@ fn cell_parts(s: &str) -> Option<(bool, bool)> {
     (digits && !row.starts_with('0')).then_some((true, true))
 }
 
-/// Whether `s` is a cell reference such as `A1`, `$B$7`.
-fn is_cell(s: &str) -> bool {
-    cell_parts(s) == Some((true, true))
-}
-
 /// Characters of names, functions, numbers and cell addresses.
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '\\' | '?')
@@ -207,15 +202,6 @@ fn error_end(c: &[char], i: usize) -> Option<usize> {
     .iter()
     .find(|e| rest.starts_with(**e))
     .map(|e| i + e.chars().count())
-}
-
-/// Whether a sheet name needs quotes in an A1 formula.
-fn needs_quotes(name: &str) -> bool {
-    !name
-        .chars()
-        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
-        || name.starts_with(|c: char| c.is_ascii_digit() || c == '.')
-        || is_cell(name)
 }
 
 /// A sheet name between quotes, or as it is.
@@ -530,15 +516,11 @@ fn from_reference(c: &[char]) -> Option<String> {
     match (sheet, last) {
         (Some(s), Some(l)) if unquote(&s) != unquote(&l) => {
             let (s, l) = (unquote(&s), unquote(&l));
-            let both = format!("{s}:{l}");
-            if needs_quotes(&s) || needs_quotes(&l) {
-                out.push_str(&format!("'{}'!", both.replace('\'', "''")));
-            } else {
-                out.push_str(&format!("{both}!"));
-            }
+            out.push_str(&bo_formula::quote_sheets(&s, Some(&l)));
+            out.push('!');
         }
         (Some(s), _) => {
-            if s.starts_with('\'') || !needs_quotes(&s) {
+            if s.starts_with('\'') || !bo_formula::needs_quotes(&s) {
                 out.push_str(&s);
             } else {
                 out.push_str(&format!("'{s}'"));
@@ -625,7 +607,7 @@ pub fn from_openformula(f: &str) -> Option<String> {
                 match c.get(end) {
                     Some('#') => return None,
                     Some('.') => {
-                        if needs_quotes(&unquote(&name)) {
+                        if bo_formula::needs_quotes(&unquote(&name)) {
                             out.push_str(&name);
                         } else {
                             out.push_str(&unquote(&name));

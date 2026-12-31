@@ -76,7 +76,7 @@ pub(crate) fn formula(
 }
 
 /// XFPropColor: 8 bytes, the same as BrtColor.
-fn prop_color(d: &[u8]) -> Option<SheetColor> {
+pub(crate) fn prop_color(d: &[u8]) -> Option<SheetColor> {
     let index = u32::from(u8_at(d, 1).ok()?);
     let mut c = match u8_at(d, 0).ok()? >> 1 {
         0 => SheetColor {
@@ -487,7 +487,7 @@ fn ref8_list(d: &[u8], off: usize) -> Result<Vec<CellRange>> {
         .collect()
 }
 
-fn base_of(sqref: &[CellRange]) -> (u32, u32) {
+pub(crate) fn base_of(sqref: &[CellRange]) -> (u32, u32) {
     sqref.first().map_or((0, 0), |r| (r.first.row, r.first.col))
 }
 
@@ -865,7 +865,7 @@ fn data_bar(
 
 /// `texts`: title and text of the prompt come as title of the prompt, title of the error, the
 /// prompt, the error.
-fn validation(
+pub(crate) fn validation(
     flags: u32,
     [prompt_title, error_title, prompt, error]: [Option<String>; 4],
     formula1: Option<String>,
@@ -947,6 +947,7 @@ const BRT_BEGIN_DATA_BAR: u32 = 467;
 const BRT_BEGIN_COLOR_SCALE: u32 = 469;
 const BRT_CFVO: u32 = 471;
 const BRT_COLOR: u32 = 564;
+const BRT_CF_RULE_EXT: u32 = 1146;
 
 impl XlsbRules {
     pub fn record(
@@ -990,6 +991,8 @@ impl XlsbRules {
             return Ok(());
         };
         match typ {
+            // §2.4.333: the rule of the same number has more to say (see `xlsb_ext`).
+            BRT_CF_RULE_EXT => rule.ext_id = Some(crate::xlsb_ext::guid(d, 4)?),
             BRT_BEGIN_COLOR_SCALE => rule.color_scale = Some(ColorScale::default()),
             BRT_BEGIN_DATA_BAR => {
                 rule.data_bar = Some(data_bar(

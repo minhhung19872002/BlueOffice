@@ -1384,6 +1384,9 @@ pub enum SheetCommand {
         /// They are taken away (one undo step).
         #[serde(default)]
         cut: bool,
+        /// The file they are of: what charts need in another workbook goes along.
+        #[serde(default)]
+        name: Option<String>,
     },
     /// Puts copied objects on the sheet: `{ indexes }`. They go where they were, or with their
     /// corner in cell `at`, and a little further while an object is right there.
@@ -1395,6 +1398,9 @@ pub enum SheetCommand {
         /// `[row, col]`, zero-based.
         #[serde(default)]
         at: Option<[u32; 2]>,
+        /// They are of another workbook: charts read that one as a link.
+        #[serde(default)]
+        foreign: bool,
     },
     /// Copies objects beside themselves: `{ indexes }`; with `by`, that far (points).
     DuplicateShapes {
@@ -3720,6 +3726,21 @@ fn pivot_at_of(wb: Option<&Workbook>, c: &bo_model::sheet::Chart) -> Option<[usi
     Some([si, pi])
 }
 
+/// Rows of `range` with text that can need more room follow it again, whatever height the file
+/// had for them; a height somebody set stays.
+fn follow_new_content(wb: &mut Workbook, sheet: usize, range: &CellRange) {
+    let Workbook { sheets, styles, .. } = wb;
+    let Some(ws) = sheets.get_mut(sheet) else {
+        return;
+    };
+    for (row, info) in ws.rows.range_mut(range.first.row..=range.last.row) {
+        let mut cells = ws.cells.range((*row, 0)..=(*row, MAX_COLS));
+        if cells.any(|(_, c)| super::may_be_tall(styles, c)) {
+            bo_sheet::geometry::follow_content(info);
+        }
+    }
+}
+
 impl SheetEngine {
     /// Runs a command given as JSON; returns the JSON result.
     pub fn exec_json(&mut self, json: &str) -> Result<String> {
@@ -4023,6 +4044,9 @@ impl SheetEngine {
         for ws in &mut wb.sheets {
             ws.place_new_drawings();
         }
+        if let Recalc::Range(si, r) = &recalc {
+            follow_new_content(wb, *si, r);
+        }
         match recalc {
             Recalc::No => {}
             // Manual calculation keeps the shown results until F9.
@@ -4040,6 +4064,38 @@ impl SheetEngine {
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Workbook(before));
         Ok(out)
+    }
+
+    /// [`SheetEngine::edit`] for a fill, which writes cells of `area` only: the undo step keeps
+    /// those cells instead of the whole workbook. Where more can change with them — results of
+    /// array formulas, names of table columns — or the results shown before are not those of
+    /// the formulas (manual calculation), it stays the general edit.
+    fn edit_area<R>(
+        &mut self,
+        sheet: usize,
+        area: CellRange,
+        f: impl FnOnce(&mut Workbook, &bo_sheet::formula::BoFormula) -> Result<R>,
+    ) -> Result<R> {
+        use bo_model::sheet::FormulaKind as K;
+        let plain = bo_sheet::calcopts::CalcSettings::read(self.wb()?).mode
+            != bo_sheet::calcopts::CalcMode::Manual
+            && self.sheet(sheet).is_ok_and(|ws| {
+                let of_table = |t: &bo_model::sheet::Table| {
+                    let (a, b) = (t.range, area);
+                    a.first.row <= b.last.row
+                        && b.first.row <= a.last.row
+                        && a.first.col <= b.last.col
+                        && b.first.col <= a.last.col
+                };
+                !ws.tables.iter().any(of_table)
+                    && (ws.cells.values().filter_map(|c| c.formula.as_ref()))
+                        .all(|f| !matches!(f.kind, K::Array { .. } | K::DataTable { .. }))
+            });
+        if plain {
+            self.edit_light(sheet, &[(sheet, area)], |wb, adj, _| f(wb, adj))
+        } else {
+            self.edit(sheet, Recalc::Range(sheet, area), f)
+        }
     }
 
     /// [`SheetEngine::edit`] for large edits (sort, AutoFilter, pivot tables, Advanced
@@ -5076,8 +5132,18 @@ impl SheetEngine {
                 range,
                 patch,
             } => self.edit(sheet, Recalc::No, |wb, _| {
-                bo_sheet::style::apply_patch(wb, sheet, range.range(), &patch)
-                    .then_some(json!({ "ok": true }))
+                let done = bo_sheet::style::apply_patch(wb, sheet, range.range(), &patch);
+                let taller = patch.wrap.is_some()
+                    || patch.rotation.is_some()
+                    || patch.font_size.is_some()
+                    || patch.font_name.is_some();
+                if taller && done {
+                    let r = range.range();
+                    for (_, info) in wb.sheets[sheet].rows.range_mut(r.first.row..=r.last.row) {
+                        bo_sheet::geometry::follow_content(info);
+                    }
+                }
+                done.then_some(json!({ "ok": true }))
                     .ok_or_else(|| bad("range too large"))
             }),
             C::Borders { sheet, range, spec } => self.edit(sheet, Recalc::No, |wb, _| {
@@ -5169,7 +5235,7 @@ impl SheetEngine {
             }
             C::SizeOf { sheet, rows, index } => {
                 let widen = formulas_widen(self.sheet(sheet)?);
-                let g = self.geometry(sheet)?;
+                let g = self.geometry_to(sheet, if rows { index } else { 0 })?;
                 let size = if rows {
                     g.row_height(index)
                 } else {
@@ -5712,7 +5778,7 @@ impl SheetEngine {
                     _ => M::Auto,
                 };
                 let t = target.range();
-                self.edit(sheet, Recalc::Range(sheet, t), |wb, adj| {
+                self.edit_area(sheet, t, |wb, adj| {
                     let done = bo_sheet::fill::autofill_with(
                         wb,
                         sheet,
@@ -5756,7 +5822,7 @@ impl SheetEngine {
                 if !bo_sheet::merged::touching(self.sheet(sheet)?, &r).is_empty() {
                     return Err(bad(super::MERGED_SIZE));
                 }
-                self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                self.edit_area(sheet, r, |wb, adj| {
                     let n = bo_sheet::fill::fill_series_range(
                         wb, sheet, r, columns, kind, step, stop, &locale, adj,
                     );
@@ -5790,7 +5856,7 @@ impl SheetEngine {
                     } else {
                         source.last.col = r.first.col + thick - 1;
                     }
-                    return self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                    return self.edit_area(sheet, r, |wb, adj| {
                         let done = bo_sheet::fill::autofill_with(
                             wb,
                             sheet,
@@ -5803,7 +5869,7 @@ impl SheetEngine {
                         Ok(json!({ "ok": done }))
                     });
                 }
-                self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                self.edit_area(sheet, r, |wb, adj| {
                     let ws = &mut wb.sheets[sheet];
                     let (n, lanes) = if down {
                         (r.rows(), r.first.col..=r.last.col)
@@ -5824,6 +5890,8 @@ impl SheetEngine {
                             (lane, r.first.col - back)
                         };
                         let cell = ws.cell(src.0, src.1).cloned();
+                        let copy = (cell.as_ref())
+                            .and_then(|c| Some(adj.copies(&c.formula.as_ref()?.text)));
                         for i in skip..n {
                             let dst = if down {
                                 (r.first.row + i, lane)
@@ -5839,7 +5907,7 @@ impl SheetEngine {
                                     if let Some(f) = c.formula.as_mut() {
                                         let d = i64::from(i + back);
                                         let (dr, dc) = if down { (d, 0) } else { (0, d) };
-                                        if let Some(t) = adj.translate(&f.text, dr, dc) {
+                                        if let Some(t) = copy.as_ref().and_then(|x| x(dr, dc)) {
                                             f.text = t;
                                         }
                                         f.kind = bo_model::sheet::FormulaKind::Normal;
@@ -6200,7 +6268,30 @@ impl SheetEngine {
                 super::chart_design_cmd::template_import(&base64, &name)
             }
             C::Charts { sheet } => {
+                // Asked after every key: nothing is measured for a sheet without charts.
+                if self.sheet(sheet)?.charts.is_empty() {
+                    return Ok(json!([]));
+                }
+                // Its corners and size in points: `[row, col, down, along]`, from the cell they are
+                // over.
+                let charts = &self.sheet(sheet)?.charts;
+                // Without a second corner how far it reaches is known from all rows only.
+                let end = |c: &bo_model::sheet::Chart| c.to.map_or(u32::MAX, |to| c.from.row.max(to.row));
+                let last = charts.iter().map(end).max();
+                let last = last.unwrap_or(0).saturating_add(2);
+                let geom = self.geometry_to(sheet, last)?.clone();
                 let ws = self.sheet(sheet)?;
+                let spot = |x: f64, y: f64| {
+                    let at = geom.hit_test(x, y);
+                    json!([at.row, at.col, y - geom.row_y(at.row), x - geom.col_x(at.col)])
+                };
+                let boxes: Vec<Value> = (ws.charts.iter())
+                    .map(|c| bo_sheet::shapes::chart_rect(ws, c, &geom))
+                    .map(|r| {
+                        json!({ "start": spot(r.x, r.y), "end": spot(r.x + r.w, r.y + r.h),
+                            "size": [r.w, r.h] })
+                    })
+                    .collect();
                 Ok(Value::Array(
                     ws.charts
                         .iter()
@@ -6219,6 +6310,8 @@ impl SheetEngine {
                                 "pivot": c.pivot_source,
                                 "pivotAt": pivot_at_of(self.wb().ok(), c),
                                 "from": [c.from.row, c.from.col],
+                                "place": boxes.get(i),
+                                "grouped": c.in_group.is_some(),
                                 "to": c.to.map_or([c.from.row + 15, c.from.col + 8], |t| [t.row, t.col]),
                                 "series": c.plots.iter().map(|p| p.series.len()).sum::<usize>(),
                                 "editable": true,
@@ -6480,8 +6573,14 @@ impl SheetEngine {
                 indexes,
                 charts,
                 cut,
-            } => self.copy_shapes(sheet, picks(&indexes, &charts), cut),
-            C::PasteShapes { sheet, data, at } => self.paste_shapes(sheet, &data, at),
+                name,
+            } => self.copy_shapes(sheet, picks(&indexes, &charts), cut, name.as_deref()),
+            C::PasteShapes {
+                sheet,
+                data,
+                at,
+                foreign,
+            } => self.paste_shapes(sheet, &data, at, foreign),
             C::DuplicateShapes {
                 sheet,
                 indexes,

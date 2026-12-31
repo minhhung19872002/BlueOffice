@@ -86,6 +86,7 @@ pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
 mod quick_pivot;
+pub(crate) mod recovery;
 #[cfg(test)]
 mod rich_edit_tests;
 #[cfg(test)]
@@ -700,6 +701,7 @@ pub struct SheetEngine {
     recalc_on_open: bool,
     wb: Option<wb_slot::WbSlot>,
     geometry: Vec<Option<SheetGeometry>>,
+    row_fits: bo_sheet::geometry::RowFits,
     locale: Locale,
     /// The generated names of `locale` were chosen by [`Self::set_ui_language`].
     ui_language: bool,
@@ -857,7 +859,7 @@ fn read_workbook_and_losses(
         lost = wb.lost.iter().map(|l| l.key()).collect();
         legacy::from_legacy(wb)
     };
-    let wb = if lower.ends_with(".csv") {
+    let mut wb = if lower.ends_with(".csv") {
         let opts = csv_options(locale);
         let ws = bo_xlsx::read_csv(bytes, &opts).map_err(|e| EngineError::Sheet(e.to_string()))?;
         let mut wb = Workbook::new();
@@ -901,6 +903,9 @@ fn read_workbook_and_losses(
             None => return Err(EngineError::Unsupported(name.to_owned())),
         }
     };
+    if lost.is_empty() {
+        lost = recovery::take(&mut wb);
+    }
     Ok((wb, lost))
 }
 
@@ -4217,6 +4222,34 @@ fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
     }
 }
 
+/// Whether a text has lines of its own (Alt+Enter).
+fn has_lines(value: &CellValue) -> bool {
+    match value {
+        CellValue::Text(t) => t.contains('\n'),
+        CellValue::RichText(runs) => runs.iter().any(|r| r.text.contains('\n')),
+        _ => false,
+    }
+}
+
+/// Whether `cell` can make its row higher than the others.
+fn may_be_tall(styles: &bo_model::sheet::Stylesheet, cell: &Cell) -> bool {
+    matches!(cell.value, CellValue::RichText(_)) || bo_sheet::geometry::is_tall(styles, cell.style)
+}
+
+/// `style` with §18.8.1 `wrapText`: a cell that gets a line break shows its lines (measured
+/// black-box).
+fn wrapped_style(styles: &mut bo_model::sheet::Stylesheet, style: u32) -> u32 {
+    let mut xf = styles.xf(style).cloned().unwrap_or_default();
+    let mut align = xf.alignment.take().unwrap_or_default();
+    if align.wrap_text {
+        return style;
+    }
+    align.wrap_text = true;
+    xf.alignment = Some(align);
+    xf.apply_alignment = Some(true);
+    styles.add_xf(xf)
+}
+
 /// `style` with §18.8.45 `quotePrefix`: the text was typed after an apostrophe.
 fn quoted_style(styles: &mut bo_model::sheet::Stylesheet, style: u32) -> u32 {
     let xf = styles.xf(style).cloned().unwrap_or_default();
@@ -4286,6 +4319,7 @@ impl SheetEngine {
             fonts,
             name: String::new(),
             display_ppp: None,
+            row_fits: bo_sheet::geometry::RowFits::default(),
             screen_ppp: None,
             print_ppp: None,
             print_geometry: Vec::new(),
@@ -4774,6 +4808,70 @@ impl SheetEngine {
 
     /// Geometry of a sheet, cached until the sheet changes.
     fn geometry(&mut self, sheet: usize) -> Result<&SheetGeometry> {
+        self.made_geometry(sheet)?;
+        while self.fit_more(sheet, false) {}
+        self.known_geometry(sheet)
+    }
+
+    /// The geometry of `sheet` for a view that ends at `bottom` (points of the sheet): rows
+    /// below may not be fitted to their content yet, which [`Self::content_step`] goes on with.
+    fn view_geometry(&mut self, sheet: usize, bottom: f64) -> Result<&SheetGeometry> {
+        self.row_fits.in_slices(true);
+        let made = self.made_geometry(sheet);
+        self.row_fits.in_slices(false);
+        made?;
+        while self
+            .known_geometry(sheet)
+            .is_ok_and(|g| g.unfitted().is_some_and(|r| g.row_y(r) <= bottom))
+        {
+            self.fit_more(sheet, true);
+        }
+        self.known_geometry(sheet)
+    }
+
+    /// The geometry of `sheet` with the rows down to `row` fitted to their content.
+    fn geometry_to(&mut self, sheet: usize, row: u32) -> Result<&SheetGeometry> {
+        self.view_geometry(sheet, 0.0)?;
+        while self
+            .known_geometry(sheet)
+            .is_ok_and(|g| g.unfitted().is_some_and(|r| r <= row))
+        {
+            self.fit_more(sheet, true);
+        }
+        self.known_geometry(sheet)
+    }
+
+    fn known_geometry(&self, sheet: usize) -> Result<&SheetGeometry> {
+        let known = self.geometry.get(sheet).and_then(Option::as_ref);
+        known.ok_or(EngineError::NoDocument)
+    }
+
+    /// Fits the next rows, or all that are left; whether some are left then.
+    fn fit_more(&mut self, sheet: usize, slice: bool) -> bool {
+        let locale = self.locale;
+        let Some(wb) = self.wb.as_deref() else {
+            return false;
+        };
+        let (Some(ws), Some(Some(g))) = (wb.sheets.get(sheet), self.geometry.get_mut(sheet)) else {
+            return false;
+        };
+        if g.unfitted().is_none() {
+            return false;
+        }
+        let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+        self.row_fits.in_slices(slice);
+        g.fit_more(
+            ws,
+            &wb.styles,
+            &mut self.fonts,
+            &text_of,
+            &mut self.row_fits,
+        );
+        self.row_fits.in_slices(false);
+        g.unfitted().is_some()
+    }
+
+    fn made_geometry(&mut self, sheet: usize) -> Result<()> {
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
@@ -4793,19 +4891,28 @@ impl SheetEngine {
                         &wb.styles,
                         &mut self.fonts,
                         ppp,
-                        self.paper,
                         &text_of,
+                        &mut self.row_fits,
                     )
                 }
                 None => match self.screen_ppp {
                     Some(ppp) => {
-                        SheetGeometry::for_screen_rows(ws, &wb.styles, &mut self.fonts, ppp)
+                        let locale = self.locale;
+                        let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+                        SheetGeometry::for_screen_rows(
+                            ws,
+                            &wb.styles,
+                            &mut self.fonts,
+                            ppp,
+                            &text_of,
+                            &mut self.row_fits,
+                        )
                     }
                     None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
                 },
             });
         }
-        slot.as_ref().ok_or(EngineError::NoDocument)
+        Ok(())
     }
 
     /// The screen scale at 100 % zoom (device pixels per point): pages are laid out with
@@ -4867,6 +4974,25 @@ impl SheetEngine {
         news
     }
 
+    /// Fits the rows of `cells` after their text changed; the others keep their heights.
+    fn refit_rows(&mut self, sheet: usize, cells: &[(u32, u32)]) {
+        self.print_geometry.clear();
+        let rows: std::collections::BTreeSet<u32> = cells.iter().map(|c| c.0).collect();
+        let locale = self.locale;
+        let Some(wb) = self.wb.as_deref() else { return };
+        if let (Some(ws), Some(Some(g))) = (wb.sheets.get(sheet), self.geometry.get_mut(sheet)) {
+            let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+            g.refit(
+                ws,
+                &wb.styles,
+                &mut self.fonts,
+                &rows,
+                &text_of,
+                &mut self.row_fits,
+            );
+        }
+    }
+
     fn invalidate(&mut self, sheet: Option<usize>) {
         self.preview = None;
         // The print layout follows every change of the display one.
@@ -4914,7 +5040,7 @@ impl SheetEngine {
     fn render_shown(&mut self, req: &ViewRequest) -> Result<PageList> {
         self.refresh_drawings();
         let drawings = self.live_drawings();
-        self.geometry(req.sheet)?;
+        self.view_geometry(req.sheet, req.scroll_y + req.height)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
             .geometry
@@ -4950,7 +5076,7 @@ impl SheetEngine {
     ) -> Result<PageList> {
         self.refresh_drawings();
         let drawings = self.live_drawings();
-        self.geometry(sheet)?;
+        self.view_geometry(sheet, vp.scroll_y + vp.height)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
             .geometry
@@ -4975,7 +5101,7 @@ impl SheetEngine {
         sheet: usize,
         vp: &Viewport,
     ) -> Result<(ViewLayout, &SheetGeometry)> {
-        self.geometry(sheet)?;
+        self.view_geometry(sheet, vp.scroll_y + vp.height)?;
         let ws = self
             .wb
             .as_deref()
@@ -5001,7 +5127,7 @@ impl SheetEngine {
     }
 
     fn layout(&mut self, req: &ViewRequest) -> Result<(ViewLayout, &SheetGeometry)> {
-        self.geometry(req.sheet)?;
+        self.view_geometry(req.sheet, req.scroll_y + req.height)?;
         let ws = self
             .wb
             .as_deref()
@@ -5197,12 +5323,26 @@ impl SheetEngine {
 
     /// Sheet-space size of the used range plus a margin (for scrollbars).
     pub fn content_size(&mut self, sheet: usize) -> Result<(f64, f64)> {
+        self.geometry(sheet)?;
+        self.known_size(sheet)
+    }
+
+    /// [`Self::content_size`] as far as the rows are fitted to their content, after fitting
+    /// some more of them; whether rows are left: a window asks again when it has nothing to do.
+    pub fn content_step(&mut self, sheet: usize) -> Result<(f64, f64, bool)> {
+        self.view_geometry(sheet, 0.0)?;
+        let more = self.fit_more(sheet, true);
+        let (w, h) = self.known_size(sheet)?;
+        Ok((w, h, more))
+    }
+
+    fn known_size(&self, sheet: usize) -> Result<(f64, f64)> {
         let ws = self.sheet(sheet)?;
         // Cells are ordered by (row, col): the last key is on the last row; one pass for
         // the widest column (was two passes over every cell).
         let last_row = ws.cells.last_key_value().map_or(0, |(k, _)| k.0);
         let last_col = widest_column(ws);
-        let geom = self.geometry(sheet)?;
+        let geom = self.known_geometry(sheet)?;
         let r = (last_row + 100).min(MAX_ROWS - 1);
         let c = (last_col + 30).min(MAX_COLS - 1);
         Ok((
@@ -5503,6 +5643,7 @@ impl SheetEngine {
                     date_fmt = formula_number_format(styles, ws, &f.text).map(TypedFormat::Builtin);
                 }
             }
+            let mut tall = prev.as_ref().is_some_and(|c| may_be_tall(styles, c));
             match cell {
                 Some(mut c) => {
                     if let (Entry::Edited, CellValue::Text(text), Some(CellValue::RichText(runs))) =
@@ -5518,10 +5659,19 @@ impl SheetEngine {
                     if let Some(f) = &date_fmt {
                         c.style = date_style(styles, c.style, f, &locale);
                     }
+                    if has_lines(&c.value) && !prev.as_ref().is_some_and(|p| has_lines(&p.value)) {
+                        c.style = wrapped_style(styles, c.style);
+                    }
+                    tall |= may_be_tall(styles, &c);
                     ws.cells.insert((*row, *col), c);
                 }
                 None => {
                     ws.cells.remove(&(*row, *col));
+                }
+            }
+            if tall {
+                if let Some(info) = ws.rows.get_mut(row) {
+                    bo_sheet::geometry::follow_content(info);
                 }
             }
             old.push((*row, *col, prev));
@@ -5531,6 +5681,7 @@ impl SheetEngine {
         if let Some(slot) = self.wb.as_mut() {
             slot.restore_index(index, sheet, &coords);
         }
+        self.refit_rows(sheet, &coords);
         let depth = self.undo.len();
         self.push_undo(UndoEntry::Cells { sheet, cells: old });
         // Tables: header names, automatic expansion, calculated columns (SHEET-TABLE-001).
@@ -5679,7 +5830,7 @@ impl SheetEngine {
         }
         .map_err(|e| EngineError::Sheet(e.to_string()))?;
         let step = before.finish(wb);
-        self.live.reload(wb);
+        self.live.reload_moved(wb, sheet, &shift);
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Structure(Box::new(step)));
         if let Some(c) = self.collab.as_mut() {
@@ -5724,8 +5875,12 @@ impl SheetEngine {
             }
             UndoEntry::Structure(step) => {
                 let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let (sheet, shift) = step.change();
                 let inv = step.apply(wb);
-                self.live.reload(wb);
+                match shift.band {
+                    None => self.live.reload_moved(wb, sheet, &shift.shift),
+                    Some(_) => self.live.reload(wb),
+                }
                 self.invalidate(None);
                 return Ok(UndoEntry::Structure(Box::new(inv)));
             }
@@ -5762,7 +5917,10 @@ impl SheetEngine {
         };
         if let Some(wb) = self.wb.as_deref_mut() {
             match touched {
-                Some((sheet, cells)) => self.live.update(wb, sheet, &cells),
+                Some((sheet, cells)) => {
+                    self.live.update(wb, sheet, &cells);
+                    self.refit_rows(sheet, &cells);
+                }
                 None => self.live.rebuild(wb),
             }
         }
@@ -5951,6 +6109,9 @@ impl SheetEngine {
     ///
     /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        if format == recovery::FORMAT {
+            return self.save_recovery_later()?.write();
+        }
         self.with_shared_views(|e| e.save_shown(format, sheet))
     }
 
@@ -6044,6 +6205,7 @@ impl SheetEngine {
             sec: self.sec.clone(),
             signed: self.signed.clone(),
             password: self.save_password.clone(),
+            losses: None,
         };
         Ok(crate::PendingSave::workbook(wb.share(), app, packing))
     }

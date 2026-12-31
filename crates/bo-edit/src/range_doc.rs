@@ -7,8 +7,8 @@ use bo_model::{Block, Document, HeaderFooter, Paragraph};
 
 /// Paragraph ids kept, with the byte range of each.
 struct Keep {
-    from: (usize, usize),
-    to: (usize, usize),
+    /// In document order, each in paragraphs of its own.
+    ranges: Vec<Selection>,
     next: usize,
 }
 
@@ -17,15 +17,17 @@ impl Keep {
     fn paragraph(&mut self, p: &Paragraph) -> Option<Paragraph> {
         let id = self.next;
         self.next += 1;
-        if id < self.from.0 || id > self.to.0 {
-            return None;
-        }
+        let r = self
+            .ranges
+            .iter()
+            .find(|r| (r.anchor.para..=r.focus.para).contains(&id))?;
+        let (from, to) = (r.anchor, r.focus);
         let atoms = para::flatten(p);
         let len = para::len(&atoms);
-        let s = if id == self.from.0 { self.from.1 } else { 0 };
-        let e = if id == self.to.0 { self.to.1 } else { len };
+        let s = if id == from.para { from.offset } else { 0 };
+        let e = if id == to.para { to.offset } else { len };
         // A range that ends before the first character of a paragraph leaves it out.
-        if id == self.to.0 && e == 0 && id > self.from.0 {
+        if id == to.para && e == 0 && id > from.para {
             return None;
         }
         if s == 0 && e >= len {
@@ -80,8 +82,7 @@ impl Session {
             return None;
         }
         let mut keep = Keep {
-            from: (a.para, a.offset),
-            to: (b.para, b.offset),
+            ranges: self.selected_parts(range).ranges,
             next: 0,
         };
         let mut doc = self.doc().clone();

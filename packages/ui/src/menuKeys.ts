@@ -32,7 +32,10 @@ export function withAccessKeys(lines: readonly MenuLine[], keys: MenuKeys): Menu
   });
 }
 
-/** "Search the menus" over the commands of the ribbon. */
+/**
+ * "Search the menus" over the commands of the ribbon that can run now. A name that two groups
+ * have (Update Table) says which group it is of; one group shows a name once.
+ */
 export function menuSearch(
   tabs: readonly RibbonTab[],
   labels: { placeholder: string; noResults: string },
@@ -40,14 +43,20 @@ export function menuSearch(
 ): MenuSearch {
   return {
     ...labels,
-    find: (query) =>
-      searchCommands(flattenRibbon([...tabs]), query, limit).map((e): MenuEntry => ({
+    find: (query) => {
+      const usable = flattenRibbon([...tabs]).filter((e) => e.enabled);
+      const found = searchCommands(usable, query, usable.length)
+        .filter((e, i, all) => all.findIndex((x) => x.label === e.label && x.path === e.path) === i)
+        .slice(0, limit);
+      return found.map((e): MenuEntry => ({
         id: e.id,
-        label: e.label,
+        label: found.some((x) => x !== e && x.label === e.label)
+          ? `${e.label} (${e.path.split(' › ').pop()})`
+          : e.label,
         shortcut: e.shortcut,
-        enabled: e.enabled,
         onSelect: e.onSelect,
-      })),
+      }));
+    },
   };
 }
 

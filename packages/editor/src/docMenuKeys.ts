@@ -47,7 +47,7 @@ export const DOC_MENU_KEYS: MenuKeys = {
   'table.distributeRows': 'n',
   'table.distributeColumns': 'y',
   'menu.borderStyles': 'b',
-  'table.textDirection': 'x',
+  'table.textDirectionDialog': 'x',
   'table.properties': 'r',
   'menu.autoFit': 'a',
   'table.autoFitContents': 'f',

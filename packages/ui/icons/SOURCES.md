@@ -139,6 +139,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.corrections` | Bluestar — tự vẽ (`custom.tsx` ColorDocCorrections) |
 | `doc.crop` | Bluestar — tự vẽ (`custom.tsx` ColorDocCrop) |
 | `doc.dateTime` | Bluestar — tự vẽ (`custom.tsx` ColorDocDateTime) |
+| `doc.deleteTable` | Bluestar — tự vẽ (`custom.tsx` ColorDocDeleteTable) |
 | `doc.density` | Bluestar — tự vẽ (`custom.tsx` ColorDocDensity) |
 | `doc.distributeColumns` | Bluestar — tự vẽ (`custom.tsx` ColorDocDistributeColumns) |
 | `doc.distributeRows` | Bluestar — tự vẽ (`custom.tsx` ColorDocDistributeRows) |
@@ -156,6 +157,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.findRecipient` | Bluestar — tự vẽ (`custom.tsx` ColorDocFindRecipient) |
 | `doc.finishMerge` | Bluestar — tự vẽ (`custom.tsx` ColorDocFinishMerge) |
 | `doc.focus` | Bluestar — tự vẽ (`custom.tsx` ColorDocFocus) |
+| `doc.fontDialog` | Bluestar — tự vẽ (`custom.tsx` ColorDocFontDialog) |
 | `doc.footerBottom` | Bluestar — tự vẽ (`custom.tsx` ColorDocFooterBottom) |
 | `doc.footnote` | Bluestar — tự vẽ (`custom.tsx` ColorDocFootnote) |
 | `doc.forward` | Bluestar — tự vẽ (`custom.tsx` ColorDocForward) |
@@ -196,6 +198,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.pageColor` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageColor) |
 | `doc.pageSize` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageSize) |
 | `doc.pageWidth` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageWidth) |
+| `doc.paragraphDialog` | Bluestar — tự vẽ (`custom.tsx` ColorDocParagraphDialog) |
 | `doc.people` | Bluestar — tự vẽ (`custom.tsx` ColorDocPeople) |
 | `doc.pictureBorder` | Bluestar — tự vẽ (`custom.tsx` ColorDocPictureBorder) |
 | `doc.pictureColor` | Bluestar — tự vẽ (`custom.tsx` ColorDocPictureColor) |

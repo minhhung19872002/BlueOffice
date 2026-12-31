@@ -629,9 +629,10 @@ base.auth.onChange(() => {
   void refreshPolicy().then(render);
 });
 
-// Alt+Home: back to the Start screen.
+// Alt+Home: back to the Start screen. In a document the key goes to the start of the table row and
+// must not leave it.
 window.addEventListener('keydown', (e) => {
-  if (e.altKey && e.key === 'Home') {
+  if (e.altKey && e.key === 'Home' && !e.defaultPrevented) {
     e.preventDefault();
     void showStart();
   }

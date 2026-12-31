@@ -23,9 +23,18 @@ it('zooms to a percentage, the text, or several whole pages', () => {
   fireEvent.click(screen.getByTestId('zoom-textWidth'));
   ok();
   expect(onApply).toHaveBeenLastCalledWith({ kind: 'textWidth' });
-  fireEvent.click(document.querySelector('[data-pages="3x2"]')!);
-  expect((screen.getByTestId('zoom-manyPages') as HTMLInputElement).checked).toBe(true);
+  // The sheets drop from a picture; Esc closes only them.
+  expect(document.querySelector('[data-pages]')).toBeNull();
+  fireEvent.click(screen.getByTestId('zoom-many'));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.querySelector('[data-pages]')).toBeNull();
+  expect(screen.getByTestId('zoom-dialog')).not.toBeNull();
+  fireEvent.click(screen.getByTestId('zoom-many'));
+  const sheet = document.querySelector('[data-pages="3x2"]')!;
+  fireEvent.mouseEnter(sheet);
   expect(document.querySelectorAll('[data-on]')).toHaveLength(6);
+  fireEvent.click(sheet);
+  expect((screen.getByTestId('zoom-manyPages') as HTMLInputElement).checked).toBe(true);
   ok();
   expect(onApply).toHaveBeenLastCalledWith({ kind: 'pages', across: 3, down: 2 });
 });

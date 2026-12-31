@@ -192,6 +192,28 @@ export const DOC_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M15.5 5.5v12M13.8 16l1.7 2 1.7-2', BLUE, 1.7)}
     </>,
   ),
+  'doc.fontDialog': own(
+    'FontDialog',
+    <path d="M4.5 20L12 4l7.5 16M7.4 14.4h9.2" strokeWidth={2.6} />,
+  ),
+  'doc.paragraphDialog': own(
+    'ParagraphDialog',
+    <>
+      {line('M3 4.5h8M3 9h8M3 13.5h8M3 18h18')}
+      {line('M17 14V4h3.5M20.5 14V4', BLUE, 1.6)}
+      <path d="M17 4a2.8 2.8 0 0 0 0 5.6z" fill={BLUE} stroke={BLUE} />
+    </>,
+  ),
+  'doc.deleteTable': own(
+    'DeleteTable',
+    <>
+      {paper('M3 4h17v14H3z')}
+      {solid('M3 4h17v3.5H3z', BLUE)}
+      {line('M3 12.7h17M8.7 7.5V18M14.3 7.5V18', INK, 1.2)}
+      {line('M13.5 13.5l8 8M21.5 13.5l-8 8', PAGE, 4.6)}
+      {line('M13.5 13.5l8 8M21.5 13.5l-8 8', ORANGE, 2.4)}
+    </>,
+  ),
   'doc.indentLeft': own(
     'IndentLeft',
     <>

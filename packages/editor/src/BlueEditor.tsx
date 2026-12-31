@@ -360,6 +360,7 @@ import { DateTimeDialog } from './DateTimeDialog';
 import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
+import { zoomStep } from './zoomStep';
 import { ParagraphDialog } from './ParagraphDialog';
 import { cellBorder, paragraphBorder, ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -470,7 +471,7 @@ import {
   type ToClient,
 } from './ControlInPlace';
 import { AdminFormatDialog, TemplateDialog } from './TemplateDialogs';
-import { ConvertDialog, FormulaDialog, SortDialog } from './TableToolDialogs';
+import { CellDirectionDialog, ConvertDialog, FormulaDialog, SortDialog } from './TableToolDialogs';
 import {
   EnvelopeDialog,
   FinishDialog,
@@ -764,6 +765,14 @@ function docMenuContext(s: EditorState): DocMenuContext {
   if (f?.reference) return 'field';
   return f?.numbering ? 'list' : 'text';
 }
+
+/** Commands with a picture of their own in the right-click menu. */
+const MENU_PICTURES: Record<string, string> = {
+  'format.fontDialog': 'doc.fontDialog',
+  'format.paragraphDialog': 'doc.paragraphDialog',
+  'table.deleteTable': 'doc.deleteTable',
+  'table.textDirectionDialog': 'doc.textDirection',
+};
 
 let painterClickAt = 0;
 /** Whether this Format Painter click follows the previous one closely (double click). */
@@ -1709,6 +1718,7 @@ function EditorInner({
       (e) => fail('errors.edit', e),
     );
     controller.current.onEquationDialog = () => equationDialog.current();
+    controller.current.onDeleteCells = () => store.setState({ dialog: 'deleteCells' });
     controller.current.picked = () => store.getState().pickedObjects;
     controller.current.snap = (page, box, others) => {
       const s = store.getState();
@@ -2141,13 +2151,13 @@ function EditorInner({
   const editSelection = state.edit?.selection;
   const inTable = !!state.edit?.format.table;
   useEffect(() => {
-    if (!borderPainter) return;
+    if (!borderPainter || controller.current?.painting) return;
     const key = JSON.stringify(editSelection ?? null);
     if (!inTable || key === paintedSelection.current) return;
     paintedSelection.current = key;
     void controller.current?.run({
       cmd: 'tableEdit',
-      edit: { kind: 'borders', preset: 'outside', pen: tablePen.current },
+      edit: { kind: 'borders', preset: 'paint', pen: tablePen.current },
     });
   }, [borderPainter, editSelection, inTable]);
 
@@ -3962,13 +3972,13 @@ function EditorInner({
       // A browser has these keys for its own zoom.
       shortcut: desktop ? 'Ctrl+=' : 'Ctrl+Alt+=',
       isEnabled: hasDoc,
-      run: (s) => activeView()?.setZoom(s.zoom * 1.1),
+      run: (s) => activeView()?.setZoom(zoomStep(s.zoom, 1)),
     });
     r.register({
       id: 'view.zoomOut',
       shortcut: desktop ? 'Ctrl+-' : undefined,
       isEnabled: hasDoc,
-      run: (s) => activeView()?.setZoom(s.zoom / 1.1),
+      run: (s) => activeView()?.setZoom(zoomStep(s.zoom, -1)),
     });
     r.register({
       id: 'view.zoomReset',
@@ -5382,6 +5392,7 @@ function EditorInner({
       ['table.insertCells', 'insertCells', inTable],
       ['table.deleteCells', 'deleteCells', inTable],
       ['table.sort', 'tableSort', inTable],
+      ['table.textDirectionDialog', 'cellDirection', inTable],
       ['table.formula', 'tableFormula', inTable],
       ['table.toText', 'tableToText', inTable],
       ['table.fromText', 'textToTable', (s) => hasDoc(s) && !s.edit?.story],
@@ -6401,13 +6412,13 @@ function EditorInner({
     try {
       const base = baseOf(r);
       const other = await file(base === r.original ? r.revised : r.original);
-      if (!r.inPlace) {
+      // Kept open (Cancel): nothing is compared.
+      if (r.target === 'new') {
         const { bytes, name } = await file(base);
         const dot = name.lastIndexOf('.');
         const title = t('compareDocs.resultName', { name: name.slice(0, dot) });
-        // Kept open (Cancel): nothing is compared.
         if (!(await openFile({ bytes, name: `${title}${name.slice(dot)}` }))) return;
-      }
+      } else if (base !== 'open' && !(await openFile(base))) return;
       const source = { name: other.name, base64: bytesToBase64(other.bytes) };
       await runCommand(
         r.mode === 'compare'
@@ -6417,10 +6428,17 @@ function EditorInner({
               ...(r.author ? { author: r.author } : {}),
               ignore: r.ignore,
               characters: r.characters,
+              revised: base === r.original,
             }
-          : { cmd: 'combineWith', ...source },
+          : {
+              cmd: 'combineWith',
+              ...source,
+              ...(base === r.original
+                ? { author: r.originalAuthor, otherAuthor: r.author }
+                : { author: r.author, otherAuthor: r.originalAuthor }),
+            },
       );
-      if (!r.inPlace) store.setState({ sourceDocs: 'both' });
+      if (r.target === 'new') store.setState({ sourceDocs: 'both' });
     } catch (e) {
       fail('errors.open', e);
     }
@@ -8028,7 +8046,7 @@ function EditorInner({
       const other = (id === 'insert.link' && onLink && 'editLink') || (noteName(id) ?? id);
       const key = `contextMenu.${other.replace(/\./g, '_')}`;
       if (!e) return e;
-      const picture = e.iconName ?? id;
+      const picture = MENU_PICTURES[id] ?? e.iconName ?? id;
       return {
         ...e,
         ...(hasIcon(picture) ? { icon: <Icon name={picture} size={16} /> } : {}),
@@ -8722,6 +8740,9 @@ function EditorInner({
             )}
             {state.dialog === 'tableSort' && (
               <SortDialog table={fs?.table} run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'cellDirection' && (
+              <CellDirectionDialog table={fs?.table} run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'tableFormula' && (
               <FormulaDialog table={fs?.table} run={runCommand} onClose={closeDialog} />

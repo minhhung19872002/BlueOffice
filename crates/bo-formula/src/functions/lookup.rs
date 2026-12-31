@@ -165,7 +165,10 @@ fn indexed_exact(
     wildcards: bool,
     reverse: bool,
 ) -> Option<Found> {
-    let a = keys?;
+    let a = match needle {
+        Value::Empty => keys?,
+        _ => ctx.used_rows(&keys?),
+    };
     if a.rows().max(a.cols()) < INDEX_MIN_LEN || (a.rows() > 1 && a.cols() > 1) {
         return None;
     }
@@ -196,7 +199,9 @@ fn lookup_value(ctx: &Ctx, v: &Value) -> Result<Value, ErrorKind> {
 /// A 2-D source (reference or array) with element access.
 struct Grid {
     area: Option<Area>,
+    /// The values, without blank rows below the used ones of the sheet.
     arr: Arc<Array>,
+    rows: usize,
 }
 
 impl Grid {
@@ -208,28 +213,47 @@ impl Grid {
             _ => None,
         };
         let arr = match area {
-            Some(a) => ctx.to_array(Value::Ref(a))?,
+            Some(a) => ctx.to_array(Value::Ref(ctx.used_rows(&a)))?,
             None => ctx.to_array(v.clone())?,
         };
-        Ok(Grid { area, arr })
+        let rows = area.map_or(arr.rows(), |a| a.rows() as usize);
+        Ok(Grid { area, arr, rows })
     }
 
     fn rows(&self) -> usize {
-        self.arr.rows()
+        self.rows
     }
 
     fn cols(&self) -> usize {
         self.arr.cols()
     }
 
-    fn column(&self, c: usize) -> Vec<Value> {
-        (0..self.rows())
+    /// The values of a column in which `needle` is looked for: only a blank one needs the blank
+    /// cells below the used rows.
+    fn column(&self, c: usize, needle: &Value) -> Vec<Value> {
+        let mut out: Vec<Value> = (0..self.arr.rows())
             .map(|r| self.arr.get(r, c).clone())
-            .collect()
+            .collect();
+        if matches!(needle, Value::Empty) {
+            out.resize(self.rows, Value::Empty);
+        }
+        out
     }
 
     fn row(&self, r: usize) -> Vec<Value> {
-        self.arr.row_slice(r).to_vec()
+        if r < self.arr.rows() {
+            self.arr.row_slice(r).to_vec()
+        } else {
+            vec![Value::Empty; self.cols()]
+        }
+    }
+
+    fn value(&self, r: usize, c: usize) -> Value {
+        if r < self.arr.rows() {
+            self.arr.get(r, c).clone()
+        } else {
+            Value::Empty
+        }
     }
 
     /// Sub-block as a reference (when backed by one) or an array.
@@ -270,10 +294,10 @@ impl Grid {
         self.area.filter(|a| a.rows() == 1 || a.cols() == 1)
     }
 
-    /// Values of a 1-D vector, or `None` when 2-D.
-    fn vector(&self) -> Option<Vec<Value>> {
+    /// Values of a 1-D vector to look for `needle` in, or `None` when 2-D.
+    fn vector(&self, needle: &Value) -> Option<Vec<Value>> {
         if self.cols() == 1 {
-            Some(self.column(0))
+            Some(self.column(0, needle))
         } else if self.rows() == 1 {
             Some(self.row(0))
         } else {
@@ -306,7 +330,7 @@ fn v_or_h_lookup(ctx: &Ctx, args: &[Value], vertical: bool) -> R {
         p
     } else {
         let keys = if vertical {
-            grid.column(0)
+            grid.column(0, &needle)
         } else {
             grid.row(0)
         };
@@ -318,9 +342,9 @@ fn v_or_h_lookup(ctx: &Ctx, args: &[Value], vertical: bool) -> R {
     }
     .ok_or(ErrorKind::NA)?;
     Ok(if vertical {
-        grid.arr.get(pos, idx).clone()
+        grid.value(pos, idx)
     } else {
-        grid.arr.get(idx, pos).clone()
+        grid.value(idx, pos)
     })
 }
 
@@ -337,15 +361,18 @@ fn lookup(ctx: &mut Ctx, args: &[Value]) -> R {
     let grid = Grid::new(ctx, &args[1])?;
     let (keys, results) = match args.get(2) {
         Some(r) => {
-            let keys = grid.vector().ok_or(ErrorKind::NA)?;
+            let keys = grid.vector(&needle).ok_or(ErrorKind::NA)?;
             let rg = Grid::new(ctx, r)?;
-            (keys, rg.vector().ok_or(ErrorKind::NA)?)
+            (keys, rg.vector(&Value::Empty).ok_or(ErrorKind::NA)?)
         }
         None => {
             if grid.cols() > grid.rows() {
                 (grid.row(0), grid.row(grid.rows() - 1))
             } else {
-                (grid.column(0), grid.column(grid.cols() - 1))
+                (
+                    grid.column(0, &needle),
+                    grid.column(grid.cols() - 1, &Value::Empty),
+                )
             }
         }
     };
@@ -364,7 +391,7 @@ fn match_fn(ctx: &mut Ctx, args: &[Value]) -> R {
                 .ok_or(ErrorKind::NA);
         }
     }
-    let vals = grid.vector().ok_or(ErrorKind::NA)?;
+    let vals = grid.vector(&needle).ok_or(ErrorKind::NA)?;
     let pos = if kind == 0.0 {
         find_exact(&needle, &vals, true, false)
     } else if kind > 0.0 {
@@ -439,7 +466,7 @@ fn xlookup(ctx: &mut Ctx, args: &[Value]) -> R {
         if let Some(Found(p)) = x_find_indexed(ctx, &keys_grid, &needle, match_mode, search_mode) {
             p
         } else {
-            let keys = keys_grid.vector().ok_or(ErrorKind::Value)?;
+            let keys = keys_grid.vector(&needle).ok_or(ErrorKind::Value)?;
             x_find(&needle, &keys, match_mode, search_mode)?
         };
     match found {
@@ -465,7 +492,7 @@ fn xmatch(ctx: &mut Ctx, args: &[Value]) -> R {
             .map(|p| Value::Number((p + 1) as f64))
             .ok_or(ErrorKind::NA);
     }
-    let vals = grid.vector().ok_or(ErrorKind::Value)?;
+    let vals = grid.vector(&needle).ok_or(ErrorKind::Value)?;
     x_find(&needle, &vals, match_mode, search_mode)?
         .map(|p| Value::Number((p + 1) as f64))
         .ok_or(ErrorKind::NA)

@@ -4001,6 +4001,38 @@ impl SheetEngine {
         Ok(out)
     }
 
+    /// [`SheetEngine::edit`] for a fill, which writes cells of `area` only: the undo step keeps
+    /// those cells instead of the whole workbook. Where more can change with them — results of
+    /// array formulas, names of table columns — or the results shown before are not those of
+    /// the formulas (manual calculation), it stays the general edit.
+    fn edit_area<R>(
+        &mut self,
+        sheet: usize,
+        area: CellRange,
+        f: impl FnOnce(&mut Workbook, &bo_sheet::formula::BoFormula) -> Result<R>,
+    ) -> Result<R> {
+        use bo_model::sheet::FormulaKind as K;
+        let plain = bo_sheet::calcopts::CalcSettings::read(self.wb()?).mode
+            != bo_sheet::calcopts::CalcMode::Manual
+            && self.sheet(sheet).is_ok_and(|ws| {
+                let of_table = |t: &bo_model::sheet::Table| {
+                    let (a, b) = (t.range, area);
+                    a.first.row <= b.last.row
+                        && b.first.row <= a.last.row
+                        && a.first.col <= b.last.col
+                        && b.first.col <= a.last.col
+                };
+                !ws.tables.iter().any(of_table)
+                    && (ws.cells.values().filter_map(|c| c.formula.as_ref()))
+                        .all(|f| !matches!(f.kind, K::Array { .. } | K::DataTable { .. }))
+            });
+        if plain {
+            self.edit_light(sheet, &[(sheet, area)], |wb, adj, _| f(wb, adj))
+        } else {
+            self.edit(sheet, Recalc::Range(sheet, area), f)
+        }
+    }
+
     /// [`SheetEngine::edit`] for large edits (sort, AutoFilter, pivot tables, Advanced
     /// Filter, Subtotal) whose undo step does not copy the whole workbook
     /// (SHEET-PERF-002): the cells of `areas` (sheet, rectangle) are saved before the
@@ -5664,7 +5696,7 @@ impl SheetEngine {
                     _ => M::Auto,
                 };
                 let t = target.range();
-                self.edit(sheet, Recalc::Range(sheet, t), |wb, adj| {
+                self.edit_area(sheet, t, |wb, adj| {
                     let done = bo_sheet::fill::autofill_with(
                         wb,
                         sheet,
@@ -5708,7 +5740,7 @@ impl SheetEngine {
                 if !bo_sheet::merged::touching(self.sheet(sheet)?, &r).is_empty() {
                     return Err(bad(super::MERGED_SIZE));
                 }
-                self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                self.edit_area(sheet, r, |wb, adj| {
                     let n = bo_sheet::fill::fill_series_range(
                         wb, sheet, r, columns, kind, step, stop, &locale, adj,
                     );
@@ -5742,7 +5774,7 @@ impl SheetEngine {
                     } else {
                         source.last.col = r.first.col + thick - 1;
                     }
-                    return self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                    return self.edit_area(sheet, r, |wb, adj| {
                         let done = bo_sheet::fill::autofill_with(
                             wb,
                             sheet,
@@ -5755,7 +5787,7 @@ impl SheetEngine {
                         Ok(json!({ "ok": done }))
                     });
                 }
-                self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                self.edit_area(sheet, r, |wb, adj| {
                     let ws = &mut wb.sheets[sheet];
                     let (n, lanes) = if down {
                         (r.rows(), r.first.col..=r.last.col)
@@ -5776,6 +5808,8 @@ impl SheetEngine {
                             (lane, r.first.col - back)
                         };
                         let cell = ws.cell(src.0, src.1).cloned();
+                        let copy = (cell.as_ref())
+                            .and_then(|c| Some(adj.copies(&c.formula.as_ref()?.text)));
                         for i in skip..n {
                             let dst = if down {
                                 (r.first.row + i, lane)
@@ -5791,7 +5825,7 @@ impl SheetEngine {
                                     if let Some(f) = c.formula.as_mut() {
                                         let d = i64::from(i + back);
                                         let (dr, dc) = if down { (d, 0) } else { (0, d) };
-                                        if let Some(t) = adj.translate(&f.text, dr, dc) {
+                                        if let Some(t) = copy.as_ref().and_then(|x| x(dr, dc)) {
                                             f.text = t;
                                         }
                                         f.kind = bo_model::sheet::FormulaKind::Normal;

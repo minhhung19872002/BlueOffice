@@ -164,7 +164,8 @@ fn notes_are_compared_and_deleted_ones_kept() {
         .collect();
     assert_eq!(ids.len(), 1);
     assert_ne!(ids[0], 2);
-    assert_eq!(text(&s.doc.footnotes[&ids[0]]), "The lost note");
+    let note = revisions::resolve_blocks(&s.doc.footnotes[&ids[0]], &|_| true, false);
+    assert_eq!(text(&note), "The lost note");
 }
 
 #[test]

@@ -6,18 +6,22 @@ use crate::page::{
 };
 use crate::pictures::Canvas;
 use crate::table::grids;
-use crate::{Align, Block, Document, Para, Pic, Run, Sheet, Style, Table, Turned, Zone};
+use crate::{Align, Block, Border, Document, Para, Pic, Run, Sheet, Style, Table, Turned, Zone};
 use bo_pdfread::{FieldKind, FormField, PdfDocument};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Values of the form fields as text at their places.
-fn fields(l: &[FormField], page: usize, body: f32, segs: &[Seg]) -> Vec<Seg> {
+fn fields(l: &[(FormField, Option<Border>)], page: usize, body: f32, segs: &[Seg]) -> Vec<Seg> {
     l.iter()
-        .filter(|f| f.page == page)
-        .filter_map(|f| {
+        .filter(|(f, _)| f.page == page)
+        .filter_map(|(f, frame)| {
             let r = f.rect;
             let high = r[3] - r[1];
+            let mut size = (high * 0.7).clamp(6.0, body.max(6.0));
+            let tick = matches!(f.kind, FieldKind::CheckBox | FieldKind::Radio);
+            // The sign of a tick box is its frame.
+            let frame = frame.filter(|_| !tick);
             let text = match f.kind {
                 FieldKind::CheckBox | FieldKind::Radio => {
                     if f.checked { "☒" } else { "☐" }.to_owned()
@@ -25,17 +29,18 @@ fn fields(l: &[FormField], page: usize, body: f32, segs: &[Seg]) -> Vec<Seg> {
                 FieldKind::Text | FieldKind::Combo | FieldKind::List
                     if f.value.trim().is_empty() =>
                 {
-                    "\u{2003}".repeat(4)
+                    // As wide as its frame.
+                    let n = frame.map_or(4.0, |_| ((r[2] - r[0]) / size - 0.5).clamp(1.0, 80.0));
+                    "\u{2003}".repeat(n as usize)
                 }
                 FieldKind::Text | FieldKind::Combo | FieldKind::List => {
                     f.value.replace(['\r', '\n'], " ")
                 }
                 _ => return None,
             };
-            let mut size = (high * 0.7).clamp(6.0, body.max(6.0));
             let mut base = f32::midpoint(r[1], r[3]) + 0.33 * size;
             // A box to tick stands on the line of its text.
-            if matches!(f.kind, FieldKind::CheckBox | FieldKind::Radio) {
+            if tick {
                 let beside = segs
                     .iter()
                     .filter(|s| s.base > r[1] && s.base < r[3] + 3.0 && s.size < 2.0 * high)
@@ -49,11 +54,17 @@ fn fields(l: &[FormField], page: usize, body: f32, segs: &[Seg]) -> Vec<Seg> {
                 }
             }
             let n = text.chars().count().max(1) as f32;
-            let w = (r[2] - r[0]).min(n * 0.5 * size).max(0.4 * size) / n;
+            let letter = if frame.is_some() && f.value.trim().is_empty() {
+                size
+            } else {
+                0.5 * size
+            };
+            let w = (r[2] - r[0]).min(n * letter).max(0.4 * size) / n;
             let style = Arc::new(Style {
                 family: "Times New Roman".into(),
                 size: (size * 2.0).round() / 2.0,
                 field: Some(f.name.clone()),
+                frame,
                 ..Style::default()
             });
             let chars: Vec<Ch> = text
@@ -108,7 +119,11 @@ struct Parts {
 }
 
 /// Tables, pictures and text pieces of a page.
-fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Parts, String> {
+fn parts(
+    doc: &mut PdfDocument,
+    index: usize,
+    form: &[(FormField, Option<Border>)],
+) -> Result<Parts, String> {
     let (mut raw, page) = read(doc, index)?;
     let whole = raw.size.0 * raw.size.1;
     let mut ground = None;
@@ -145,6 +160,7 @@ fn parts(doc: &mut PdfDocument, index: usize, form: &[FormField]) -> Result<Part
     boxes.extend(rest.iter().map(|g| g.rect));
     let ticks: Vec<Rect> = form
         .iter()
+        .map(|f| &f.0)
         .filter(|f| f.page == index && matches!(f.kind, FieldKind::CheckBox | FieldKind::Radio))
         .map(|f| f.rect)
         .collect();
@@ -446,7 +462,15 @@ pub fn analyse(
     flow: bool,
     step: &mut dyn FnMut(usize) -> bool,
 ) -> Result<Document, String> {
-    let form = doc.form_fields();
+    let form: Vec<_> = doc
+        .form_fields()
+        .into_iter()
+        .map(|f| {
+            let frame = doc.field_frame(&f);
+            let frame = frame.map(|(color, width)| Border { width, color });
+            (f, frame)
+        })
+        .collect();
     let mut all = Vec::new();
     for i in 0..doc.page_count() {
         if !step(i) {

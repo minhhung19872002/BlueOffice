@@ -16,6 +16,7 @@ mod para;
 mod pictures;
 mod pptx;
 mod table;
+mod weight;
 mod xlsx;
 
 pub use docx::to_docx;
@@ -49,6 +50,8 @@ pub struct Style {
     pub link: Option<String>,
     /// Name of the form field the text is the value of.
     pub field: Option<String>,
+    /// The frame around that field.
+    pub frame: Option<Border>,
     /// The text is the page number (1) or the number of pages (2).
     pub number: u8,
 }

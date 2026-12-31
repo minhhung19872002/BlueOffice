@@ -400,6 +400,42 @@ pub(crate) fn runs(lines: &[Seg]) -> Vec<Run> {
     out
 }
 
+/// The gap after the number of a title ("2   Method") when it is wider than a word space: the
+/// number of characters before it and where the gap ends.
+fn number_gap(s: &Seg) -> Option<(usize, usize)> {
+    let blank = |k: &usize| s.chars[*k].text.trim().is_empty();
+    let n = (0..s.chars.len()).find(blank)?;
+    let next = (n..s.chars.len()).find(|k| !blank(k))?;
+    let number: String = s.chars[..n].iter().map(|c| c.text.as_str()).collect();
+    let body = number.trim_end_matches(['.', ')']);
+    let digits = |p: &str| (1..3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+    let roman =
+        !body.is_empty() && body.len() < number.len() && body.bytes().all(|b| b"IVX".contains(&b));
+    if !(body.split('.').all(digits) || roman) || s.chars[n].text.contains('\t') {
+        return None;
+    }
+    let gap = (s.chars[next].rect[0] - s.chars[n - 1].rect[2]) / s.size.max(1.0);
+    let rest = Seg {
+        chars: s.chars[next..].to_vec(),
+        ..s.clone()
+    };
+    let usual = word_gap(&rest).unwrap_or(0.25);
+    (gap > 0.5 && gap > 1.6 * usual).then_some((n, next))
+}
+
+/// Such a gap as a tab, or as a wide space where tab stops do not fit. Whether it is a tab.
+fn keep_number_gap(s: &mut Seg, tab: bool) -> bool {
+    let Some((n, next)) = number_gap(s) else {
+        return false;
+    };
+    let mut c = s.chars[n].clone();
+    c.text = if tab { "\t" } else { "\u{2003}" }.into();
+    c.rect[0] = s.chars[n - 1].rect[2];
+    c.rect[2] = s.chars[next].rect[0];
+    s.chars.splice(n..next, [c]);
+    tab
+}
+
 fn para(g: &[Seg], room: Room, edge: f32, middle: f32, left: f32) -> Para {
     let n = g.len();
     let rects: Vec<Rect> = g.iter().map(|l| l.rect).collect();
@@ -445,6 +481,10 @@ fn para(g: &[Seg], room: Room, edge: f32, middle: f32, left: f32) -> Para {
             Align::Left
         }
     };
+    let mut own = g.to_vec();
+    let stops = matches!(align, Align::Left | Align::Justify);
+    let numbered = n < 4 && keep_number_gap(&mut own[0], stops);
+    let g = &own[..];
     let inner = body.iter().map(|r| r[0]).fold(f32::MAX, f32::min);
     let (first, indent) = match align {
         Align::Left | Align::Justify => {
@@ -485,7 +525,8 @@ fn para(g: &[Seg], room: Room, edge: f32, middle: f32, left: f32) -> Para {
                 .take_while(|c| c.text != "\t")
                 .last()
                 .map_or(c.rect[2], |c| c.rect[2]);
-            if near(end, edge) && n == 1 && mark.is_none() {
+            let title = numbered && tabs.is_empty();
+            if near(end, edge) && n == 1 && mark.is_none() && !title {
                 tabs.push((end - room.x0, true));
             } else {
                 tabs.push((c.rect[2] - room.x0, false));

@@ -1450,3 +1450,7 @@ Còn khác: Time Stamp Document và ký nhiều tệp một lúc vẫn nạp c�
 - Danh sách máy in có "Save as PDF file", không cần trình điều khiển. Bản in ra PDF có chữ chọn được; số từ bằng tệp gốc ở sáu tệp. In dạng ảnh, đen trắng hay overprint vẫn là ảnh.
 - Hai trang một tờ: tờ hiện thẳng đứng; trên giấy ngang hai trang đứng cạnh nhau.
 - Chữ có khoảng cách thay cho dấu cách (trang của TeX) nay được tách từ đúng khi tìm liên kết và trường điền. Xem `REPORT-editor.md`, vòng 40.
+
+## Vòng 41 (2026-12-31): kích thước ảnh ghi trong tệp
+
+- Ảnh JPEG 2000 và JBIG2 khai kích thước quá lớn không còn làm ứng dụng xin hàng GB bộ nhớ rồi tắt; trang vẫn mở, ảnh đó hiện ô xám nhạt. Xem `REPORT-editor.md`, vòng 41.

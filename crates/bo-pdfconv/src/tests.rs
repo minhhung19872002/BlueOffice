@@ -388,3 +388,78 @@ fn a_sheet_row_has_room_for_all_lines_of_its_cells() {
     let rows: Vec<f32> = xml.split(" ht=\"").skip(1).filter_map(high).collect();
     assert!(rows.iter().any(|h| *h > 50.0), "{rows:?}");
 }
+
+#[test]
+fn the_gap_after_the_number_of_a_title_stays() {
+    let page = at("F2", 14.0, 72.0, 760.0, "2")
+        + &at("F2", 14.0, 93.0, 760.0, "Method and sources")
+        + &lines(
+            730.0,
+            &["12 offices sent in their reports in the spring of this year."],
+        );
+    let d = found(&[page]);
+    let p = paras(&d);
+    assert_eq!(p[0].text(), "2\tMethod and sources", "{p:#?}");
+    assert!(p[0].heading > 0);
+    let (x, right) = p[0].tabs[0];
+    assert!((x - 21.0).abs() < 1.5 && !right, "{x}");
+    // An ordinary number is not set apart.
+    assert!(p[1].text().starts_with("12 offices"));
+    let xml = part(&to_docx(&d).expect("docx"), "word/document.xml");
+    assert_eq!(xml.matches("<w:tab/>").count(), 1);
+}
+
+#[test]
+fn a_field_keeps_its_frame() {
+    let mut doc = pdf(&[at("F1", 12.0, 72.0, 760.0, "Name:")]);
+    doc.add_field(&bo_pdfread::NewField {
+        kind: bo_pdfread::NewFieldKind::Text,
+        page: 0,
+        rect: [110.0, 70.0, 260.0, 88.0],
+        name: "who".into(),
+        tooltip: String::new(),
+        options: Vec::new(),
+        required: false,
+        read_only: false,
+    })
+    .expect("adds");
+    let d = analyse(&mut doc, true, &mut |_| true).expect("analysed");
+    let xml = part(&to_docx(&d).expect("docx"), "word/document.xml");
+    assert_eq!(xml.matches("<w:bdr ").count(), 1, "{xml}");
+    // Room to write in, as wide as the field.
+    let wide = xml.matches('\u{2003}').count();
+    assert!((10..16).contains(&wide), "{wide}");
+}
+
+#[test]
+fn bold_lines_of_a_scan_are_bold() {
+    let text = |hidden: bool| {
+        let look = |f: &'static str| if hidden { "F1" } else { f };
+        let mut s = String::from(if hidden { "3 Tr\n" } else { "" });
+        s.push_str(&at(look("F2"), 12.0, 72.0, 760.0, "2 Method and sources"));
+        for (y, t) in [(740.0, FIRST[0]), (726.0, FIRST[1]), (712.0, FIRST[2])] {
+            s.push_str(&at("F1", 12.0, 72.0, y, t));
+        }
+        s
+    };
+    // The picture of a page, over the same text unpainted.
+    let mut plain = pdf(&[text(false)]);
+    let page = crate::page::drawn(&mut plain, 0).expect("drawn");
+    let png = bo_raster::render_page(&page.list, plain.fonts(), 200.0 / 72.0)
+        .expect("picture")
+        .encode_png()
+        .expect("png");
+    let mut scan = pdf(&[text(true)]);
+    scan.add_image(0, [0.0, 0.0, 595.0, 842.0], bo_pdfread::NewImage(&png))
+        .expect("adds");
+    let d = analyse(&mut scan, true, &mut |_| true).expect("analysed");
+    let p = paras(&d);
+    assert!(p[0].text().starts_with("2 Method"), "{p:#?}");
+    assert!(p[0].runs.iter().all(|r| r.style.bold), "{p:#?}");
+    assert!(p[0].heading > 0);
+    let rest = p[1..].iter().flat_map(|p| &p.runs);
+    assert!(rest.clone().count() > 0);
+    for r in rest {
+        assert!(!r.style.bold, "{:?}", r.text);
+    }
+}

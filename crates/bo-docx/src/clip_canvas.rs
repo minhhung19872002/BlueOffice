@@ -697,10 +697,11 @@ mod tests {
     }
 
     fn canvas(items: &[String]) -> Canvas {
+        const A14: &str = "http://schemas.microsoft.com/office/drawing/2010/main";
         let one = |x: &String| {
             let end = x.find('>').unwrap();
             let xml = format!(
-                "{} xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" xmlns:m=\"{M_NS}\"{}",
+                "{} xmlns:a14=\"{A14}\" xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" xmlns:m=\"{M_NS}\"{}",
                 &x[..end],
                 &x[end..]
             );
@@ -786,7 +787,7 @@ mod tests {
     // §22.1.2.77 oMath in the text of a shape ([MS-ODRAWXML] a14:m).
     #[test]
     fn an_equation_stays_one() {
-        let t = "<a:p><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a:p>";
+        let t = "<a:p><a14:m><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a14:m></a:p>";
         let doc = read(&[sp((0, 0), t)]);
         let all = images(&doc);
         let p = text(all[0]);
@@ -838,7 +839,7 @@ mod tests {
 
     #[test]
     fn links_and_equations_in_a_group_keep_their_text() {
-        let t = r#"<a:p><a:r><a:rPr><a:hlinkClick r:id="rId1"/></a:rPr><a:t>linked</a:t></a:r><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a:p>"#;
+        let t = r#"<a:p><a:r><a:rPr><a:hlinkClick r:id="rId1"/></a:rPr><a:t>linked</a:t></a:r><a14:m><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a14:m></a:p>"#;
         let g = format!(
             r#"<a:grpSp><a:nvGrpSpPr><a:cNvPr id="5" name="G"/><a:cNvGrpSpPr/></a:nvGrpSpPr><a:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900000" cy="450000"/><a:chOff x="0" y="0"/><a:chExt cx="900000" cy="450000"/></a:xfrm></a:grpSpPr>{}</a:grpSp>"#,
             sp((0, 0), t)

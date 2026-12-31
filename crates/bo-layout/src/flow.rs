@@ -6,6 +6,7 @@ use crate::blocks::{
     rewrap_para, row_band, row_notes, split_row, stack_blocks, stack_note, Band, Brk, CellBox, Ctx,
     Deco, Joined, ParaBlock, RowBox, Stack, TableBox,
 };
+use crate::cellwrap::CellRoom;
 use crate::drawing::Float;
 use crate::page::page_frame;
 use crate::paragraph::{WrapZone, MIN_SEGMENT};
@@ -147,6 +148,7 @@ pub(crate) struct Snap {
     note_floor: f32,
     foot_h: f32,
     foot_slack: f32,
+    kept_slack: f32,
     page_after: f32,
     carry: Vec<(NoteKey, usize)>,
     /// Widths the notes of `carry` and `notes_on_page` are broken at.
@@ -414,6 +416,9 @@ pub(crate) struct Flow {
     /// Part of the footnote area that may continue on the next page: the last note
     /// beyond its first line (a note starts on the page of its reference).
     foot_slack: f32,
+    /// Footnote slack of the first lines of the next paragraph, which are kept with a line
+    /// whose note may be parted.
+    kept_slack: f32,
     /// Space after of the last paragraph before the current page (see [`Flow::new_page`]).
     page_after: f32,
     /// Lines of empty section-mark paragraphs (page, line index): no room, so the
@@ -1100,6 +1105,7 @@ impl Flow {
             note_restart: false,
             foot_h: 0.0,
             foot_slack: 0.0,
+            kept_slack: 0.0,
             page_after: 0.0,
             mark_lines: Vec::new(),
             col_fresh: true,
@@ -1178,6 +1184,7 @@ impl Flow {
                 note_floor: self.note_floor,
                 foot_h: self.foot_h,
                 foot_slack: self.foot_slack,
+                kept_slack: self.kept_slack,
                 page_after: self.page_after,
                 carry: self.carry.clone(),
                 note_widths: note_widths(&self.carry, &self.notes_on_page, &self.foot_cache),
@@ -1232,6 +1239,7 @@ impl Flow {
         self.note_floor = s.note_floor;
         self.foot_h = s.foot_h;
         self.foot_slack = s.foot_slack;
+        self.kept_slack = s.kept_slack;
         self.page_after = s.page_after;
         self.carry.clone_from(&s.carry);
         self.text_bottom = s.text_bottom;
@@ -1361,6 +1369,7 @@ impl Flow {
         self.note_cols.clear();
         self.foot_h = 0.0;
         self.foot_slack = 0.0;
+        self.kept_slack = 0.0;
         self.text_bottom = None;
         if !self.carry.is_empty() {
             self.note_cols.clone_from(&self.cols);
@@ -2303,6 +2312,48 @@ impl Flow {
         Ok((add, slack))
     }
 
+    /// As [`Flow::notes_need`], with the slack left to the content after the last of `notes`
+    /// ([`Flow::later_slack`]).
+    fn kept_notes(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        notes: &[NoteKey],
+    ) -> Result<(f32, f32), LayoutError> {
+        let (add, _) = self.notes_need(ctx, notes)?;
+        let last = notes.iter().rev().find(|k| !k.0 && !self.on_page(**k));
+        let slack = match last {
+            Some(_) if self.per_column_notes() => 0.0,
+            Some(key) => {
+                let h = self.note_stack(ctx, *key)?;
+                self.later_slack(h, self.remaining(*key, 0).1)
+            }
+            None => self.foot_slack,
+        };
+        Ok((add, slack))
+    }
+
+    /// The room the footnotes `keys` of a chain of kept paragraphs and those of the lines
+    /// `head` it ends with take together, and the part of the last one that may go on on the
+    /// next page: a note of `head`, with `partial` one of the paragraphs before too.
+    fn chain_notes(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        keys: &[NoteKey],
+        head: &[NoteKey],
+        partial: bool,
+    ) -> Result<(f32, f32), LayoutError> {
+        let (add, _) = self.notes_need(ctx, &[keys, head].concat())?;
+        let new = |k: &NoteKey| !k.0 && !self.on_page(*k) && !keys.contains(k);
+        let slack = if head.iter().any(new) {
+            self.notes_need(ctx, head)?.1
+        } else if partial {
+            self.notes_need(ctx, keys)?.1
+        } else {
+            self.kept_notes(ctx, keys)?.1
+        };
+        Ok((add, slack))
+    }
+
     /// The note is already in this page's footnote area.
     fn on_page(&self, key: NoteKey) -> bool {
         self.notes_on_page.contains(&key) || self.carry.iter().any(|c| c.0 == key)
@@ -2712,16 +2763,20 @@ impl Flow {
     }
 
     /// How many of `lines` fit from the current position; `tail`: the space after that belongs
-    /// to the last of them beside an object.
+    /// to the last of them beside an object. `tied`: whether a line stays with the one after it.
     fn fit_count(
         &mut self,
         ctx: &mut Ctx<'_>,
         lines: &[Band],
         tail: f32,
+        tied: impl Fn(usize) -> bool,
     ) -> Result<usize, LayoutError> {
         let mut y = self.y;
         let mut foot = self.foot_h;
         let mut slack = self.foot_slack;
+        // Lines that stay together (§17.3.1.14, §17.3.1.15, §17.3.1.44) share the slack of a
+        // note one of them refers to (measured, 1320 places per mode).
+        let mut held = self.kept_slack;
         let mut seen: Vec<NoteKey> = self.notes_on_page.clone();
         seen.extend(self.carry.iter().map(|c| c.0));
         let flowed = self.per_column_notes();
@@ -2733,7 +2788,10 @@ impl Flow {
             // several notes of one line, the last must start on the page; before
             // compatibility mode 15 only the first (measured, layout round 17: notes of
             // 3 + 3, 1 + 6 and 6 + 1 lines).
-            let mut here = slack;
+            if i > 0 && !tied(i - 1) {
+                held = 0.0;
+            }
+            let mut here = slack.max(held);
             let mut earlier = None;
             for key in &l.notes {
                 if flowed && !key.0 && !seen.contains(key) {
@@ -2754,6 +2812,7 @@ impl Flow {
                     };
                     earlier = Some(here);
                     slack = self.later_slack(h, first);
+                    held = here;
                     seen.push(*key);
                 }
             }
@@ -2871,12 +2930,26 @@ impl Flow {
         let total = pb.height();
         let full = self.full_height();
         let whole = pb.keep_lines || pb.keep_next && !splits(pb);
-        let need = keep.need(self.bottom - self.foot_h + self.foot_slack - self.y);
+        let left = self.bottom - self.foot_h + self.foot_slack - self.y;
+        let (need, noted) = keep.needs(left);
         let need = need.or_else(|| {
             (whole && total <= full)
                 .then(|| total - loose_end(&pb.lines, self.keeps_clear_of_notes(ctx)))
         });
-        if self.room_ahead() && need.is_some_and(|h| !self.fits(self.y, h, 0.0, self.foot_slack)) {
+        // §17.3.1.15 keepLines: with its footnotes, the last of which may be parted, wherever
+        // its reference is (measured, 300 places per mode).
+        let with = if whole && pb.lines.iter().any(|l| !l.notes.is_empty()) {
+            let (add, slack) = self.notes_need(ctx, &note_keys(&pb.lines))?;
+            (total + add - slack <= full).then_some((add, slack))
+        } else {
+            None
+        };
+        let above_slack = self.foot_slack.max(self.kept_slack);
+        let over = |h: f32| !self.fits(self.y, h, 0.0, above_slack);
+        let parted = with.is_some_and(|(add, slack)| !self.fits(self.y, total, add, slack));
+        if self.room_ahead()
+            && (need.is_some_and(over) || noted.is_some_and(|h| h <= full && over(h)) || parted)
+        {
             self.next_room();
             lead = 0.0;
         }
@@ -3110,19 +3183,29 @@ impl Flow {
             let pb = owned.as_ref().unwrap_or(first);
             // Before compatibility mode 15 the space after belongs to the last line.
             let tail = if modern { 0.0 } else { pb.space_after };
-            let fit = self.fit_count(ctx, &pb.lines[i..], tail)?;
+            let fit = self.fit_count(ctx, &pb.lines[i..], tail, |j| {
+                let j = i + j;
+                pb.keep_lines || pb.widow_control && (j == 0 || j + 2 == n)
+            })?;
             let remaining = n - i;
             let mut take = fit.min(remaining);
             let breaks_inside = pb.lines[i..i + take].iter().any(|l| l.brk != Brk::None);
             // §17.3.1.14: the paragraph ends here but the block it is kept with does not
             // fit: the last lines widow control keeps together go with that block.
-            if let Some(after) = keep.after.filter(|_| take == remaining && !breaks_inside) {
+            if let Some((after, below)) = keep
+                .after
+                .as_ref()
+                .filter(|_| take == remaining && !breaks_inside)
+            {
                 let rest: f32 = pb.lines[i..].iter().map(|l| l.h).sum();
                 let tail = 1 + usize::from(pb.widow_control);
-                if splits(pb)
-                    && remaining > tail
-                    && !self.fits(self.y, rest + after, 0.0, self.foot_slack)
-                {
+                // The footnotes take their room first (measured, 432 places of 1 to 3 note
+                // lines).
+                let own = note_keys(&pb.lines[i..]);
+                let last = pb.lines[n - tail.min(n)..].iter();
+                let ends = last.flat_map(|l| &l.notes).any(|k| !k.0);
+                let (add, slack) = self.chain_notes(ctx, &own, below, ends)?;
+                if splits(pb) && remaining > tail && !self.fits(self.y, rest + after, add, slack) {
                     take = remaining - tail;
                 }
             }
@@ -3177,6 +3260,21 @@ impl Flow {
             }
             let page_idx = self.pages.len() - 1;
             let col_x = self.col_x();
+            // From compatibility mode 15 on the next paragraph's first lines still belong to
+            // the lines of this one that hold a note.
+            let ending = if modern && pb.keep_next && i + take == n {
+                let from = if whole { 0 } else { n.saturating_sub(2) };
+                let last = note_keys(&pb.lines[from.max(i)..]);
+                let new = last.iter().any(|k| !k.0 && !self.on_page(*k));
+                let slack = self.notes_need(ctx, &last)?.1;
+                if new {
+                    slack
+                } else {
+                    self.kept_slack
+                }
+            } else {
+                0.0
+            };
             let mut y0 = None;
             for line in &pb.lines[i..i + take] {
                 let own = if i + 1 == n { tail } else { 0.0 };
@@ -3203,6 +3301,7 @@ impl Flow {
             if let Some(y0) = y0 {
                 segments.push((page_idx, col_x, y0, self.y));
             }
+            self.kept_slack = ending;
             let last = &pb.lines[i - 1];
             ends_on_break = i == n && last.brk != Brk::None;
             match last.brk {
@@ -3445,6 +3544,57 @@ impl Flow {
         *row = rows[idx].clone();
     }
 
+    /// Places the objects of the rows of `tb` from `idx` on that lie outside the table, where
+    /// the rows of this page would stand without them; text around them keeps clear of them.
+    /// Returns the heights the rows have to pass.
+    ///
+    /// §20.4.2.3 `layoutInCell` off before compatibility mode 15: the object counts from the
+    /// column, not from its cell, and every row that meets it goes below it, those above its
+    /// own row too (measured, 112 tables). Text above the table does not flow around it yet.
+    fn place_outer(&mut self, tb: &TableBox, idx: usize) -> Vec<(f32, f32)> {
+        let mut passed = Vec::new();
+        let room = CellRoom {
+            width: self.col_w(),
+            margins: (
+                self.setup.margin_left.to_pt(),
+                self.setup.margin_right.to_pt(),
+            ),
+            page: true,
+            tops: None,
+        };
+        let (cx, right) = (self.col_x(), tb.x + tb.grid.iter().sum::<f32>());
+        let mut top = self.y;
+        for row in &tb.rows[idx..] {
+            if top > self.y + EPS && !self.fits(top, row.h, 0.0, self.foot_slack) {
+                break;
+            }
+            for o in &row.outer {
+                let at = (room.object_x(&o.anchor, o.size.0), top + o.y);
+                let b = o.band.translated_ids(cx + at.0, at.1, self.id_base);
+                if let Some(page) = self.pages.last_mut() {
+                    page.items.extend(b.items);
+                    page.lines.extend(b.lines);
+                }
+                match wrap_area(&o.anchor, (cx + at.0, at.1), o.size, false) {
+                    Some(Excl::Band(a, b)) => {
+                        passed.push((a, b));
+                        self.excl.push((a, b));
+                    }
+                    Some(Excl::Side(z)) => {
+                        if z.x1 > cx + tb.x + EPS && z.x0 < cx + right - EPS {
+                            passed.push((z.y0, z.y1));
+                        }
+                        self.sides.push(z);
+                    }
+                    None => {}
+                }
+            }
+            top += row.h;
+        }
+        passed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        passed
+    }
+
     /// Place a table row by row; rows split across pages unless `cantSplit`, and
     /// `tblHeader` rows repeat at the top of each page (§17.4.49 tblHeader).
     /// `chained`: the paragraph above keeps with the table; `tail`: the room needed below it
@@ -3466,7 +3616,23 @@ impl Flow {
         let mut carries: Vec<Carry> = Vec::new();
         let mut start = 0;
         let mut idx = 0;
+        // Objects outside the table: the page and column they were placed on, what rows pass.
+        let outer = tb.rows.iter().any(|r| !r.outer.is_empty());
+        let mut outer_at = None;
+        let mut passed: Vec<(f32, f32)> = Vec::new();
         while idx < tb.rows.len() {
+            if outer {
+                let here = (self.pages.len(), self.col);
+                if outer_at != Some(here) {
+                    outer_at = Some(here);
+                    passed = self.place_outer(&tb, idx);
+                }
+                for &(a, b) in &passed {
+                    if self.y < b - EPS && self.y + tb.rows[idx].h > a + EPS {
+                        self.y = b;
+                    }
+                }
+            }
             let whole = &tb.rows[idx];
             let plain = |c: &CellBox| !c.continued && c.rows_spanned < 2;
             if carries.is_empty() && whole.cells.iter().all(plain) && !row_keeps(ctx.doc, &tb, idx)
@@ -4026,7 +4192,10 @@ impl Flow {
         let full = self.full_height();
         let modern = ctx.doc.modern_layout();
         let noted = self.keeps_clear_of_notes(ctx);
-        let mut stops = Vec::new();
+        let mut keep = Keep::default();
+        // The footnotes of the chain so far, and their room.
+        let mut keys: Vec<NoteKey> = Vec::new();
+        let mut foot = 0.0f32;
         let mut need = 0.0f32;
         // The paragraph above in the chain; its space after is not in `need` yet.
         let mut above: Option<ParaBlock> = None;
@@ -4042,7 +4211,7 @@ impl Flow {
                     }
                     match ahead.get(j - k - 1) {
                         Some((b, _)) => b,
-                        None => return Ok(Keep::new(need, stops)),
+                        None => return Ok(keep.ends(need, foot, keys)),
                     }
                 }
             };
@@ -4054,7 +4223,7 @@ impl Flow {
                         || p.floating_frame.is_some()
                         || (j > k && p.page_break_before)
                     {
-                        return Ok(Keep::new(need, stops));
+                        return Ok(keep.ends(need, foot, keys));
                     }
                     if j > first {
                         need += above
@@ -4064,16 +4233,26 @@ impl Flow {
                         need += p.space_before;
                     }
                     let whole = p.height();
-                    if !p.keep_next || breaks || whole > full {
-                        return Ok(Keep::new(need + kept_head(p, noted), stops));
+                    // The notes of its first lines share the page with them; the last of these
+                    // may be parted.
+                    let head = note_keys(&p.lines[..kept_lines(p)]);
+                    let (add, slack) = self.chain_notes(ctx, &keys, &head, modern)?;
+                    let head_foot = add - slack + self.foot_slack;
+                    let top = need + kept_head(p, noted);
+                    if !p.keep_next || breaks || whole > full || modern && splits(p) {
+                        keys.extend(head);
+                        return Ok(keep.ends(top, head_foot, keys));
                     }
+                    // Before compatibility mode 15 the chain takes its notes whole.
+                    keys.extend(note_keys(&p.lines));
+                    let (add, slack) = self.chain_notes(ctx, &keys, &[], modern)?;
+                    foot = add - slack + self.foot_slack;
                     if splits(p) {
-                        if modern {
-                            return Ok(Keep::new(need + kept_head(p, noted), stops));
-                        }
-                        stops.push((
-                            need + whole - loose_end(&p.lines, noted),
-                            need + kept_head(p, noted),
+                        let end = need + whole;
+                        keep.stops.push((end - loose_end(&p.lines, noted), top));
+                        keep.noted_stops.push((
+                            end + foot - loose_end(&p.lines, noted || foot > 0.0),
+                            top + head_foot,
                         ));
                     }
                     need += whole;
@@ -4084,13 +4263,13 @@ impl Flow {
                 }
                 Built::Table(t) => {
                     if t.float.is_some() || t.rows.is_empty() {
-                        return Ok(Keep::new(need, stops));
+                        return Ok(keep.ends(need, foot, keys));
                     }
                     let last = row_keeps(ctx.doc, t, t.rows.len() - 1);
                     need += above.take().map_or(0.0, |a| a.space_after)
                         + rows_need(ctx.doc, t, 0, 0.0, full);
                     if !last || !(0..t.rows.len()).all(|i| row_keeps(ctx.doc, t, i)) {
-                        return Ok(Keep::new(need, stops));
+                        return Ok(keep.ends(need, foot, keys));
                     }
                 }
             }
@@ -4098,7 +4277,7 @@ impl Flow {
                 break;
             }
         }
-        Ok(Keep::new(need, stops))
+        Ok(keep.ends(need, foot, keys))
     }
 
     /// Build block `k` of section `si`; returns it with the body id of its first paragraph.
@@ -4385,7 +4564,8 @@ impl Flow {
                             keep.after = gap
                                 .total
                                 .map(|t| t - before + space)
-                                .filter(|a| *a <= self.full_height());
+                                .filter(|a| *a <= self.full_height())
+                                .map(|a| (a, gap.notes));
                         }
                     }
                     Built::Table(tb)
@@ -4807,26 +4987,36 @@ struct Keep {
     /// Paragraphs of the chain that may split instead: the height up to their end, and the
     /// height needed when that is more than the room left.
     stops: Vec<(f32, f32)>,
-    /// Height the blocks below a paragraph that may split need with its last lines.
-    after: Option<f32>,
+    /// `total` and `stops` with the room of the chain's footnotes, when it has some. The chain
+    /// moves when it does not fit either way (measured, 1752 places per mode).
+    noted: Option<f32>,
+    noted_stops: Vec<(f32, f32)>,
+    /// The chain's footnotes.
+    notes: Vec<NoteKey>,
+    /// Height the blocks below a paragraph that may split need with its last lines, and
+    /// their footnotes.
+    after: Option<(f32, Vec<NoteKey>)>,
 }
 
 impl Keep {
-    fn new(total: f32, stops: Vec<(f32, f32)>) -> Self {
+    /// The chain ends after `total`, with the room `foot` of its footnotes `notes`.
+    fn ends(self, total: f32, foot: f32, notes: Vec<NoteKey>) -> Self {
         Self {
             total: Some(total),
-            stops,
-            after: None,
+            noted: (foot > 0.0).then_some(total + foot),
+            notes,
+            ..self
         }
     }
 
-    /// The height that must fit in `room`.
-    fn need(&self, room: f32) -> Option<f32> {
-        self.stops
-            .iter()
-            .find(|(end, _)| *end > room + EPS)
-            .map(|(_, head)| *head)
-            .or(self.total)
+    /// The height that must fit in `room`, without the footnotes and with them.
+    fn needs(&self, room: f32) -> (Option<f32>, Option<f32>) {
+        let pick = |stops: &[(f32, f32)], total: Option<f32>| {
+            let stop = stops.iter().find(|(end, _)| *end > room + EPS);
+            stop.map(|(_, head)| *head).or(total)
+        };
+        let noted = self.noted.and_then(|t| pick(&self.noted_stops, Some(t)));
+        (pick(&self.stops, self.total), noted)
     }
 }
 
@@ -4836,13 +5026,8 @@ fn splits(p: &ParaBlock) -> bool {
     !p.keep_lines && p.lines.len() >= if p.widow_control { 4 } else { 2 }
 }
 
-/// Height of the lines of the paragraph after a §17.3.1.14 keepNext paragraph that must
-/// share its page: the whole paragraph with §17.3.1.15 keepLines, the lines its own
-/// §17.3.1.44 widow control would put on a page (all of a paragraph of up to three lines,
-/// else two), else the first line. Measured black-box in the reference word processor
-/// (r13-04: an article heading before a three-line keepLines clause moves with it;
-/// docs/ui/REPORT.md "Dàn trang vòng 13").
-fn kept_head(n: &ParaBlock, noted: bool) -> f32 {
+/// How many lines [`kept_head`] counts.
+fn kept_lines(n: &ParaBlock) -> usize {
     let lines = if n.keep_lines || (n.widow_control && n.lines.len() <= 3) {
         n.lines.len()
     } else if n.widow_control {
@@ -4850,7 +5035,22 @@ fn kept_head(n: &ParaBlock, noted: bool) -> f32 {
     } else {
         1
     };
-    let kept = &n.lines[..lines.min(n.lines.len())];
+    lines.min(n.lines.len())
+}
+
+/// The notes referenced in `lines`, in order.
+fn note_keys(lines: &[Band]) -> Vec<NoteKey> {
+    lines.iter().flat_map(|l| l.notes.iter().copied()).collect()
+}
+
+/// Height of the lines of the paragraph after a §17.3.1.14 keepNext paragraph that must
+/// share its page: the whole paragraph with §17.3.1.15 keepLines, the lines its own
+/// §17.3.1.44 widow control would put on a page (all of a paragraph of up to three lines,
+/// else two), else the first line. Measured black-box in the reference word processor
+/// (r13-04: an article heading before a three-line keepLines clause moves with it;
+/// docs/ui/REPORT.md "Dàn trang vòng 13").
+fn kept_head(n: &ParaBlock, noted: bool) -> f32 {
+    let kept = &n.lines[..kept_lines(n)];
     kept.iter().map(|l| l.h).sum::<f32>() - loose_end(kept, noted)
 }
 

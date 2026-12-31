@@ -335,6 +335,48 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
     </>,
   ),
   'slide.select': own('Select', solid('M6 3l12 10.5-5.5.7-3 5.3z', BLUE)),
+  // Right-click menus
+  'slide.editText': own(
+    'EditText',
+    <>
+      <rect x="2.5" y="5" width="19" height="14" rx="1" fill={PAGE} />
+      {line('M6 15.5l2.8-7 2.8 7M7 13.2h3.6', BLUE, 1.7)}
+      {line('M16.5 7.5v9M14.8 7.5h3.4M14.8 16.5h3.4')}
+    </>,
+  ),
+  'slide.editPoints': own(
+    'EditPoints',
+    <>
+      {line('M4.5 18.5L8 6l11.5 4.5L15.5 19z')}
+      {solid('M6.3 4.3h3.4v3.4H6.3zM17.8 8.8h3.4v3.4h-3.4z', BLUE)}
+      {solid('M2.8 16.8h3.4v3.4H2.8zM13.8 17.3h3.4v3.4h-3.4z', BLUE)}
+    </>,
+  ),
+  'slide.sizePosition': own(
+    'SizePosition',
+    <>
+      <rect x="9.5" y="3.5" width="11.5" height="11" rx="1" fill={PAGE} />
+      {line('M5 3.5v11M3 5.5l2-2 2 2M3 12.5l2 2 2-2', BLUE, 1.6)}
+      {line('M9.5 19H21M11.5 17l-2 2 2 2M19 17l2 2-2 2', ORANGE, 1.6)}
+    </>,
+  ),
+  'slide.formatObject': own(
+    'FormatObject',
+    <>
+      <rect x="2.5" y="3.5" width="13" height="11" rx="1" fill={SOFT} />
+      {line('M20.5 5.5L13 15', INK, 2.4)}
+      {solid('M12.6 14.2c-2.6.2-2.6 3.4-5.1 4.8 2.7 1.6 7 .8 7.3-2.6z', BLUE)}
+    </>,
+  ),
+  'slide.chartTemplate': own(
+    'ChartTemplate',
+    <>
+      {solid('M3 12h3.5v8H3z', BLUE)}
+      {solid('M8 5h3.5v15H8z', ORANGE)}
+      <path d="M13 11h7l1.5 1.5V20.5H13z" fill={PAGE} />
+      {solid('M15 11h3.5v3H15zM15.2 17h4v3.5h-4z', GREEN)}
+    </>,
+  ),
   'slide.toDiagram': own(
     'ToDiagram',
     <>

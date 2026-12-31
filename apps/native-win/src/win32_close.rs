@@ -126,20 +126,26 @@ fn question(
     answer
 }
 
-/// Asks whether to save a copy that leaves out the things named by the text keys `lost`; true
-/// without asking when there are none.
+/// Asks whether to save a file that leaves out the things named by the text keys `lost`, in the
+/// words of the texts `group`; true without asking when there are none.
 #[allow(dead_code)] // BlueSheet only.
-pub fn accept_losses(owner: isize, app: PCWSTR, strings: &Strings, lost: &[String]) -> bool {
+pub fn accept_losses(
+    owner: isize,
+    app: PCWSTR,
+    strings: &Strings,
+    group: &str,
+    lost: &[String],
+) -> bool {
     if lost.is_empty() {
         return true;
     }
-    let mut text = format!("{}\n", strings.get("odfLost.prompt"));
+    let mut text = format!("{}\n", strings.get(&format!("{group}.prompt")));
     for key in lost {
         text.push_str("\n\u{2022} ");
         text.push_str(strings.get(key));
     }
     text.push_str("\n\n");
-    text.push_str(strings.get("odfLost.detail"));
+    text.push_str(strings.get(&format!("{group}.detail")));
     let q = Question {
         text,
         buttons: ["save", "cancel", "cancel"].map(|k| strings.get(&format!("odfLost.{k}")).into()),

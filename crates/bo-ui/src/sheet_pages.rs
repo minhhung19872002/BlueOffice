@@ -109,7 +109,10 @@ pub(crate) struct PageCells {
     pub cols: (u32, u32),
     pub rows: (u32, u32),
     pub scale: f64,
-    /// Page position (points) of the first cell's top-left corner.
+    /// Column A stands on the right (§18.3.1.87 sheetView/@rightToLeft).
+    pub rtl: bool,
+    /// Page position (points) of the first cell's corner: its top-left one, from right to left
+    /// its top-right one.
     pub origin: (f64, f64),
     /// Column / row boundaries from the first cell, unscaled points (len = count + 1).
     pub xs: Vec<f64>,
@@ -178,6 +181,7 @@ impl PageLayoutView {
                         cols: (c0, c1),
                         rows: (r0, r1),
                         scale: c["scale"].as_f64().unwrap_or(1.0),
+                        rtl: b["rtl"] == true,
                         origin: (
                             c["x"].as_f64().unwrap_or(0.0),
                             c["y"].as_f64().unwrap_or(0.0),
@@ -206,8 +210,17 @@ impl PageLayoutView {
             .collect()
     }
 
-    pub(crate) fn set_pages(&mut self, pages: Vec<LayoutPage>) {
+    pub(crate) fn set_pages(&mut self, mut pages: Vec<LayoutPage>) {
         let cols = pages.iter().map(|p| p.at.0 + 1).max().unwrap_or(0);
+        // The next page of a right-to-left sheet stands on the left.
+        if pages
+            .iter()
+            .any(|p| p.cells.as_ref().is_some_and(|c| c.rtl))
+        {
+            for p in &mut pages {
+                p.at.0 = cols - 1 - p.at.0;
+            }
+        }
         let rows = pages.iter().map(|p| p.at.1 + 1).max().unwrap_or(0);
         let mut w = vec![0.0_f64; cols];
         let mut h = vec![0.0_f64; rows];
@@ -255,9 +268,11 @@ impl PageLayoutView {
         if rc0 > rc1 || rr0 > rr1 {
             return None;
         }
-        let x = |col: u32| c.origin.0 + c.xs[(col - c.cols.0) as usize] * c.scale;
+        let dir = if c.rtl { -c.scale } else { c.scale };
+        let x = |col: u32| c.origin.0 + c.xs[(col - c.cols.0) as usize] * dir;
         let y = |row: u32| c.origin.1 + c.ys[(row - c.rows.0) as usize] * c.scale;
-        Some([x(rc0), y(rr0), x(rc1 + 1), y(rr1 + 1)])
+        let (a, b) = (x(rc0), x(rc1 + 1));
+        Some([a.min(b), y(rr0), a.max(b), y(rr1 + 1)])
     }
 
     /// Page and cell under the layout point (points).
@@ -271,8 +286,9 @@ impl PageLayoutView {
         let Some(c) = &self.pages[i].cells else {
             return Some((i, None));
         };
+        let dir = if c.rtl { -c.scale } else { c.scale };
         let (x, y) = (
-            (lx - px - c.origin.0) / c.scale,
+            (lx - px - c.origin.0) / dir,
             (ly - py - c.origin.1) / c.scale,
         );
         let find = |v: &[f64], t: f64| -> Option<usize> {
@@ -579,16 +595,35 @@ impl SheetView {
         }
     }
 
-    /// Press in the page layout view: select the cell under the pointer.
-    pub(crate) fn layout_press(&mut self, x: f32, y: f32, shift: bool) -> bool {
+    /// The cell of a page under the window point (`x`, `y`).
+    pub(crate) fn layout_cell_under(&self, x: f32, y: f32) -> Option<(u32, u32)> {
         let k = f64::from(self.k());
         let (area, origin) = self.layout_origin();
-        if x < area[0] || y < area[1] {
-            return false;
+        if x < area[0] || y < area[1] || x >= area[0] + area[2] || y >= area[1] + area[3] {
+            return None;
         }
         let lx = f64::from(x - origin.0) / k;
         let ly = f64::from(y - origin.1) / k;
-        let Some((_, Some(cell))) = self.layout.as_ref().and_then(|pl| pl.hit(lx, ly)) else {
+        self.layout.as_ref()?.hit(lx, ly)?.1
+    }
+
+    /// The box of a cell in the window (left, top, right, bottom) on the first page that has it,
+    /// and the scale of that page's cells.
+    pub(crate) fn layout_cell_box(&self, row: u32, col: u32) -> Option<([f32; 4], f32)> {
+        let pl = self.layout.as_ref()?;
+        let cell = CellRange::single(CellRef::new(row, col));
+        let (i, b) = (0..pl.pages.len()).find_map(|i| Some((i, pl.cells_rect(i, cell)?)))?;
+        let (px, py) = pl.page_pos(i);
+        let (k, origin) = (self.k(), self.layout_origin().1);
+        let x = |v: f64| origin.0 + (px + v) as f32 * k;
+        let y = |v: f64| origin.1 + (py + v) as f32 * k;
+        let scale = pl.pages[i].cells.as_ref().map_or(1.0, |c| c.scale);
+        Some(([x(b[0]), y(b[1]), x(b[2]), y(b[3])], scale as f32))
+    }
+
+    /// Press in the page layout view: select the cell under the pointer.
+    pub(crate) fn layout_press(&mut self, x: f32, y: f32, shift: bool) -> bool {
+        let Some(cell) = self.layout_cell_under(x, y) else {
             return false;
         };
         if self.edit.is_some() && !self.commit() {
@@ -703,8 +738,9 @@ impl SheetView {
             if let Some(c) = &pg.cells {
                 for col in c.cols.0..=c.cols.1 {
                     let j = (col - c.cols.0) as usize;
-                    let a = wx(px + c.origin.0 + c.xs[j] * c.scale).round();
-                    let b = wx(px + c.origin.0 + c.xs[j + 1] * c.scale).round();
+                    let dir = if c.rtl { -c.scale } else { c.scale };
+                    let at = |j: usize| wx(px + c.origin.0 + c.xs[j] * dir).round();
+                    let (a, b) = (at(j).min(at(j + 1)), at(j).max(at(j + 1)));
                     let on = col >= c0 && col <= c1;
                     if on {
                         p.fill_rect(a, hy0, b - a, hh, HEADER_SEL);
@@ -841,8 +877,8 @@ impl SheetView {
             return;
         };
         let (gx, gy) = self.grid_origin();
-        let [fx, fy, fw, fh] = self.frame;
-        p.push_clip(gx, gy, fx + fw - gx, fy + fh - gy);
+        let [_, fy, _, fh] = self.frame;
+        p.push_clip(gx, gy, self.grid_right() - gx, fy + fh - gy);
         // Window x of the gridline before column `c` / row `r` (left / top edge).
         let edge = |spans: &[super::Span], i: u32| -> Option<f32> {
             spans.iter().find(|s| s.index == i).map(|s| s.start - 1.0)
@@ -850,17 +886,27 @@ impl SheetView {
         let end = |spans: &[super::Span], i: u32| -> Option<f32> {
             spans.iter().find(|s| s.index == i).map(|s| s.line)
         };
-        let (right, bottom) = (fx + fw, fy + fh);
+        let (right, bottom) = (self.grid_right(), fy + fh);
+        // Before the first column and after the last one: from right to left the other way.
+        let rtl = self.rtl();
+        let (before, after) = if rtl {
+            (right + 4.0, gx - 4.0)
+        } else {
+            (gx - 4.0, right + 4.0)
+        };
         let x_of = |c: u32, last: bool| {
-            if last {
-                end(&self.cols, c).or_else(|| {
-                    (self.cols.last().is_some_and(|s| s.index < c)).then_some(right + 4.0)
-                })
+            let side = if last == rtl {
+                edge(&self.cols, c)
             } else {
-                edge(&self.cols, c).or_else(|| {
-                    (self.cols.first().is_some_and(|s| s.index > c)).then_some(gx - 4.0)
-                })
-            }
+                end(&self.cols, c)
+            };
+            side.or_else(|| {
+                if last {
+                    (self.cols.last().is_some_and(|s| s.index < c)).then_some(after)
+                } else {
+                    (self.cols.first().is_some_and(|s| s.index > c)).then_some(before)
+                }
+            })
         };
         let y_of = |r: u32, last: bool| {
             if last {
@@ -885,6 +931,7 @@ impl SheetView {
             ) else {
                 continue;
             };
+            let (l, r) = (l.min(r), l.max(r));
             // Page numbers, under the lines.
             for &(ci, ri, n) in &a.pages {
                 let (Some(cs), Some(rs)) = (a.cols.get(ci), a.rows.get(ri)) else {
@@ -898,6 +945,7 @@ impl SheetView {
                 ) else {
                     continue;
                 };
+                let (x0, x1) = (x0.min(x1), x0.max(x1));
                 let label = self.page_labels.0.replace("{n}", &n.to_string());
                 // About a third of the page width, measured; never taller than the page.
                 let size = ((x1 - x0) * 0.36 / 2.9).min((y1 - y0) * 0.3).max(6.0);
@@ -963,7 +1011,8 @@ impl SheetView {
         for (ai, a) in areas.iter().enumerate() {
             for &(at, _) in &a.col_breaks {
                 if let Some(s) = self.cols.iter().find(|s| s.index == at) {
-                    if (x - (s.start - 1.0)).abs() <= near {
+                    let line = if self.rtl() { s.line } else { s.start - 1.0 };
+                    if (x - line).abs() <= near {
                         return Some((ai, false, at));
                     }
                 }
@@ -996,9 +1045,11 @@ impl SheetView {
                 .min_by(|a, b| (a.start - y).abs().total_cmp(&(b.start - y).abs()))
                 .map_or(r, |s| s.index)
         } else {
+            let rtl = self.rtl();
+            let away = |s: &super::Span| ((if rtl { s.line } else { s.start }) - x).abs();
             self.cols
                 .iter()
-                .min_by(|a, b| (a.start - x).abs().total_cmp(&(b.start - x).abs()))
+                .min_by(|a, b| away(a).total_cmp(&away(b)))
                 .map_or(c, |s| s.index)
         };
         if to == from {

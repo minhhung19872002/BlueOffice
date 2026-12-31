@@ -54,6 +54,19 @@ pub struct Package {
 /// Name of the content types stream.
 pub const CONTENT_TYPES: &str = "/[Content_Types].xml";
 
+/// Whether a part is a picture, sound or video of a compressed format, too large to compress
+/// it again for nothing (PKWARE APPNOTE §4.4.5: an entry is stored or deflated).
+fn is_compressed(p: &Part) -> bool {
+    const LARGE: usize = 64 * 1024;
+    const FORMATS: [&str; 13] = [
+        "png", "jpg", "jpeg", "gif", "webp", "mp4", "m4v", "m4a", "mov", "mp3", "wmv", "wma",
+        "webm",
+    ];
+    p.data.len() >= LARGE
+        && (p.name.rsplit_once('.'))
+            .is_some_and(|(_, e)| FORMATS.iter().any(|f| f.eq_ignore_ascii_case(e)))
+}
+
 impl Package {
     /// Create an empty package with an empty content-type stream.
     pub fn new() -> Self {
@@ -196,7 +209,16 @@ impl Package {
             .filter(|p| p.name == CONTENT_TYPES)
             .chain(self.parts.iter().filter(|p| p.name != CONTENT_TYPES));
         for p in ordered {
-            w.start_file(p.name.trim_start_matches('/'), opts)?;
+            let name = p.name.trim_start_matches('/');
+            if is_compressed(p) {
+                w.start_file(
+                    name,
+                    opts.compression_method(zip::CompressionMethod::Stored),
+                )?;
+                w.write_all(&p.data)?;
+                continue;
+            }
+            w.start_file(name, opts)?;
             // VML has another meaning of `x` than the parts beside it.
             let vml = |n: &str| n.to_ascii_lowercase().ends_with(".vml");
             let alike = |q: &&Part| vml(&q.name) == vml(&p.name);
@@ -425,6 +447,26 @@ mod tests {
             Package::read(&bytes, &Limits::default()),
             Err(OpcError::MissingPart(_))
         ));
+    }
+
+    #[test]
+    fn large_pictures_are_stored() {
+        let picture = vec![7u8; 100_000];
+        let mut pkg = Package::new();
+        pkg.put_part("/word/media/large.PNG", picture.clone());
+        pkg.put_part("/word/media/small.png", picture[..100].to_vec());
+        pkg.put_part("/word/media/large.emf", picture.clone());
+        let bytes = pkg.write().unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        for (name, method) in [
+            ("word/media/large.PNG", zip::CompressionMethod::Stored),
+            ("word/media/small.png", zip::CompressionMethod::Deflated),
+            ("word/media/large.emf", zip::CompressionMethod::Deflated),
+        ] {
+            assert_eq!(zip.by_name(name).unwrap().compression(), method, "{name}");
+        }
+        let back = Package::read(&bytes, &Limits::default()).unwrap();
+        assert_eq!(back.part("/word/media/large.png").unwrap().data, picture);
     }
 
     // source: PKWARE APPNOTE.TXT §4.3.12 / §4.4.2 (central directory "version made by")

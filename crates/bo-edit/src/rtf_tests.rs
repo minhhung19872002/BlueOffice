@@ -120,3 +120,170 @@ fn fields_are_groups_and_notes_stay_footnotes() {
         .collect();
     assert_eq!(texts[..3], ["Một", "7hết", "x"]);
 }
+
+fn run(content: Vec<RunContent>) -> bo_model::Run {
+    bo_model::Run {
+        content,
+        ..bo_model::Run::default()
+    }
+}
+
+/// The RTF of a copy of all of `blocks` of `doc`, with a picture for every object.
+fn copied(mut doc: Document, blocks: Vec<Block>) -> String {
+    doc.sections = vec![Section::new(blocks)];
+    let mut s = Session::new(doc);
+    s.select_all();
+    let mut draw = |_: &Document, all: &[Image]| {
+        let one = |i: &Image| {
+            let d = crate::drawn::DrawnObject {
+                png: std::sync::Arc::new(
+                    (0..PNG.len() / 2)
+                        .map(|i| u8::from_str_radix(&PNG[2 * i..2 * i + 2], 16).unwrap())
+                        .collect(),
+                ),
+                width: i.width,
+                height: i.height,
+                package: None,
+            };
+            (bo_model::fingerprint(i), d)
+        };
+        all.iter().map(one).collect()
+    };
+    let out = from_clip(&s.copy().internal, &mut draw).unwrap();
+    let rtf = String::from_utf8(out).unwrap();
+    assert_eq!(rtf.matches('{').count(), rtf.matches('}').count(), "{rtf}");
+    rtf
+}
+
+fn words(t: &str) -> Block {
+    Block::Paragraph(Paragraph {
+        runs: vec![run(vec![RunContent::Text(t.into())])],
+        ..Paragraph::default()
+    })
+}
+
+#[test]
+fn comments_and_their_replies_go_along() {
+    let comment = |id: i32, text: &str, parent: Option<&str>| bo_model::Comment {
+        id,
+        author: "Người {A}".into(),
+        date: Some("2026-01-05T09:30:00Z".into()),
+        blocks: vec![words(text)],
+        para_id: Some(format!("{id:08X}")),
+        parent_para_id: parent.map(Into::into),
+        ..bo_model::Comment::default()
+    };
+    let doc = Document {
+        comments: vec![
+            comment(7, "look", None),
+            comment(8, "done", Some("00000007")),
+            comment(9, "other", None),
+        ],
+        ..Document::default()
+    };
+    let text = |t: &str| RunContent::Text(t.into());
+    let p = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![
+            text("a"),
+            RunContent::CommentStart(7),
+            text("b"),
+            RunContent::CommentEnd(7),
+            RunContent::CommentRef(7),
+            text("c"),
+        ])],
+        ..Paragraph::default()
+    });
+    let rtf = copied(doc, vec![p, words("end")]);
+    for part in [
+        "{\\*\\atrfstart 1}",
+        "{\\*\\atrfend 1}",
+        "\\chatn {\\*\\annotation{\\*\\atnref 1}{\\*\\atndate ",
+        "{\\*\\atnauthor Ng\\u432?\\u7901?i \\{A\\}}",
+        "{\\*\\atnid N",
+    ] {
+        assert!(rtf.contains(part), "{part}: {rtf}");
+    }
+    // The reply is a comment of its own at the same place; one that is on no text is not there.
+    assert_eq!(rtf.matches("\\annotation").count(), 2, "{rtf}");
+    assert!(rtf.contains("look") && rtf.contains("done") && !rtf.contains("other"));
+    // It is no text for readers that leave comments out.
+    let d = bo_rtf::read(rtf.as_bytes());
+    let p = d.sections[0].blocks[0].as_paragraph().unwrap();
+    assert_eq!(p.plain_text(), "abc");
+}
+
+#[test]
+fn equations_are_equations() {
+    let xml = "<m:oMath><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:rPr>\
+        <m:sty m:val=\"p\"/></m:rPr><w:rPr><w:color w:val=\"FF0000\"/></w:rPr><m:t>π</m:t></m:r>\
+        </m:den></m:f><m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e><m:r>\
+        <m:t>x</m:t></m:r></m:e></m:rad></m:oMath>";
+    let p = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![
+            RunContent::Text("y = ".into()),
+            RunContent::Markup(bo_model::Raw::new(xml, 0)),
+        ])],
+        ..Paragraph::default()
+    });
+    let rtf = copied(Document::default(), vec![p, words("end")]);
+    for part in [
+        "Cambria Math",
+        "\\red255\\green0\\blue0;",
+        "{\\mmath{\\*\\moMath{\\mf{\\mfPr{\\mctrlPr",
+        "{\\mnum{\\mr\\mscr0\\msty2",
+        "{\\mden{\\mr\\mscr0\\msty0",
+        "\\u960?}",
+        "{\\mrad{\\mradPr{\\mctrlPr",
+        "{\\mdegHide on}}{\\mdeg }{\\me{\\mr",
+        "}{\\mmathPict ",
+    ] {
+        assert!(rtf.contains(part), "{part}: {rtf}");
+    }
+    // Readers without equations have the text.
+    let d = bo_rtf::read(rtf.as_bytes());
+    let text = d.sections[0].blocks[0].as_paragraph().unwrap().plain_text();
+    assert!(
+        text.starts_with("y = ") && text.contains('a') && text.contains('π'),
+        "{text}"
+    );
+}
+
+#[test]
+fn objects_in_a_note_are_drawn_too() {
+    let shape = Image {
+        media: String::new(),
+        width: bo_model::Emu::from_pt(30.0),
+        height: bo_model::Emu::from_pt(20.0),
+        anchor: None,
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: Some(Box::new(bo_model::Shape {
+            preset: "ellipse".into(),
+            ..bo_model::Shape::default()
+        })),
+        format: None,
+        ole: None,
+        label: None,
+        src: None,
+    };
+    let mut doc = Document::default();
+    let note = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![
+            RunContent::NoteMark,
+            RunContent::Image(Box::new(shape)),
+        ])],
+        ..Paragraph::default()
+    });
+    doc.footnotes.insert(2, vec![note]);
+    let p = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![
+            RunContent::Text("a".into()),
+            RunContent::FootnoteRef(2),
+        ])],
+        ..Paragraph::default()
+    });
+    let rtf = copied(doc, vec![p, words("end")]);
+    let note = rtf.split_once("{\\footnote").unwrap().1;
+    assert!(note.contains("\\pngblip"), "{rtf}");
+}

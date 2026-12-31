@@ -1,22 +1,44 @@
 //! Document → RTF.
 
 use bo_model::field_marks::{field_steps, mark_of, FieldStep};
+use bo_model::slide::XmlElement;
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellVAlign, Color, Document, HeightRule, Image,
     LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Row, Run, RunContent, RunProps, TabAlign,
     TabLeader, Table, Twips, Underline, VMerge, VertAlign,
 };
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
-/// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` gives the text of
-/// content RTF has no form for here. The mark of the last paragraph comes along when `closed`.
+mod comments;
+mod math;
+
+/// What content without a form of its own is in RTF.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Other {
+    /// Only text.
+    Text(String),
+    /// An equation.
+    Math {
+        /// `m:oMath` or `m:oMathPara` (ECMA-376 Part 1, §22.1.2.77, §22.1.2.78).
+        xml: XmlElement,
+        /// Its text, for readers that know no equations.
+        text: String,
+    },
+}
+
+/// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` says what
+/// content without a form here is. The comments are those of `doc`. The mark of the last paragraph comes along when `closed`.
 pub fn write(
     doc: &Document,
     blocks: &[Block],
     closed: bool,
-    other: &dyn Fn(&RunContent) -> Option<String>,
+    other: &dyn Fn(&RunContent) -> Option<Other>,
 ) -> Vec<u8> {
+    let mut marked = BTreeSet::new();
+    if !doc.comments.is_empty() {
+        comments::ranged(blocks, &mut marked);
+    }
     let mut w = Writer {
         doc,
         other,
@@ -25,6 +47,10 @@ pub fn write(
         lists: Vec::new(),
         steps: VecDeque::new(),
         para: String::new(),
+        marked,
+        started: BTreeSet::new(),
+        in_note: false,
+        lead: "",
         out: String::new(),
     };
     w.blocks(blocks, 0, closed);
@@ -56,7 +82,7 @@ pub fn write(
 
 struct Writer<'a> {
     doc: &'a Document,
-    other: &'a dyn Fn(&RunContent) -> Option<String>,
+    other: &'a dyn Fn(&RunContent) -> Option<Other>,
     fonts: Vec<String>,
     colors: Vec<Color>,
     /// Lists in use (`numId`); `\ls` is the place here, from 1.
@@ -65,6 +91,14 @@ struct Writer<'a> {
     steps: VecDeque<FieldStep>,
     /// The properties of the paragraph being written.
     para: String,
+    /// Comments with marks of their own in the text.
+    marked: BTreeSet<i32>,
+    /// Comments whose range has begun.
+    started: BTreeSet<i32>,
+    /// In a note or a comment.
+    in_note: bool,
+    /// What the next paragraph starts with.
+    lead: &'static str,
     out: String,
 }
 
@@ -151,6 +185,7 @@ impl Writer<'_> {
         self.para_props(&p.props);
         self.out.push(' ');
         self.para = self.out[start..].to_owned();
+        self.out.push_str(std::mem::take(&mut self.lead));
         for r in &p.runs {
             self.run(r);
         }
@@ -398,7 +433,7 @@ impl Writer<'_> {
         self.char_props(look);
         self.out.push(' ');
         for c in content {
-            self.content(c);
+            self.content(c, look);
         }
         self.out.push('}');
         if link.is_some() {
@@ -406,7 +441,7 @@ impl Writer<'_> {
         }
     }
 
-    fn content(&mut self, c: &RunContent) {
+    fn content(&mut self, c: &RunContent, look: &RunProps) {
         match c {
             RunContent::Text(t) => escape(t, &mut self.out),
             RunContent::Tab => self.out.push_str("\\tab "),
@@ -435,11 +470,14 @@ impl Writer<'_> {
             RunContent::Image(i) => self.picture(i),
             RunContent::FootnoteRef(id) => self.note(self.doc.footnotes.get(id), false),
             RunContent::EndnoteRef(id) => self.note(self.doc.endnotes.get(id), true),
-            c => {
-                if let Some(t) = (self.other)(c) {
-                    escape(&t, &mut self.out);
-                }
-            }
+            RunContent::CommentStart(id) => self.comment_edge(*id, true),
+            RunContent::CommentEnd(id) => self.comment_edge(*id, false),
+            RunContent::CommentRef(id) => self.comment(*id),
+            c => match (self.other)(c) {
+                Some(Other::Text(t)) => escape(&t, &mut self.out),
+                Some(Other::Math { xml, text }) => self.math(&xml, look, &text),
+                None => {}
+            },
         }
     }
 
@@ -450,7 +488,7 @@ impl Writer<'_> {
             self.out.push_str("\\ftnalt");
         }
         self.out.push(' ');
-        self.blocks(blocks, 0, false);
+        self.aside(blocks);
         self.out.push('}');
     }
 

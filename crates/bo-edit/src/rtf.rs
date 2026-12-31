@@ -7,9 +7,10 @@ use crate::parcel::{each_list, plain_para, resolved};
 use crate::parts::Source;
 use crate::{effective_para, effective_run, html, paste, Session};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use bo_drawingml::dom;
 use bo_model::index::is_math_xml;
 use bo_model::{Block, Document, Image, Paragraph, RunContent, Twips};
-use bo_rtf::Picture;
+use bo_rtf::{Other, Picture};
 
 /// The content of a copy ([`crate::Clip::internal`]) as RTF. `draw` makes pictures of the
 /// objects RTF has no other form for.
@@ -51,22 +52,48 @@ pub fn from_clip(
         });
     });
     clip.move_notes(&mut doc);
+    doc.comments = std::mem::take(&mut clip.comments);
+    for c in &mut doc.comments {
+        c.initials = Some(html::initials(c));
+    }
     let mut blocks = clip.blocks;
     let closed = !html::is_open(&blocks) && blocks.len() > 1;
     if closed {
         blocks.pop();
     }
-    let objects = to_draw(&doc, &blocks);
+    let mut objects = to_draw(&doc, &blocks);
+    each_aside(&mut doc.clone(), &mut |_, b| {
+        objects.extend(to_draw(&doc, b))
+    });
     if !objects.is_empty() {
         let mut drawn = draw(&doc, &objects);
         pack(&Source::new(&doc, None), &doc, &objects, &mut drawn);
         replace(&mut doc, &mut blocks, &drawn);
+        each_aside(&mut doc, &mut |doc, b| replace(doc, b, &drawn));
     }
     let other = |c: &RunContent| match c {
-        RunContent::Markup(m) if is_math_xml(&m.xml) => Some(crate::clip::math_text(&m.xml)),
+        RunContent::Markup(m) if is_math_xml(&m.xml) => {
+            let text = crate::clip::math_text(&m.xml);
+            Some(match dom::parse(m.xml.as_bytes(), "equation") {
+                Ok(xml) => Other::Math { xml, text },
+                Err(_) => Other::Text(text),
+            })
+        }
         _ => None,
     };
     Some(bo_rtf::write(&doc, &blocks, closed, &other))
+}
+
+/// `f` with every text beside the main one: the notes and the comments.
+fn each_aside(doc: &mut Document, f: &mut dyn FnMut(&mut Document, &mut Vec<Block>)) {
+    let mut feet = std::mem::take(&mut doc.footnotes);
+    let mut ends = std::mem::take(&mut doc.endnotes);
+    let mut comments = std::mem::take(&mut doc.comments);
+    let notes = feet.values_mut().chain(ends.values_mut());
+    for b in notes.chain(comments.iter_mut().map(|c| &mut c.blocks)) {
+        f(doc, b);
+    }
+    (doc.footnotes, doc.endnotes, doc.comments) = (feet, ends, comments);
 }
 
 /// A picture a page names by a file of the program it comes from.

@@ -1123,7 +1123,7 @@ fn wrap_of(a: &Anchor) -> String {
 }
 
 /// The initials of the author of `c`, letters and digits only.
-fn initials(c: &Comment) -> String {
+pub(crate) fn initials(c: &Comment) -> String {
     let given = c.initials.as_deref().unwrap_or("");
     let mut out: String = given
         .chars()

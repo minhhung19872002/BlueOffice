@@ -332,6 +332,32 @@ fn table_rows_columns_merge_split_delete() {
         s.format_state().table.unwrap().shading.as_deref(),
         Some("DDEEFF")
     );
+    // Painted twice, the lines of a cell stay; Outside takes the same lines away.
+    let painted = |s: &Session| {
+        let t = table(s);
+        t.rows.iter().flat_map(|r| &r.cells).any(|c| {
+            let b = c.props.borders.as_ref();
+            b.is_some_and(|b| b.top.as_ref().is_some_and(|b| b.size == 24))
+        })
+    };
+    for (preset, on) in [
+        (BorderPreset::Paint, true),
+        (BorderPreset::Paint, true),
+        (BorderPreset::Outside, false),
+    ] {
+        s.edit_table(&TableEdit::Borders {
+            preset,
+            pen: Some(crate::BorderPen {
+                style: "single".into(),
+                size: 24,
+                color: None,
+                shadow: false,
+                frame: false,
+            }),
+        })
+        .unwrap();
+        assert_eq!(painted(&s), on);
+    }
     // With the whole table selected: the borders of the table.
     s.edit_table(&TableEdit::Select {
         part: "table".into(),

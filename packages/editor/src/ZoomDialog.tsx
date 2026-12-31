@@ -4,10 +4,11 @@ import {
   DialogButtons,
   DialogField,
   DialogGroup,
+  Icon,
   Spin,
   type SpinUnit,
 } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import own from './ZoomDialog.module.css';
 
 /** What the Zoom dialog sets: a percentage, the width of the page or its text, or whole pages. */
@@ -22,6 +23,114 @@ const FITS = ['pageWidth', 'textWidth', 'onePage'] as const;
 const PERCENT: SpinUnit = { suffix: '%', per: 1, step: 1 };
 /** Most pages of Many pages: rows and pages in one. */
 const [ROWS, COLUMNS] = [2, 4];
+
+/** Sheets to the right and down an arrow key goes. */
+const STEPS: Partial<Record<string, readonly [number, number]>> = {
+  ArrowRight: [1, 0],
+  ArrowLeft: [-1, 0],
+  ArrowDown: [0, 1],
+  ArrowUp: [0, -1],
+};
+
+function focusSheet(grid: HTMLElement | null, across: number, down: number) {
+  grid?.querySelector<HTMLElement>(`[data-pages="${across}x${down}"]`)?.focus();
+}
+
+/** The picture under Many pages: it drops the sheets to choose from. */
+function ManyPages({
+  value,
+  onPick,
+}: {
+  value: { across: number; down: number };
+  onPick: (across: number, down: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  /** The sheets up to here are marked: the pointer or the focus is on it. */
+  const [over, setOver] = useState(value);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    focusSheet(grid.current, value.across, value.down);
+    const down = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Before the dialog sees it: Esc closes the sheets alone.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('mousedown', down, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [open, value]);
+  return (
+    <div className={own.many} ref={root}>
+      <button
+        ref={button}
+        type="button"
+        className={own.picture}
+        aria-label={t('zoomDialog.manyPages').replace(/[&:]/g, '')}
+        aria-haspopup="true"
+        aria-expanded={open}
+        data-testid="zoom-many"
+        onClick={() => {
+          setOver(value);
+          setOpen(!open);
+        }}
+      >
+        <Icon name="doc.multiplePages" size={32} />
+        <svg viewBox="0 0 8 5" width="8" height="5" aria-hidden="true">
+          <path d="M0 0h8L4 5z" fill="currentColor" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          ref={grid}
+          className={own.pages}
+          role="group"
+          aria-label={t('zoomDialog.manyPages').replace(/[&:]/g, '')}
+          onKeyDown={(e) => {
+            const step = STEPS[e.key];
+            if (!step) return;
+            e.preventDefault();
+            focusSheet(grid.current, over.across + step[0], over.down + step[1]);
+          }}
+        >
+          {Array.from({ length: ROWS * COLUMNS }, (_, i) => {
+            const [across, down] = [(i % COLUMNS) + 1, Math.floor(i / COLUMNS) + 1];
+            const label = t('zoomDialog.pagesOf', { across, down });
+            return (
+              <button
+                key={i}
+                type="button"
+                data-pages={`${across}x${down}`}
+                data-on={(across <= over.across && down <= over.down) || undefined}
+                aria-label={label}
+                tabIndex={across === over.across && down === over.down ? 0 : -1}
+                onFocus={() => setOver({ across, down })}
+                onMouseEnter={() => setOver({ across, down })}
+                onClick={() => {
+                  onPick(across, down);
+                  setOpen(false);
+                  button.current?.focus();
+                }}
+              />
+            );
+          })}
+          <span aria-hidden="true">{t('zoomDialog.pagesOf', over)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** View › Zoom (and the status bar percentage). */
 export function ZoomDialog({
@@ -66,7 +175,7 @@ export function ZoomDialog({
     <Dialog
       open
       dense
-      width={400}
+      width={360}
       onOpenChange={(o) => !o && onClose()}
       title={t('zoomDialog.title')}
       testId="zoom-dialog"
@@ -78,30 +187,13 @@ export function ZoomDialog({
           <div className={own.rows}>{FITS.map((f) => radio(f, t(`zoomDialog.${f}`)))}</div>
           <div className={own.rows}>
             {radio('manyPages', t('zoomDialog.manyPages'))}
-            <div className={own.pages} role="group" aria-label={t('zoomDialog.manyPages')}>
-              {Array.from({ length: ROWS * COLUMNS }, (_, i) => {
-                const [across, down] = [(i % COLUMNS) + 1, Math.floor(i / COLUMNS) + 1];
-                const on = choice === 'manyPages' && across <= many.across && down <= many.down;
-                const label = t('zoomDialog.pagesOf', { across, down });
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    data-pages={`${across}x${down}`}
-                    data-on={on || undefined}
-                    aria-label={label}
-                    title={label}
-                    aria-pressed={
-                      choice === 'manyPages' && across === many.across && down === many.down
-                    }
-                    onClick={() => {
-                      setChoice('manyPages');
-                      setMany({ across, down });
-                    }}
-                  />
-                );
-              })}
-            </div>
+            <ManyPages
+              value={many}
+              onPick={(across, down) => {
+                setChoice('manyPages');
+                setMany({ across, down });
+              }}
+            />
           </div>
         </div>
         <DialogField text={t('zoomDialog.percent')}>
@@ -117,16 +209,6 @@ export function ZoomDialog({
             }}
           />
         </DialogField>
-      </DialogGroup>
-      <DialogGroup title={t('zoomDialog.preview')}>
-        <div className={own.paper} aria-hidden="true">
-          {Array.from({ length: 5 }, (_, i) => (
-            // The size of 12-point text at this percentage.
-            <span key={i} style={{ fontSize: `${(16 * percent) / 100}px` }}>
-              AaBbCcDdEeXxYyZz
-            </span>
-          ))}
-        </div>
       </DialogGroup>
     </Dialog>
   );

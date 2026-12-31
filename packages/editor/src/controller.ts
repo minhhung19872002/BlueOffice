@@ -161,6 +161,8 @@ export class DocController {
   readonly repeats = new RepeatTracker<EditCommand>(DOC_REPEATABLE);
   /** Opens the equation dialog for the selected equation (double click, Enter). */
   onEquationDialog: (() => void) | null = null;
+  /** Asks what to delete of a selected block of cells (Backspace). */
+  onDeleteCells: (() => void) | null = null;
   /** A plain click placed the caret / selection (the engine's answer); SmartArt shape picking. */
   onClicked: ((e: PagePointer, r: EditResult | null) => void) | null = null;
   /** A shape or text box was inserted. */
@@ -794,6 +796,8 @@ export class DocController {
   /** The pen of Border Painter, and who takes the one of Border Sampler. */
   borderPen: () => BorderPen = () => ({ style: 'single', size: 4, color: null });
   onBorderSample: ((pen: BorderPen) => void) | null = null;
+  /** A stroke of Border Painter is on its way: the selection moves only for it. */
+  painting = false;
 
   /**
    * Border Painter: the lines of the cells along the stroke get the pen, one undo step. The
@@ -808,6 +812,7 @@ export class DocController {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     const level = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
     const pen = this.borderPen();
+    this.painting = true;
     const before = (await steps.run({ cmd: 'state' }))?.selection;
     const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     const done = new Set<string>();
@@ -845,6 +850,7 @@ export class DocController {
     } finally {
       if (before) await steps.run({ cmd: 'setSelection', selection: before });
       if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
+      this.painting = false;
     }
   }
 
@@ -1321,6 +1327,18 @@ export class DocController {
           void this.exec(c, () => {
             if (!equationSelected(this.last)) return false;
             this.onEquationDialog?.();
+            return true;
+          });
+          break;
+        }
+        // Backspace on a block of cells that is no whole row or column asks what to delete.
+        if (c?.cmd === 'deleteBackward' && this.onDeleteCells) {
+          this.setPaste(null);
+          this.repeats.record(c);
+          void this.exec(c, () => {
+            const table = this.last?.format.table;
+            if (!table?.multiCell || table.part) return false;
+            this.onDeleteCells?.();
             return true;
           });
           break;

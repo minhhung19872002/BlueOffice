@@ -371,3 +371,23 @@ fn a_group_is_one_in_rtf() {
         assert!(rtf.contains(part), "{part}: {rtf}");
     }
 }
+
+/// Measured in the reference: it writes the side of an equation as a number, and shows a word
+/// there as text before the equation.
+#[test]
+fn the_side_of_an_equation_is_a_number() {
+    for (side, n) in [("centerGroup", 1), ("center", 2), ("left", 3), ("right", 4)] {
+        let xml = format!(
+            "<m:oMathPara><m:oMathParaPr><m:jc m:val=\"{side}\"/></m:oMathParaPr><m:oMath><m:r>\
+             <m:t>x</m:t></m:r></m:oMath></m:oMathPara>"
+        );
+        let p = Block::Paragraph(Paragraph {
+            runs: vec![run(vec![RunContent::Markup(bo_model::Raw::new(xml, 0))])],
+            ..Paragraph::default()
+        });
+        let rtf = copied(Document::default(), vec![p, words("end")]);
+        let head = format!("{{\\*\\moMathPara{{\\moMathParaPr\\mjc{n}}}{{\\*\\moMath{{\\mr");
+        assert!(rtf.contains(&head), "{side}: {rtf}");
+        assert!(!rtf.contains(&format!(" {side}")), "{side}: {rtf}");
+    }
+}

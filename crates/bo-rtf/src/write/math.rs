@@ -145,6 +145,16 @@ impl Writer<'_> {
         match name {
             "r" => return self.math_run(e, look, prefix),
             "ctrlPr" => return self.math_look(&look_of(e, look, prefix)),
+            // §22.1.3.5 ST_Jc by its number, without a group: a word would be read as text.
+            "jc" => {
+                let side = match value(e) {
+                    Some("center") => 2,
+                    Some("left") => 3,
+                    Some("right") => 4,
+                    _ => 1,
+                };
+                return self.put("mjc", side);
+            }
             _ => {}
         }
         self.out.push_str(if matches!(name, "oMath" | "oMathPara") {

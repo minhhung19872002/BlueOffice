@@ -356,3 +356,34 @@ fn unseen_objects_go_with_the_text_around_them() {
     s.delete_backward().unwrap();
     assert_eq!(left(&s), 4);
 }
+
+/// Measured on the reference: with the accepted deletion of all of its text a comment goes with
+/// its answers, and so does a bookmark; with a part of it left, or the deletion rejected, not.
+#[test]
+fn accepted_deletions_take_marks_along() {
+    for (a, b, accept, stays) in [
+        (2, 12, true, false),
+        (0, 14, true, false),
+        (2, 7, true, true),
+        (2, 12, false, true),
+    ] {
+        for comments in [true, false] {
+            let mut s = session(document(comments), "a");
+            let was = s.doc().clone();
+            s.set_track_changes(true);
+            select(&mut s, a, b);
+            s.delete_backward().unwrap();
+            let there = |s: &Session| (s.comments().len(), names(s).len());
+            let all = if comments { (2, 0) } else { (0, 1) };
+            assert_eq!(there(&s), all);
+            s.resolve_revisions(None, accept).unwrap();
+            assert_eq!(there(&s), if stays { all } else { (0, 0) }, "{a} {b}");
+            let left = serde_json::to_string(s.doc()).unwrap();
+            assert_eq!(left.contains("answer"), comments && stays);
+            s.undo();
+            assert_eq!(there(&s), all);
+            s.undo();
+            assert_eq!(s.doc(), &was);
+        }
+    }
+}

@@ -721,6 +721,66 @@ fn sections_add_rename_move_and_round_trip() {
 }
 
 #[test]
+fn a_slide_dragged_across_a_section_boundary() {
+    let mut e = open();
+    run(
+        &mut e,
+        &json!({ "cmd": "addSection", "name": "B", "slide": 1, "firstName": "A" }),
+    );
+    // A new, empty section after the last slide.
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "addSection", "name": "C", "slide": 3 }),
+    );
+    assert_eq!(
+        sections(&r),
+        vec![sec("A", 0, 1), sec("B", 1, 2), sec("C", 3, 0)]
+    );
+    // The last slide to the boundary of A and B: behind A without a word, else as told.
+    let r = run(&mut e, &json!({ "cmd": "moveSlide", "from": 2, "to": 1 }));
+    assert_eq!(sections(&r)[0], sec("A", 0, 2));
+    run(&mut e, &json!({ "cmd": "undo" }));
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "moveSlide", "from": 2, "to": 1, "section": 1 }),
+    );
+    assert_eq!(
+        sections(&r),
+        vec![sec("A", 0, 1), sec("B", 1, 2), sec("C", 3, 0)]
+    );
+    assert_eq!(titles(&mut e), vec!["Mở đầu", "Kết luận", "Kế hoạch"]);
+    // Over the boundary without another place, there and back; into the empty section.
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "moveSlide", "from": 1, "to": 1, "section": 0 }),
+    );
+    assert_eq!(sections(&r)[0], sec("A", 0, 2));
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "moveSlide", "from": 1, "to": 1, "section": 1 }),
+    );
+    assert_eq!(sections(&r)[1], sec("B", 1, 2));
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "moveSlide", "from": 2, "to": 2, "section": 2 }),
+    );
+    assert_eq!(
+        sections(&r),
+        vec![sec("A", 0, 1), sec("B", 1, 1), sec("C", 2, 1)]
+    );
+    // One step each.
+    let r = run(&mut e, &json!({ "cmd": "undo" }));
+    assert_eq!(sections(&r)[1], sec("B", 1, 2));
+    // A section that does not exist changes nothing.
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "moveSlide", "from": 0, "to": 2, "section": 9 }),
+    );
+    assert_eq!(r["error"], "noSection");
+    assert_eq!(titles(&mut e), vec!["Mở đầu", "Kết luận", "Kế hoạch"]);
+}
+
+#[test]
 fn folded_sections_are_saved_with_the_deck() {
     let mut e = open();
     let add = json!({ "cmd": "addSection", "name": "B", "slide": 1, "firstName": "A" });

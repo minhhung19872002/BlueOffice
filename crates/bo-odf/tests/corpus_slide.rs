@@ -206,10 +206,13 @@ fn compare_slides(t: &mut Tally, file: &str, a: &FlatSlide, b: &FlatSlide) {
     let mut page = [Facts::new(), Facts::new()];
     for (f, s) in page.iter_mut().zip([a, b]) {
         put(f, "hidden slide", s.hidden.then_some(()));
-        if s.background_gradient.is_none() {
+        if s.background_gradient.is_none() && s.background_pattern.is_none() {
             put(f, "background", s.background);
         }
         put(f, "background gradient", s.background_gradient.as_ref());
+        // A pattern is written as a small picture that is repeated.
+        let drawn = s.background_picture.is_some() || s.background_pattern.is_some();
+        put(f, "background picture", drawn.then_some(()));
         let notes = s.notes.join("\n");
         put(f, "notes", (!notes.trim().is_empty()).then_some(notes));
         if let Some(tr) = &s.transition {
@@ -482,7 +485,7 @@ fn set(p: &Presentation) -> BTreeMap<&'static str, usize> {
 const KNOWN: &[(&str, usize)] = &[
     ("+glow and other effects", 100),
     ("added background", 100),
-    ("animations", 3),
+    ("animations", 2),
     ("background gradient", 50),
     ("shadow blur", 100),
     // Text that shrinks without a stored scale gets one when a converted deck is opened

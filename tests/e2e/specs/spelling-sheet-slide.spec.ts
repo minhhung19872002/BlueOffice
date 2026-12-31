@@ -36,6 +36,7 @@ test('BlueSheet: underlines typed words, F7 replaces everywhere in one undo step
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('bo.spell.sheetAsYouType', '1'));
   await page.goto('/sheet');
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);

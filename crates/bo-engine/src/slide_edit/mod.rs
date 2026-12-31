@@ -81,6 +81,7 @@ pub mod reuse;
 pub mod rich;
 pub mod sections;
 pub mod shape_box;
+mod shape_names;
 pub mod shape_paint;
 pub mod shape_props;
 pub mod show;
@@ -735,6 +736,10 @@ pub enum SlideCommand {
         from: usize,
         /// 0-based index it moves to.
         to: usize,
+        /// Section it goes into, where one ends and the next begins at `to` (or for a place
+        /// that is its own); `None` = that of the slide before it.
+        #[serde(default)]
+        section: Option<usize>,
     },
     /// Replace the speaker notes of a slide.
     SetNotes {
@@ -5783,8 +5788,14 @@ impl Engine {
                         cmd_duplicate_slide(tx, sel, index)
                     });
                 }
-                SlideCommand::MoveSlide { from, to } => {
-                    ed.mutate(pres, &mut out, |tx, sel| cmd_move_slide(tx, sel, from, to));
+                SlideCommand::MoveSlide { from, to, section } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        cmd_move_slide(tx, sel, from, to)?;
+                        match section {
+                            Some(k) => sections::cmd_put(tx, to, k),
+                            None => Ok(()),
+                        }
+                    });
                 }
                 SlideCommand::SetNotes { slide, text } => {
                     ed.mutate(pres, &mut out, |tx, sel| {

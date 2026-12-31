@@ -35,7 +35,15 @@ export type SheetMenuContext =
   | 'picture'
   | 'shape';
 export type SlideMenuContext =
-  'shape' | 'text' | 'picture' | 'table' | 'chart' | 'thumbnail' | 'section' | 'canvas';
+  | 'shape'
+  | 'text'
+  | 'picture'
+  | 'table'
+  | 'chart'
+  | 'thumbnail'
+  | 'slideGap'
+  | 'section'
+  | 'canvas';
 
 /** Links of the slide editor: open / remove are left out where there is no link. */
 const SLIDE_LINKS = ['-', 'insert.link', 'link.open', 'link.remove'] as const;
@@ -575,6 +583,8 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     '-',
     'review.newComment',
   ],
+  /** Between two slides of the sorter. */
+  slideGap: ['slide.paste', '-', 'slide.new', 'section.add'],
   section: [
     'section.rename',
     '-',

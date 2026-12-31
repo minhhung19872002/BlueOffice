@@ -241,8 +241,11 @@ test('slide: thumbnail and shape menus', async ({ page }) => {
   await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3, { button: 'right' });
   const shape = page.getByTestId('context-menu-shape');
   await expect(shape).toBeVisible();
-  await expect(shape.locator('[data-menu-command="arrange.front"]')).toBeVisible();
+  // The orders are in the submenus Bring to Front and Send to Back.
+  await shape.locator('[data-menu-command="menu.front"]').hover();
+  await expect(page.locator('[data-menu-command="arrange.front"]')).toBeVisible();
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await expect(shape).toHaveCount(0);
 });

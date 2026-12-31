@@ -2064,6 +2064,7 @@
       "reference": "Tham chiếu",
       "invalid": "Tham chiếu không hợp lệ"
     },
+    "chartInGroup": "Không chép hoặc cắt riêng được biểu đồ nằm trong nhóm. Chưa có gì được chép.",
     "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
     "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
     "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",
@@ -6137,6 +6138,8 @@
       "notice": "Sổ tính này có phần BlueSheet chưa hiển thị được: {{parts}}.",
       "title": "Lưu thiếu một số phần",
       "message": "Tệp lưu ra sẽ không còn các phần này của bản gốc: {{parts}}. Hãy giữ tệp gốc nếu còn cần.",
+      "prompt": "Tệp lưu ra sẽ không có các phần sau của tệp gốc:",
+      "detail": "Tệp gốc giữ nguyên. Vẫn lưu?",
       "conditionalFormats": "định dạng có điều kiện",
       "validation": "kiểm tra dữ liệu nhập",
       "filters": "bộ lọc",
@@ -6149,6 +6152,9 @@
       "tables": "bảng",
       "notes": "ghi chú",
       "macroSheets": "trang macro",
+      "sparklines": "biểu đồ thu nhỏ",
+      "slicers": "slicer",
+      "connections": "kết nối dữ liệu",
       "docNotice": "Tài liệu này có phần BlueDoc chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .docx mới không có các phần này.",
       "pptNotice": "Bản trình chiếu này có phần BlueSlide chưa hiển thị được: {{parts}}. Tệp gốc được giữ nguyên; khi lưu sẽ tạo tệp .pptx mới không có các phần này.",
       "pptRecovered": "Tệp này bị hỏng. Các trang chiếu được tìm lại bằng cách dò trong tệp: có thể thiếu nội dung, sai thứ tự, và có cả trang đã bị xoá trước đó. Hãy kiểm tra trước khi chia sẻ tệp.",
@@ -9334,6 +9340,8 @@
     "bookmarksSheets": "Tạo dấu trang từ tên trang tính"
   },
   "pdfPrint": {
+    "toFile": "Lưu thành tệp PDF",
+    "printed": "bản in",
     "title": "In",
     "name": "Máy in:",
     "printer": "Máy in",

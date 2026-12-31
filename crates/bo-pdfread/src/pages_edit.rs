@@ -76,7 +76,7 @@ impl PdfDocument {
         self.pages.iter().map(|p| p.id).collect()
     }
 
-    fn annot_refs(&self, page: ObjectId) -> Vec<ObjectId> {
+    pub(crate) fn annot_refs(&self, page: ObjectId) -> Vec<ObjectId> {
         self.doc
             .get_dictionary(page)
             .ok()

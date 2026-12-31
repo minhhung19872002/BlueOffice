@@ -119,7 +119,7 @@ fn logicals(ctx: &Ctx, args: &[Value]) -> Result<Vec<bool>, ErrorKind> {
     let mut out = Vec::new();
     let mut err = None;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| {
+        ctx.for_each_filled(a, &mut |v, in_range| {
             if err.is_some() {
                 return;
             }

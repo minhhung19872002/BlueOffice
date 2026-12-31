@@ -1,0 +1,98 @@
+/* Measured at 100 % and 66 %: the gaps stay the same, the rows begin at the left. */
+.sorter {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 19px 31px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 36px;
+  align-content: flex-start;
+  background: var(--bo-slide-desk);
+  outline: none;
+}
+
+.heading {
+  flex-basis: 100%;
+  margin: 0 0 -12px -20px;
+}
+
+/* Slides dropped on a heading go to the start of its section. */
+.heading[data-drop] {
+  box-shadow: inset 0 -2px 0 var(--bo-slide-accent, #c2185b);
+}
+
+.item {
+  position: relative;
+  box-sizing: content-box;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:focus {
+  outline: none;
+}
+
+.item canvas {
+  display: block;
+  background: #fff;
+  outline: 1px solid #c8c6c4;
+}
+
+.item[data-picked] canvas {
+  outline: 3px solid var(--bo-slide-accent-strong, #ad1457);
+}
+
+.item:focus-visible canvas {
+  outline-width: 4px;
+}
+
+.item[data-hidden] canvas {
+  opacity: 0.45;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 37px;
+  font-size: 16px;
+}
+
+.item[data-picked] .number {
+  color: var(--bo-slide-accent-text, #ad1457);
+}
+
+.item[data-hidden] .number {
+  text-decoration: line-through;
+}
+
+.time {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Where dragged or new slides go: a line in the middle of the gap. */
+.item[data-drop]::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: 30px;
+  width: 2px;
+  background: var(--bo-slide-accent, #c2185b);
+}
+
+.item[data-drop='before']::after {
+  left: -19px;
+}
+
+.item[data-drop='after']::after {
+  right: -19px;
+}

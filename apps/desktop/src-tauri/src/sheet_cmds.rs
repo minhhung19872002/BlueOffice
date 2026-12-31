@@ -65,8 +65,8 @@ pub fn dispatch(e: &mut SheetEngine, method: &str, a: &[Value]) -> Result<Value,
             .map_err(|e| e.to_string())?,
         ),
         "contentSize" => {
-            let (w, h) = e.content_size(idx(a, 0)?).map_err(|e| e.to_string())?;
-            to_json(&[w, h])
+            let (w, h, more) = e.content_step(idx(a, 0)?).map_err(|e| e.to_string())?;
+            to_json(&[w, h, f64::from(u8::from(more))])
         }
         "cell" => to_json(
             &e.cell(idx(a, 0)?, uint(a, 1)?, uint(a, 2)?)

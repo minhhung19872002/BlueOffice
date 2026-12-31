@@ -57,9 +57,14 @@ impl SheetWindow {
             return None;
         }
         let (r, c) = self.view.active();
-        let [_, top, right, bottom] = self.view.cell_box(r, c)?;
+        let [left, top, right, bottom] = self.view.cell_box(r, c)?;
         let h = (bottom - top).max(self.px(12.0));
-        Some([right + 2.0, top, h, h])
+        let x = if self.view.rtl() {
+            left - 2.0 - h
+        } else {
+            right + 2.0
+        };
+        Some([x, top, h, h])
     }
 
     pub(super) fn paint_totals_button(&self, p: &mut dyn Painter) {

@@ -179,17 +179,19 @@ function ZoomSlideDialog({
   onZoom,
   onClose,
 }: {
-  /** `null`: the slide fits its pane; `shown` is then what that comes to. */
-  zoom: { set: number | null; shown: number };
+  /** `null`: the slide fits its pane; `shown` is then what that comes to. A `range` is that of a
+   *  view of several slides, where nothing is fitted. */
+  zoom: { set: number | null; shown: number; range?: { min: number; max: number } };
   onZoom: (z: number | null) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const { min, max } = zoom.range ?? { min: 0.1, max: 4 };
   const now = Math.round(zoom.shown * 100);
   const [percent, setPercent] = useState(now);
   const [fit, setFit] = useState(zoom.set === null);
   const apply = () => {
-    onZoom(fit ? null : Math.min(4, Math.max(0.1, percent / 100)));
+    onZoom(fit ? null : Math.min(max, Math.max(min, percent / 100)));
     onClose();
   };
   return (
@@ -203,17 +205,19 @@ function ZoomSlideDialog({
     >
       <div className={styles.columns}>
         <div role="radiogroup" aria-label={t('zoomDialog.zoomTo')} className={styles.radios}>
-          <label>
-            <input
-              type="radio"
-              name="slide-zoom"
-              data-testid="slide-zoom-fit"
-              checked={fit}
-              onChange={() => setFit(true)}
-            />
-            {t('slideView.fit')}
-          </label>
-          {PRESETS.map((p) => (
+          {!zoom.range && (
+            <label>
+              <input
+                type="radio"
+                name="slide-zoom"
+                data-testid="slide-zoom-fit"
+                checked={fit}
+                onChange={() => setFit(true)}
+              />
+              {t('slideView.fit')}
+            </label>
+          )}
+          {PRESETS.filter((p) => p <= max * 100).map((p) => (
             <label key={p}>
               <input
                 type="radio"
@@ -233,8 +237,8 @@ function ZoomSlideDialog({
           id="slide-zoom-percent"
           label={t('zoomDialog.percent')}
           value={percent}
-          min={10}
-          max={400}
+          min={min * 100}
+          max={max * 100}
           unit="%"
           onChange={(v) => {
             setFit(false);
@@ -360,7 +364,7 @@ export function ViewDialogs({
   toggle,
 }: {
   tools: ViewTools;
-  zoom: { set: number | null; shown: number };
+  zoom: { set: number | null; shown: number; range?: { min: number; max: number } };
   onZoom: (z: number | null) => void;
   aids: ViewAids;
   toggle: (k: 'grid') => void;

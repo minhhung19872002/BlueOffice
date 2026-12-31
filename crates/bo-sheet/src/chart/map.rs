@@ -2,13 +2,13 @@
 //! region of a boundary set ([`crate::geo`]) and filled from the colour scale (numbers) or with a
 //! colour per category (texts); the view fits the data's extent in the chosen projection.
 
-use super::{rect, short_num, Align, ColorFn, LabelFn, Ser, TEXT};
+use super::{rect, short_num, text_width, Align, ColorFn, LabelFn, Ser, TEXT};
 use crate::cells::resolve_ref;
 use crate::geo::{self, projection::Projection, LonLat, MapLevel};
 use crate::numfmt::Locale;
 use crate::render::format_cell;
 use bo_model::sheet::{Chart, ChartSeries, MapColorScale, MapOptions, Workbook};
-use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
+use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 
 /// Fill of regions without data.
 const NO_DATA: Rgba = Rgba(0xE4, 0xE7, 0xEB, 255);
@@ -141,6 +141,26 @@ impl Scale {
                 .then(|| sc.mid.as_ref().or(dmid.as_ref()).map(|c| color(Some(c), 0)))
                 .flatten(),
             c_hi: color(Some(sc.max.as_ref().unwrap_or(&dmax)), 0),
+        }
+    }
+
+    /// The colours of the legend's bar from `(x1, y1)`, the least value, to `(x2, y2)`.
+    fn paint(&self, [x1, y1, x2, y2]: [f64; 4]) -> Paint {
+        let stop = |at: f64, color| GradientStop {
+            offset: at as f32,
+            color,
+        };
+        let mut stops = vec![stop(0.0, self.c_lo), stop(1.0, self.c_hi)];
+        if let (Some(m), Some(c)) = (self.mid, self.c_mid) {
+            let at = (m - self.lo) / (self.hi - self.lo).max(1e-12);
+            stops.insert(1, stop(at.clamp(0.0, 1.0), c));
+        }
+        Paint::Linear {
+            x1: round2(x1),
+            y1: round2(y1),
+            x2: round2(x2),
+            y2: round2(y2),
+            stops,
         }
     }
 
@@ -302,6 +322,7 @@ pub(super) fn draw(
             let y = if legend == Some("b") { pb - h } else { pt };
             draw_legend_h(
                 &scale,
+                &ser.name,
                 &cats,
                 has_scale,
                 [l, y, r, y + h],
@@ -319,14 +340,24 @@ pub(super) fn draw(
         }
         Some(_) if has_scale || !cats.is_empty() => {
             let w = if has_scale {
-                font * 6.0
+                let title = text_width(label, &ser.name, font);
+                let values = [scale.lo, scale.hi].map(|v| short_num(v, locale));
+                let widest = values.map(|t| text_width(label, &t, font));
+                let k = font / 9.0;
+                title.max(widest[0].max(widest[1]) + 16.0 * k) + 5.0 * k
             } else {
-                (r - l) * 0.24
+                let widest = cats
+                    .iter()
+                    .fold(0.0_f64, |w, c| w.max(text_width(label, c, font)));
+                widest + 14.0 * font / 9.0
             }
-            .clamp(36.0, 140.0);
-            let x = if legend == Some("l") { l } else { r - w };
+            .clamp(36.0, ((r - l) * 0.4).max(36.0));
+            // 14 pt from the left edge of the chart, 9 from the right one.
+            let from = l + 8.0 * font / 9.0;
+            let x = if legend == Some("l") { from } else { r - w };
             draw_legend_v(
                 &scale,
+                &ser.name,
                 &cats,
                 has_scale,
                 [x, t, x + w, b],
@@ -337,7 +368,7 @@ pub(super) fn draw(
                 out,
             );
             if legend == Some("l") {
-                pl += w + 4.0;
+                pl = from + w + 4.0;
             } else {
                 pr -= w + 4.0;
             }
@@ -528,12 +559,26 @@ fn label_spot(pts: &[(f64, f64)], [_, y0, _, y1]: [f64; 4]) -> Option<(f64, f64,
     }
     best.map(|(x, y, len, _)| (x, y, len))
 }
-/// Steps of a drawn colour bar.
-const BAR_STEPS: usize = 24;
+
+fn box_segs([x0, y0, x1, y1]: [f64; 4]) -> Vec<PathSeg> {
+    let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(round2);
+    vec![
+        PathSeg::M(x0, y0),
+        PathSeg::L(x1, y0),
+        PathSeg::L(x1, y1),
+        PathSeg::L(x0, y1),
+        PathSeg::Z,
+    ]
+}
+
+/// The bar of a colour scale at 9 pt labels: how long and how thick (measured on five maps of the
+/// reference spreadsheet, as all of the legends below).
+const BAR: (f64, f64) = (64.7, 7.1);
 
 #[allow(clippy::too_many_arguments)]
 fn draw_legend_v(
     scale: &Scale,
+    title: &str,
     cats: &[String],
     has_scale: bool,
     [l, t, r, b]: [f64; 4],
@@ -544,53 +589,40 @@ fn draw_legend_v(
     out: &mut Vec<Command>,
 ) {
     if has_scale {
-        // A vertical bar, the highest value at the top.
-        let h = ((b - t) * 0.6).max(font * 4.0).min(b - t);
-        let y0 = t + ((b - t) - h) / 2.0;
-        let bw = font * 1.1;
-        let step = h / BAR_STEPS as f64;
-        for i in 0..BAR_STEPS {
-            let f = 1.0 - (i as f64 + 0.5) / BAR_STEPS as f64;
-            let v = scale.lo + (scale.hi - scale.lo) * f;
-            out.push(rect(l, y0 + step * i as f64, bw, step + 0.2, scale.at(v)));
-        }
-        let lx = l + bw + 3.0;
-        let mut put = |v: f64, y: f64| {
+        // The name of the series, under it the bar with the highest value at the top.
+        let k = font / 9.0;
+        let (long, thick) = (BAR.0 * k, BAR.1 * k);
+        let y0 = f64::midpoint(t, b) - (long - 18.5 * k) / 2.0;
+        let name = [l, y0 - 18.5 * k, r, y0 - 9.5 * k];
+        label(title, name, Align::Left, font, TEXT, out);
+        let x = l + 3.3 * k;
+        out.push(Command::Path {
+            segs: box_segs([x, y0, x + thick, y0 + long]),
+            fill: Some(scale.paint([x, y0 + long, x, y0])),
+            stroke: None,
+        });
+        let lx = x + thick + 5.5 * k;
+        for (v, y) in [(scale.hi, y0), (scale.lo, y0 + long)] {
+            let text = short_num(v, locale);
             label(
-                &short_num(v, locale),
+                &text,
                 [lx, y - font, r, y + font],
                 Align::Left,
                 font,
                 TEXT,
                 out,
             );
-        };
-        put(scale.hi, y0);
-        if let Some(m) = scale.mid {
-            let span = (scale.hi - scale.lo).max(1e-12);
-            put(m, y0 + h * (1.0 - (m - scale.lo) / span));
         }
-        put(scale.lo, y0 + h);
     } else {
-        let row = font * 1.6;
-        let total = row * cats.len() as f64;
-        let mut y = t + ((b - t) - total).max(0.0) / 2.0;
+        // Squares of 7.1 pt, 18 pt from one to the next.
+        let k = font / 9.0;
+        let (row, side) = (18.0 * k, BAR.1 * k);
+        let mut y = f64::midpoint(t, b) - row * cats.len() as f64 / 2.0 + row / 2.0;
+        let x = l;
         for (i, c) in cats.iter().enumerate() {
-            out.push(rect(
-                l,
-                y + row * 0.3,
-                font * 0.8,
-                font * 0.8,
-                color(None, i),
-            ));
-            label(
-                c,
-                [l + font * 1.1, y, r, y + row],
-                Align::Left,
-                font,
-                TEXT,
-                out,
-            );
+            out.push(rect(x, y - side / 2.0, side, side, color(None, i)));
+            let place = [x + 10.8 * k, y - row / 2.0, r + font, y + row / 2.0];
+            label(c, place, Align::Left, font, TEXT, out);
             y += row;
         }
     }
@@ -599,6 +631,7 @@ fn draw_legend_v(
 #[allow(clippy::too_many_arguments)]
 fn draw_legend_h(
     scale: &Scale,
+    title: &str,
     cats: &[String],
     has_scale: bool,
     [l, t, r, b]: [f64; 4],
@@ -609,31 +642,31 @@ fn draw_legend_h(
     out: &mut Vec<Command>,
 ) {
     if has_scale {
-        let w = ((r - l) * 0.5).max(font * 8.0).min(r - l);
-        let x0 = l + ((r - l) - w) / 2.0;
-        let step = w / BAR_STEPS as f64;
-        for i in 0..BAR_STEPS {
-            let f = (i as f64 + 0.5) / BAR_STEPS as f64;
-            let v = scale.lo + (scale.hi - scale.lo) * f;
-            out.push(rect(x0 + step * i as f64, t, step + 0.2, font, scale.at(v)));
+        // The name of the series left of the bar, the ends of the scale under those of the bar.
+        let k = font / 9.0;
+        let (long, thick) = (BAR.0 * k, BAR.1 * k);
+        let ends = [scale.lo, scale.hi].map(|v| short_num(v, locale));
+        let over = (ends.iter()).fold(0.0_f64, |w, t| w.max(text_width(label, t, font))) / 2.0;
+        let name = text_width(label, title, font);
+        let gap = 9.5 * k;
+        let whole = name + gap + long + over + 2.5 * k;
+        let x = f64::midpoint(l, r) - whole / 2.0;
+        let x0 = x + name + gap;
+        let mid = t + 5.0 * k;
+        let place = [x, mid - font, x + name + font, mid + font];
+        label(title, place, Align::Left, font, TEXT, out);
+        let bar = [x0, mid - thick / 2.0, x0 + long, mid + thick / 2.0];
+        out.push(Command::Path {
+            segs: box_segs(bar),
+            fill: Some(scale.paint([x0, mid, x0 + long, mid])),
+            stroke: None,
+        });
+        let y = bar[3] + 10.0 * k;
+        for (text, x) in ends.iter().zip([x0, x0 + long]) {
+            let half = over + font;
+            let place = [x - half, y - font, x + half, y + font];
+            label(text, place, Align::Center, font, TEXT, out);
         }
-        let y = t + font;
-        let mut put = |v: f64, x: f64| {
-            label(
-                &short_num(v, locale),
-                [x - font * 4.0, y, x + font * 4.0, b],
-                Align::Center,
-                font,
-                TEXT,
-                out,
-            );
-        };
-        put(scale.lo, x0);
-        if let Some(m) = scale.mid {
-            let span = (scale.hi - scale.lo).max(1e-12);
-            put(m, x0 + w * (m - scale.lo) / span);
-        }
-        put(scale.hi, x0 + w);
     } else {
         let n = cats.len().max(1) as f64;
         let cell = ((r - l) / n).min(110.0);
@@ -673,6 +706,55 @@ mod tests {
             clip_ring(&sq, [20.0, 20.0, 30.0, 30.0]),
             Vec::<LonLat>::new()
         );
+    }
+
+    /// The legend of maps-2 as Excel exports it: a chart whose middle is at 401.6 pt.
+    #[test]
+    fn the_legend_of_a_scale_stands_where_measured() {
+        let c = |r| Rgba(r, 0, 0, 255);
+        let scale = Scale {
+            lo: -1.0,
+            mid: Some(0.0),
+            hi: 6.1,
+            c_lo: c(1),
+            c_mid: Some(c(2)),
+            c_hi: c(3),
+        };
+        let (mut out, mut texts) = (Vec::new(), Vec::new());
+        draw_legend_h(
+            &scale,
+            "Growth (%)",
+            &[],
+            true,
+            [0.0, 0.0, 400.0, 23.4],
+            9.0,
+            &Locale::EN_US,
+            &|_, _| c(0),
+            &mut |t, r, _, _, _, _| texts.push((t.to_owned(), r)),
+            &mut out,
+        );
+        let [Command::Path {
+            segs,
+            fill: Some(Paint::Linear { stops, .. }),
+            ..
+        }] = &out[..]
+        else {
+            panic!("{out:?}");
+        };
+        let (PathSeg::M(x0, y0), PathSeg::L(x1, y1)) = (&segs[0], &segs[2]) else {
+            panic!("{segs:?}");
+        };
+        assert!((x1 - x0 - 64.7).abs() < 0.1 && (y1 - y0 - 7.1).abs() < 0.1);
+        // The middle colour at 0 of -1 to 6.1.
+        assert!((stops[1].offset - 1.0 / 7.1).abs() < 1e-3, "{stops:?}");
+        // The ends only, each in the middle under its end of the bar.
+        let at = |t: &str| {
+            let r = texts.iter().rfind(|x| x.0 == t).unwrap().1;
+            f64::midpoint(r[0], r[2])
+        };
+        assert!((at("-1") - f64::from(*x0)).abs() < 0.1);
+        assert!((at("6.1") - f64::from(*x1)).abs() < 0.1);
+        assert!(texts.iter().all(|t| t.0 != "0"), "{texts:?}");
     }
 
     #[test]

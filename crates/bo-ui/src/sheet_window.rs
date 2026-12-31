@@ -401,6 +401,8 @@ pub struct SheetWindow {
     hdrag: Option<f32>,
     /// Scroll bar geometry: (track rect, thumb start, thumb length) for both bars.
     vbar: ([f32; 4], f32, f32),
+    /// Whether the window was laid out for a right-to-left sheet.
+    laid_rtl: bool,
     hbar: ([f32; 4], f32, f32),
     /// The pointer went down in the grid.
     grid_press: bool,
@@ -567,7 +569,7 @@ pub struct SheetWindow {
     /// Rules shown by the rules manager and the chosen one.
     cf_rules: Vec<serde_json::Value>,
     cf_pick: Option<usize>,
-    chart_cache: Vec<([u32; 2], [u32; 2])>,
+    chart_cache: Vec<chart_impl::ChartPlace>,
 }
 
 impl SheetWindow {
@@ -626,6 +628,7 @@ impl SheetWindow {
             vdrag: None,
             hdrag: None,
             vbar: ([0.0; 4], 0.0, 0.0),
+            laid_rtl: false,
             hbar: ([0.0; 4], 0.0, 0.0),
             grid_press: false,
             name_rect: [0.0; 4],
@@ -991,20 +994,36 @@ impl SheetWindow {
         let tabs_y = h - self.status_h() - self.tabs_h();
         let x = w - self.sb_w() + m;
         let hy = (tabs_y + (self.tabs_h() - b) / 2.0).round();
-        let hx = self.hbar_x();
+        let (left, right) = (self.hbar_x(), w - self.sb_w() - b);
+        // On a right-to-left sheet the tabs start on the right, the bars stand on the left.
+        let (x, left, right) = if self.view.rtl() {
+            (w - x - b, w - right - b, w - left - b)
+        } else {
+            (x, left, right)
+        };
         [
             [x, gt + 2.0, b, b],
             [x, tabs_y - 2.0 - b, b, b],
-            [hx, hy, b, b],
-            [w - self.sb_w() - b, hy, b, b],
+            [left, hy, b, b],
+            [right, hy, b, b],
         ]
     }
 
-    /// Left edge of the horizontal scroll bar in the tab strip.
+    /// `x` of something `width` wide in the tab strip, counted from the side column A is on.
+    fn mirrored(&self, x: f32, width: f32) -> f32 {
+        if self.view.rtl() {
+            self.size.0 - self.pane_w() - x - width
+        } else {
+            x
+        }
+    }
+
+    /// Where the horizontal scroll bar begins in the tab strip, from the side of column A.
     fn hbar_x(&self) -> f32 {
+        let add = self.mirrored(self.add_rect[0], self.add_rect[2]);
         ((self.size.0 - self.pane_w()) * 0.6)
             .round()
-            .max(self.add_rect[0] + self.add_rect[2] + self.px(24.0))
+            .max(add + self.add_rect[2] + self.px(24.0))
     }
 
     fn grid_top(&self) -> f32 {
@@ -1053,8 +1072,9 @@ impl SheetWindow {
         let gt = self.grid_top();
         let tabs_y = h - self.status_h() - self.tabs_h();
         let pane = self.pane_w();
+        self.laid_rtl = self.view.rtl();
         self.view.set_frame(
-            0.0,
+            if self.laid_rtl { self.sb_w() } else { 0.0 },
             gt,
             (w - pane - self.sb_w()).max(1.0),
             (tabs_y - gt).max(1.0),
@@ -1107,13 +1127,13 @@ impl SheetWindow {
             self.tab_label_widths.push((name.clone(), true, wb));
             let w = wr.max(wb);
             let tw = (w + self.px(17.6)).round();
-            self.tab_rects.push((i, x, tw));
+            self.tab_rects.push((i, self.mirrored(x, tw), tw));
             x += tw;
         }
         let s = self.px(16.0);
         let ty = self.size.1 - self.status_h() - self.tabs_h();
         self.add_rect = [
-            x + self.px(11.2),
+            self.mirrored(x + self.px(11.2), s),
             ty + ((self.tabs_h() - s) / 2.0).round(),
             s,
             s,
@@ -1364,6 +1384,9 @@ impl SheetWindow {
             }
             "file.options" => self.open_options(),
             "edit.copy" | "edit.cut" => {
+                if let Some(i) = self.chart_sel {
+                    return self.copy_chart(i, id == "edit.cut");
+                }
                 let text = self.view.copy(id == "edit.cut");
                 if text.is_empty() {
                     // Not copied: what was on the clipboard is not to be taken for it.
@@ -1533,6 +1556,35 @@ impl SheetWindow {
             .unwrap_or(0)
     }
 
+    /// Copy or cut the selected chart, not the cells under its frame.
+    fn copy_chart(&mut self, index: usize, cut: bool) -> bool {
+        let sheet = self.view.sheet();
+        let book = self.view.engine().workbook();
+        let chart = book.and_then(|w| w.sheets.get(sheet)?.charts.get(index));
+        let form = if chart.is_some_and(|c| c.in_group.is_some()) {
+            self.view.forget_copy();
+            self.status = self.t(
+                "sheetEditor.chartInGroup",
+                "A chart in a group cannot be copied or cut by itself. Nothing was copied.",
+            );
+            None
+        } else {
+            let name = self.name.clone();
+            self.view.copy_charts(&[index], cut, &name)
+        };
+        if cut && form.is_some() {
+            self.set_chart_selection(None, false);
+        }
+        // Not copied: what was on the clipboard is not to be taken for it.
+        let (internal, text) = form.unwrap_or_default();
+        self.requests.push(Request::SetClipboard {
+            text,
+            html: String::new(),
+            internal,
+        });
+        true
+    }
+
     /// Paste the clipboard the host read (`text` form).
     pub fn paste(&mut self, text: Option<String>) -> bool {
         let name = self.name.clone();
@@ -1586,6 +1638,17 @@ impl SheetWindow {
         html: Option<&str>,
         text: Option<String>,
     ) -> bool {
+        if let Some(form) = cells.filter(|c| SheetView::is_objects(c)) {
+            let beside = self.chart_sel.is_some();
+            let Some(charts) = self.view.paste_objects(form, beside) else {
+                return false;
+            };
+            if let Some(&last) = charts.last() {
+                self.set_chart_selection(Some(last), false);
+                self.refresh_chart_cache();
+            }
+            return true;
+        }
         self.view.take_forms(cells, xml, html, text.as_deref());
         let done = self.paste(text);
         if done {
@@ -1798,7 +1861,7 @@ impl SheetWindow {
         self.refresh_chart_cache();
         self.sync_table_tab();
         // Contextual tabs shown or hidden by the input (chart selection) need a layout.
-        if self.ribbon.needs_layout() {
+        if self.ribbon.needs_layout() || self.laid_rtl != self.view.rtl() {
             self.relayout(text);
             redraw = true;
         }
@@ -2173,7 +2236,8 @@ impl SheetWindow {
             }
             Input::Tick => {
                 let scrolled = self.view.drag_tick(text);
-                self.tick(text) || scrolled
+                let fitted = self.view.fit_idle();
+                self.tick(text) || scrolled || fitted
             }
             Input::Zoom(_) | Input::Context { .. } | Input::Blink => false,
             Input::Maximized(m) => self.title.set_maximized(m),
@@ -2310,12 +2374,18 @@ impl SheetWindow {
     fn paint_comment_marks(&self, p: &mut dyn Painter) {
         let s = self.px(5.6);
         for (r, c) in self.commented_cells() {
-            let Some([_, t, right, _]) = self.view.cell_box(r, c) else {
+            let Some([left, t, right, _]) = self.view.cell_box(r, c) else {
                 continue;
+            };
+            // The corner at the end of the cell.
+            let (right, s_x) = if self.view.rtl() {
+                (left + 1.0, -s)
+            } else {
+                (right, s)
             };
             p.path(
                 &[
-                    PathSeg::M(right - s, t + 1.0),
+                    PathSeg::M(right - s_x, t + 1.0),
                     PathSeg::L(right, t + 1.0),
                     PathSeg::L(right, t + 1.0 + s),
                     PathSeg::Z,
@@ -2722,7 +2792,8 @@ impl SheetWindow {
         let (w, h) = (self.size.0 - self.pane_w(), self.size.1);
         let gt = self.grid_top();
         let tabs_y = h - self.status_h() - self.tabs_h();
-        p.fill_rect(w - self.sb_w(), gt, self.sb_w(), tabs_y - gt, TABS_BG);
+        let bar = self.mirrored(w - self.sb_w(), self.sb_w());
+        p.fill_rect(bar, gt, self.sb_w(), tabs_y - gt, TABS_BG);
         let k = self.px(3.2);
         for (i, r) in self.arrow_rects().into_iter().enumerate() {
             boxed(p, r);
@@ -2786,7 +2857,8 @@ impl SheetWindow {
         let k = self.px(3.0);
         let cy = (y + h / 2.0).round();
         for (i, dir) in [(0, -1.0_f32), (1, 1.0)] {
-            let cx = self.px(20.0) + i as f32 * self.px(18.0);
+            let i = if self.view.rtl() { 1 - i } else { i };
+            let cx = self.mirrored(self.px(20.0) + i as f32 * self.px(18.0), 0.0);
             p.path(
                 &[
                     PathSeg::M(cx - dir * k / 2.0, cy - k),

@@ -657,6 +657,25 @@ fn read_dxf(r: &mut XmlReader<'_>) -> Result<Dxf> {
     Ok(d)
 }
 
+/// The format of a `dxf` element on its own.
+pub(crate) fn dxf_of(xml: &str) -> Option<Dxf> {
+    let mut r = XmlReader::new(xml.as_bytes(), "dxf");
+    match root(&mut r) {
+        Ok((_, false)) => read_dxf(&mut r).ok(),
+        _ => None,
+    }
+}
+
+/// The `dxf` element of `d` with `prefix` before its name (`x14:`), as rules of the 2010
+/// extension hold it ([MS-XLSX] x14 `CT_CfRule`).
+#[must_use]
+pub fn dxf_xml(d: &Dxf, prefix: &str) -> String {
+    let mut out = String::new();
+    write_dxf(&mut out, d);
+    let inner = out.trim_start_matches("<dxf>").trim_end_matches("</dxf>");
+    format!("<{prefix}dxf>{inner}</{prefix}dxf>")
+}
+
 fn write_dxf(out: &mut String, d: &Dxf) {
     out.push_str("<dxf>");
     if let Some(f) = &d.font {
@@ -979,7 +998,7 @@ fn set_count(xml: &str, local: &str, n: usize) -> String {
 }
 
 /// The custom table styles of a stylesheet: each §18.8.40 `tableStyle` of §18.8.41
-/// `tableStyles` usable for tables (`table` not 0) with its §18.8.85 elements, formats from
+/// `tableStyles`, for tables and for reports, with its §18.8.85 elements, formats from
 /// §18.8.15 `dxfs`.
 #[must_use]
 pub fn table_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::TableStyleParts> {
@@ -997,7 +1016,8 @@ pub fn table_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::TableStyleParts> {
         dom.descendants("tableStyle", &mut found);
         for t in found {
             let Some(name) = t.attr("name") else { continue };
-            if t.attr("table") == Some("0") {
+            // Neither: a style of slicers or timelines.
+            if t.attr("table") == Some("0") && t.attr("pivot") == Some("0") {
                 continue;
             }
             let elements = t
@@ -1022,6 +1042,7 @@ pub fn table_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::TableStyleParts> {
             out.push(TableStyleParts {
                 name: name.to_owned(),
                 pivot: t.attr("pivot") != Some("0"),
+                pivot_only: t.attr("table") == Some("0"),
                 elements,
             });
         }
@@ -1374,6 +1395,7 @@ mod frame_style_tests {
         let style = TableStyleParts {
             name: "Bảng & xanh".into(),
             pivot: false,
+            pivot_only: false,
             elements: vec![
                 TableStyleElementParts {
                     kind: "headerRow".into(),

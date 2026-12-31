@@ -812,7 +812,12 @@ fn elements_of(file: &[u8], kind: &str) -> Vec<Vec<String>> {
             continue;
         }
         let text = String::from_utf8(p.data.clone()).unwrap();
-        let text = text.split("<extLst").next().unwrap();
+        // The cache of a slicer over a table is nothing but its extension.
+        let text = if kind.contains("slicer") {
+            &text
+        } else {
+            text.split("<extLst").next().unwrap()
+        };
         let mut lines = Vec::new();
         for tag in text.split('<').skip(1) {
             let tag = tag.trim_end().trim_end_matches(['/', '>']);
@@ -821,7 +826,11 @@ fn elements_of(file: &[u8], kind: &str) -> Vec<Vec<String>> {
             }
             let mut words: Vec<String> = (tag.split("\" "))
                 .map(|w| w.trim_end_matches('"').to_owned())
-                .filter(|w| !["xmlns", "mc:", "xr:"].iter().any(|n| w.contains(n)))
+                .filter(|w| {
+                    !["xmlns", "mc:", "xr:", "xr10:"]
+                        .iter()
+                        .any(|n| w.contains(n))
+                })
                 .filter(|w| !w.contains("r:id"))
                 .collect();
             words.sort();
@@ -835,12 +844,19 @@ fn elements_of(file: &[u8], kind: &str) -> Vec<Vec<String>> {
 
 #[test]
 fn an_xlsb_keeps_its_pivot_tables() {
-    for name in ["pivots", "tables"] {
+    for name in ["pivots", "tables", "later"] {
         let mut e = opened(&format!("{name}.xlsb"));
         assert_eq!(e.info().unwrap().lost, NOTHING);
         let saved = e.save("xlsx", 0).unwrap();
         let xlsx = fixture(&format!("{name}.xlsx"));
-        for kind in ["/pivotTables/pivotTable", "/pivotCacheRecords"] {
+        for kind in [
+            "/pivotTables/pivotTable",
+            "/pivotCacheRecords",
+            "/slicers/",
+            "/slicerCaches/",
+            "/timelines/",
+            "/timelineCaches/",
+        ] {
             let (want, got) = (elements_of(&xlsx, kind), elements_of(&saved, kind));
             assert_eq!(want.len(), got.len(), "{kind}");
             for (a, b) in want.iter().zip(&got) {
@@ -871,6 +887,61 @@ fn an_xlsb_keeps_its_pivot_tables() {
     }
 }
 
+/// Slicers, timelines, sparklines, and the rules and validation of later versions.
+#[test]
+fn an_xlsb_keeps_what_later_versions_added() {
+    fn later(wb: &Workbook) -> Vec<String> {
+        let mut out = Vec::new();
+        for ws in &wb.sheets {
+            let mut put = |what: &str, text: String| {
+                out.extend(text.lines().map(|l| format!("{} {what}: {l}", ws.name)));
+            };
+            for s in &ws.slicers {
+                put("slicer", format!("{s:#?}"));
+            }
+            for t in &ws.timelines {
+                put("timeline", format!("{t:#?}"));
+            }
+            for g in &ws.sparkline_groups {
+                let mut g = g.clone();
+                g.attrs.retain(|(k, _)| !k.contains("uid"));
+                put("sparklines", format!("{g:#?}"));
+            }
+            let mut rules: Vec<_> = (ws.conditional_formats.iter())
+                .flat_map(|f| f.rules.iter().map(move |r| (f, r)))
+                .collect();
+            rules.sort_by_key(|(_, r)| r.priority);
+            for (f, r) in rules {
+                let dxf = r.format(&wb.styles).map(|d| {
+                    let theme = wb.theme.as_ref();
+                    let look = |f: &Option<Fill>| f.as_ref().map(|f| fill(f, theme));
+                    (d.font.as_ref().map(|f| font(f, theme)), look(&d.fill))
+                });
+                let mut r = r.clone();
+                (r.dxf, r.dxf_id) = (None, None);
+                r.unknown.clear();
+                put("rule", format!("{:?} {} {dxf:#?} {r:#?}", f.sqref, f.ext));
+            }
+            for v in &ws.data_validations {
+                let mut v = v.clone();
+                v.attrs.retain(|(k, _)| !k.contains("uid"));
+                put("validation", format!("{v:#?}"));
+            }
+        }
+        out
+    }
+    let want = opened("later.xlsx");
+    let mut e = opened("later.xlsb");
+    assert_eq!(e.info().unwrap().lost, NOTHING);
+    let got = later(e.workbook().unwrap());
+    assert!(got.iter().any(|l| l.contains("sparklines")));
+    assert_eq!(differences(&later(want.workbook().unwrap()), &got), "");
+    let saved = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&saved, "back.xlsx").unwrap();
+    assert_eq!(differences(&got, &later(back.workbook().unwrap())), "");
+}
+
 #[test]
 fn what_is_not_read_is_told() {
     for ext in ["xls", "xlsb"] {
@@ -885,6 +956,12 @@ fn what_is_not_read_is_told() {
         assert_eq!(e.info().unwrap().lost, NOTHING);
     }
     assert_eq!(opened("parts.xlsx").info().unwrap().lost, NOTHING);
+    // `lost.xlsb` with its pivot cache over an outside connection ([MS-XLSB]
+    // BrtBeginPCDSource, iSrcType 1), which is not read.
+    let mut e = opened("pivot-outside.xlsb");
+    assert_eq!(e.info().unwrap().lost, ["pivotTables"]);
+    e.new_workbook("new.xlsx").unwrap();
+    assert_eq!(e.info().unwrap().lost, NOTHING);
 }
 
 #[test]

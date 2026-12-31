@@ -1211,10 +1211,21 @@ pub fn cmd_add_animation(tx: &mut Tx<'_>, sel: &SlideSel, spec: &AnimSpec) -> R<
     } else {
         DEFAULT_ANIM_MS
     });
-    let ids = sel.ids.clone();
-    edit_timing(tx, sel.slide, |anims| {
-        for (k, id) in ids.into_iter().enumerate() {
-            anims.push(Animation {
+    // The text of a slide comes paragraph by paragraph, one click each, unless the command says
+    // otherwise; everything else comes as one object.
+    let builds: Vec<_> = (sel.ids.iter())
+        .map(|id| {
+            let kind = super::anim_build::kind_of(tx.pres, sel.slide, *id);
+            let by_itself = class != AnimClass::Path
+                && matches!(kind, Some(super::anim_build::Kind::Text(_)))
+                && super::anim_build::is_body(tx.pres, sel.slide, *id);
+            let value = (spec.build.clone()).or_else(|| by_itself.then(|| "p1".to_owned()));
+            (*id, kind, value)
+        })
+        .collect();
+    edit_timing_full(tx, sel.slide, |t| {
+        for (k, (id, kind, value)) in builds.into_iter().enumerate() {
+            t.animations.push(Animation {
                 source: custom
                     .as_deref()
                     .map(|p| bo_pptx::anim::custom_path_effect(id, dur.clamp(1, 600_000), p)),
@@ -1237,6 +1248,11 @@ pub fn cmd_add_animation(tx: &mut Tx<'_>, sel: &SlideSel, spec: &AnimSpec) -> R<
                 trigger_shape: spec.trigger_shape.filter(|t| *t != 0),
                 trigger_bookmark: None,
             });
+            if let Some(v) = value.filter(|v| v != "whole") {
+                let at = t.animations.len() - 1;
+                let (reverse, bg) = (spec.build_reverse, spec.build_bg);
+                super::anim_build::rebuild(t, kind.as_ref(), at, &v, reverse, bg)?;
+            }
         }
         Ok(())
     })

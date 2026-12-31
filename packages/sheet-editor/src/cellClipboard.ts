@@ -6,6 +6,7 @@ import {
   type SheetClipData,
   type SheetHost,
 } from '@blueoffice/platform';
+import type { CopiedShapes } from './lastCopy';
 
 /** Longest page or workbook looked at. */
 const MAX_HTML = 32 << 20;
@@ -43,12 +44,43 @@ export async function writeCells(
   return !more?.left;
 }
 
+/** Objects start so in the own format; cells do not. */
+const OBJECTS = '{"shapes"';
+
+/** Writes copied charts, pictures and shapes for other windows, and their text. */
+export async function writeObjects(
+  clipboard: ClipboardAccess,
+  { data, text }: CopiedShapes,
+): Promise<void> {
+  if (clipboard.writeItems) {
+    await clipboard.writeItems({ text, own: [{ mime: CLIP_MIME.sheet, data }] });
+  } else {
+    await clipboard.writeText(text);
+  }
+}
+
+const objectsIn = (content: ClipboardContent): string | null => {
+  const own = ownForm(content, CLIP_MIME.sheet);
+  return own?.startsWith(OBJECTS) ? own : null;
+};
+
+/** The copied objects on the system clipboard, of this or another window. */
+export async function readObjects(clipboard: ClipboardAccess): Promise<string | null> {
+  try {
+    return clipboard.read ? objectsIn(await clipboard.read()) : null;
+  } catch {
+    return null; // not allowed
+  }
+}
+
 /** Cells of another window or program that are the copied ones now. */
 export interface TakenCells {
   /** They were cut and are to leave their window: what it calls them. */
   cut: string | null;
   /** They were cut, but their window does not let them go: a copy. */
   stay: boolean;
+  /** Not cells but objects of another workbook, to be pasted. */
+  objects?: string;
 }
 
 /**
@@ -67,6 +99,8 @@ export async function takeCells(
   } catch {
     return null; // not allowed, or nothing a page may read
   }
+  const objects = objectsIn(content);
+  if (objects) return { cut: null, stay: false, objects };
   const { html, xml } = content;
   const cells = ownForm(content, CLIP_MIME.sheet);
   const forms = [

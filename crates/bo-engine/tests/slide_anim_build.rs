@@ -77,6 +77,25 @@ fn paragraphs(e: &Engine, slide: usize) -> Vec<(u32, u32, AnimTrigger)> {
 // source: ECMA-376 Part 1, §19.5 bldP (build `p`, bldLvl, rev, animBg) — slide 2 of the bullets
 // deck has paragraphs at levels 1 2 2 3 1 2 4 5: by 1st level two steps (0–3, 4–7), by 2nd level
 // five (0, 1, 2–3, 4, 5–7); the show plays each step on its own piece of the text.
+/// An effect on the text of the slide comes with one click for each paragraph of the first level,
+/// unless the command asks for the whole of it; a title comes as one.
+#[test]
+fn an_effect_on_the_text_of_a_slide_starts_by_paragraphs() {
+    let c = AnimTrigger::OnClick;
+    let add = |id: u32, more: &str| {
+        let mut e = open("slide-text-bullets.pptx");
+        run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
+        run(&mut e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
+        let cmd = format!(r#"{{"cmd":"addAnimation","effect":"fade"{more}}}"#);
+        let n = run(&mut e, &cmd).animations.len();
+        (e, n)
+    };
+    let (e, n) = add(3, "");
+    assert_eq!((paragraphs(&e, 1), n), (vec![(0, 3, c), (4, 7, c)], 2));
+    assert_eq!(add(3, r#","build":"whole""#).1, 1);
+    assert_eq!(add(2, "").1, 1);
+}
+
 #[test]
 fn text_builds_paragraph_by_paragraph() {
     let mut e = open("slide-text-bullets.pptx");

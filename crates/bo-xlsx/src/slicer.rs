@@ -568,20 +568,7 @@ pub(crate) fn write_new(
             target: crate::write::relative_target(sheet_path, &spath),
             mode: TargetMode::Internal,
         });
-        let uri = if table {
-            EXT_SHEET_TABLE_SLICERS
-        } else {
-            EXT_SHEET_SLICERS
-        };
-        let item = format!("<x14:slicer r:id=\"{rid}\"/>");
-        sheet_exts.push(ExtItem {
-            uri,
-            list_close: "</x14:slicerList>",
-            ext: format!(
-                "<ext uri=\"{uri}\" xmlns:x14=\"{NS_X14}\"><x14:slicerList>{item}</x14:slicerList></ext>"
-            ),
-            item,
-        });
+        sheet_exts.push(sheet_ext(&rid, table));
     }
     let anchors = new
         .iter()
@@ -593,6 +580,25 @@ pub(crate) fn write_new(
         sheet_exts,
         caches,
     })
+}
+
+/// The worksheet `extLst` entry listing a slicers part by relationship id (`table`: slicers of
+/// tables).
+pub(crate) fn sheet_ext(rid: &str, table: bool) -> ExtItem {
+    let uri = if table {
+        EXT_SHEET_TABLE_SLICERS
+    } else {
+        EXT_SHEET_SLICERS
+    };
+    let item = format!("<x14:slicer r:id=\"{rid}\"/>");
+    ExtItem {
+        uri,
+        list_close: "</x14:slicerList>",
+        ext: format!(
+            "<ext uri=\"{uri}\" xmlns:x14=\"{NS_X14}\"><x14:slicerList>{item}</x14:slicerList></ext>"
+        ),
+        item,
+    }
 }
 
 /// The workbook `extLst` entry listing a new slicer cache by relationship id (`table`: a table

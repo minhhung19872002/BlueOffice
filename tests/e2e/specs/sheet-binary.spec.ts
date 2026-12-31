@@ -16,8 +16,8 @@ async function open(page: Page, name: string) {
   await (await chooser).setFiles(fixture(name));
 }
 
-test('an .xls with a pivot table warns before it is lost', async ({ page }) => {
-  await open(page, 'lost.xls');
+test('a pivot table over an outside connection warns before it is lost', async ({ page }) => {
+  await open(page, 'pivot-outside.xlsb');
   const notice = page.getByTestId('lost-notice');
   await expect(notice).toContainText('pivot tables');
   await expect(notice).not.toContainText('charts');
@@ -38,7 +38,7 @@ test('an .xls with a pivot table warns before it is lost', async ({ page }) => {
   await page.keyboard.press('Control+s');
   let download = page.waitForEvent('download');
   await page.getByTestId('lost-warning-ok').click();
-  expect((await download).suggestedFilename()).toBe('lost.xlsx');
+  expect((await download).suggestedFilename()).toBe('pivot-outside.xlsx');
   download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   await download;

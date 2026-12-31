@@ -301,7 +301,7 @@ fn rehearsed_timings_are_written_as_adv_tm() {
     let p = state(&mut e).presenting.unwrap();
     assert_eq!(p.timings, vec![Some(4500), None, Some(12250)]);
     // A time alone is no effect.
-    assert!(p.effects.is_empty());
+    assert_eq!(p.effects, Vec::<usize>::new());
     let bytes = save(&e, "present-timings.pptx");
     // §19.3.1.50: advTm in milliseconds.
     assert!(part_text(&bytes, "/ppt/slides/slide1.xml").contains(r#"advTm="4500""#));

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+// @vitest-environment happy-dom
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SlideSorter, type SlideSorterProps } from '../src/SlideSorter';
 import {
@@ -99,6 +100,10 @@ describe('moving into a gap', () => {
   });
 });
 
+/** A pointer event with the keys held (happy-dom's own drag and wheel events have none). */
+const withCtrl = (e: Event, on: boolean) => Object.defineProperty(e, 'ctrlKey', { value: on });
+const drop = (el: Element, ctrl = false) => fireEvent(el, withCtrl(createEvent.drop(el), ctrl));
+
 describe('SlideSorter', () => {
   const show = (over: Partial<SlideSorterProps> = {}) => {
     const p: SlideSorterProps = {
@@ -165,7 +170,8 @@ describe('SlideSorter', () => {
     expect(p.onSelect).toHaveBeenLastCalledWith([1, 2]);
     fireEvent.click(screen.getByTestId('sorter-1'), { shiftKey: true });
     expect(p.onSelect).toHaveBeenLastCalledWith([0, 1]);
-    fireEvent.wheel(screen.getByTestId('slide-sorter'), { deltaY: -100, ctrlKey: true });
+    const wheel = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    fireEvent(screen.getByTestId('slide-sorter'), withCtrl(wheel, true));
     expect(p.onZoom).toHaveBeenLastCalledWith(1.1);
     const plain = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
     screen.getByTestId('slide-sorter').dispatchEvent(plain);
@@ -178,8 +184,11 @@ describe('SlideSorter', () => {
     expect(p.onGo).toHaveBeenLastCalledWith(0);
     fireEvent.dragOver(screen.getByTestId('sorter-3'));
     expect(screen.getByTestId('sorter-3').dataset.drop).toBe('after');
-    fireEvent.drop(screen.getByTestId('sorter-3'));
+    drop(screen.getByTestId('sorter-3'));
     expect(p.onMove).toHaveBeenLastCalledWith({ to: 3, at: 2, side: 'after' }, false);
+    fireEvent.dragStart(screen.getByTestId('sorter-1'));
+    drop(screen.getByTestId('sorter-3'), true);
+    expect(p.onMove).toHaveBeenLastCalledWith({ to: 3, at: 2, side: 'after' }, true);
     fireEvent.contextMenu(screen.getByTestId('sorter-2'));
     expect(p.onMenu).toHaveBeenLastCalledWith(expect.anything(), false);
     fireEvent.contextMenu(screen.getByTestId('slide-sorter'));
@@ -210,7 +219,7 @@ describe('SlideSorter', () => {
     expect(p.onGo).toHaveBeenLastCalledWith(0);
     fireEvent.dragStart(screen.getByTestId('sorter-2'));
     fireEvent.dragOver(screen.getByText('B'));
-    fireEvent.drop(screen.getByText('B'));
+    drop(screen.getByText('B'));
     expect(p.onMove).toHaveBeenLastCalledWith({ to: 3, at: -1, side: 'before', section: 1 }, false);
   });
 });

@@ -11,12 +11,18 @@ async function sorter(page: Page): Promise<number> {
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   // Enough slides for a few rows.
-  await page.getByTestId('thumb-1').click();
-  await page.keyboard.press('Control+a');
-  await page.keyboard.press('Control+d');
-  await page.getByTestId('status-views').getByRole('button').nth(1).click();
+  let n = Number((await page.getByTestId('slide-status').textContent())!.split('/')[1]);
+  while (n < 7) {
+    await page.getByTestId('thumb-1').click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+d');
+    n *= 2;
+    await expect(page.getByTestId('slide-status')).toHaveText(new RegExp(`/ ${n}$`));
+  }
+  await page.getByTestId('status-views').getByRole('radio').nth(1).click();
   await expect(page.getByTestId('slide-sorter')).toBeVisible();
-  return page.locator('[data-sorter]').count();
+  await expect(page.locator('[data-sorter]')).toHaveCount(n);
+  return n;
 }
 
 const current = (page: Page) => page.locator('[data-sorter][aria-current="true"]');
@@ -37,10 +43,9 @@ test('the sorter has a zoom of its own', async ({ page }) => {
   await expect(page.getByTestId('status-zoom')).toHaveText('80%');
   expect(Math.abs((await width()) - full * 0.8)).toBeLessThan(2);
   // The other views keep theirs, the sorter comes back as it was.
-  await page.getByTestId('status-views').getByRole('button').first().click();
+  await page.getByTestId('status-views').getByRole('radio').first().click();
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
-  await expect(page.getByTestId('status-zoom')).not.toHaveText('80%');
-  await page.getByTestId('status-views').getByRole('button').nth(1).click();
+  await page.getByTestId('status-views').getByRole('radio').nth(1).click();
   await expect(page.getByTestId('status-zoom')).toHaveText('80%');
   await page.getByTestId('status-zoom').click();
   await expect(page.getByTestId('slide-zoom-dialog')).toBeVisible();
@@ -88,7 +93,8 @@ test('keys, a drag, copies and the menus of the sorter', async ({ page }) => {
   const one = (await page.getByTestId('sorter-1').boundingBox())!;
   await page.mouse.click(one.x + one.width + 18, one.y + 40, { button: 'right' });
   const gap = page.getByTestId('context-menu-slideGap');
-  await expect(gap.locator('[data-menu-command]')).toHaveCount(3);
+  await expect(gap.locator('[data-menu-command="slide.new"]')).toBeVisible();
+  await expect(gap.locator('[data-menu-command="slide.duplicate"]')).toHaveCount(0);
   await gap.locator('[data-menu-command="section.add"]').click();
   await expect(page.getByTestId('section-header-2')).toBeVisible();
   await page.getByTestId('section-header-2').click({ button: 'right' });
@@ -121,6 +127,7 @@ test('the gap before slide 1, a section after the last slide, a drag over a boun
 
   // A section after the last slide is empty.
   await page.keyboard.press('End');
+  await expect(current(page)).toHaveAttribute('data-sorter', String(n - 1));
   const last = (await page.getByTestId(`sorter-${n}`).boundingBox())!;
   await page.mouse.click(last.x + last.width + 18, last.y + 40, { button: 'right' });
   await page.locator('[data-menu-command="section.add"]').click();

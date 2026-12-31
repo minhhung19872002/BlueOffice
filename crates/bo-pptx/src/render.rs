@@ -2441,13 +2441,19 @@ fn diagram_fallback(cx: &Ctx<'_>, gd: &bo_model::slide::XmlElement) -> Option<Ve
         &part,
         Some(&|rid: &str| resolve_in(&rels, rid)),
     )?;
-    let outlined = br#"/quickstyle/outline""#;
-    if (data_part.and_then(|p| cx.pres.part_data(&p)))
-        .is_some_and(|d| d.windows(outlined.len()).any(|w| w == outlined))
-    {
+    if (data_part.and_then(|p| cx.pres.part_data(&p))).is_some_and(is_outlined) {
         in_line_colour(&mut shapes);
     }
     Some(in_theme_font(shapes))
+}
+
+/// Whether a diagram's data part names the style with coloured outlines on white as its quick
+/// style (ECMA-376 Part 1, §21.4.3.5 prSet `qsTypeId`). The reference application also saves it
+/// with the number of a variant, `…/quickstyle/outline#3`.
+fn is_outlined(data: &[u8]) -> bool {
+    let name = b"/quickstyle/outline";
+    data.windows(name.len() + 1)
+        .any(|w| w.starts_with(name) && matches!(w[name.len()], b'"' | b'#'))
 }
 
 /// The look of diagrams with coloured outlines on white (`crate::diagram_layout`) has the text in
@@ -2851,6 +2857,22 @@ mod tests {
         let run = list.def.as_ref().unwrap().def_rpr.as_ref().unwrap();
         assert_eq!(run.fill, s.props.line.as_ref().unwrap().fill);
         assert!(run.fill.is_some());
+    }
+
+    #[test]
+    fn the_outlined_style_is_known_with_the_number_of_a_variant() {
+        let data =
+            |id: &str| format!(r#"<dgm:prSet qsTypeId="urn:x/quickstyle/{id}" qsCatId="s"/>"#);
+        for (id, is) in [
+            ("outline", true),
+            ("outline#3", true),
+            ("outline#12", true),
+            ("simple1", false),
+            ("simple1#3", false),
+            ("outlined", false),
+        ] {
+            assert_eq!(super::is_outlined(data(id).as_bytes()), is, "{id}");
+        }
     }
 
     /// The four ways to flip a shape whose text is in its left part, near the top.

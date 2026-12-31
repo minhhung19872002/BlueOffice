@@ -1,0 +1,2 @@
+windows: clippy -p bo-docx -p bo-engine --all-targets --keep-going -- -D warnings
+linux: test -p bo-docx -p bo-engine --no-fail-fast

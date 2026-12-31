@@ -415,11 +415,7 @@ impl Engine {
         let mut pages = Vec::with_capacity(layout.pages.len());
         let mut spans = Vec::with_capacity(layout.pages.len());
         for p in &layout.pages {
-            let (mut list, mut s) = bo_render::build_page_list_spans(p, &self.fonts);
-            // Diagrams, charts and ink are drawn as they are on the page, not as pictures.
-            self.smartart_png
-                .vectorize_spans(&mut list, &mut s, self.hide_ink);
-            s.retain(|span| span.end > span.start);
+            let (list, s) = bo_render::build_page_list_spans(p, &self.fonts);
             pages.push(list);
             spans.push(s);
         }

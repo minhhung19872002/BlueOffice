@@ -249,7 +249,6 @@ export {
 } from './menuKeys';
 export {
   CONTEXT_MENUS,
-  DOC_COMMENT_LINES,
   DOC_FIELD_LINES,
   DOC_MENUS,
   DOC_SUBMENUS,

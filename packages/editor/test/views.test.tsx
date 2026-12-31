@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from '../src/commands';
 import { keyToCommand } from '../src/keys';
 import { NavigationPane, type NavigationPaneProps } from '../src/NavigationPane';
-import { OutlineView, type OutlineViewProps } from '../src/OutlineView';
+import { OutlineView } from '../src/OutlineView';
 import {
   demoted,
   hasChildren,
@@ -97,19 +97,19 @@ describe('outline model', () => {
   });
 });
 
-/** The view with its level, as the editor keeps it. */
-function Outline(props: Omit<OutlineViewProps, 'level' | 'onLevel'>) {
-  const [level, setLevel] = useState<number | null>(null);
-  return <OutlineView {...props} level={level} onLevel={setLevel} />;
-}
-
 describe('OutlineView', () => {
   it('lists paragraphs by level, collapses, filters and selects', () => {
     const { run, calls } = runner();
     const onCommand = vi.fn();
     const onClose = vi.fn();
     wrap(
-      <Outline items={outline} caretPara={2} run={run} onCommand={onCommand} onClose={onClose} />,
+      <OutlineView
+        items={outline}
+        caretPara={2}
+        run={run}
+        onCommand={onCommand}
+        onClose={onClose}
+      />,
     );
     const rows = () => screen.getAllByTestId('outline-item');
     expect(rows()).toHaveLength(6);
@@ -142,7 +142,13 @@ describe('OutlineView', () => {
   it('moves a heading with its content by drag and drop', () => {
     const { run, calls } = runner();
     wrap(
-      <Outline items={outline} caretPara={0} run={run} onCommand={() => {}} onClose={() => {}} />,
+      <OutlineView
+        items={outline}
+        caretPara={0}
+        run={run}
+        onCommand={() => {}}
+        onClose={() => {}}
+      />,
     );
     const data = new Map<string, string>();
     const dataTransfer = {
@@ -326,7 +332,7 @@ describe('Enter in the outline', () => {
     const View = () => {
       const [caret, setCaret] = useState(0);
       return (
-        <Outline
+        <OutlineView
           items={items}
           caretPara={caret}
           run={async (c) => {

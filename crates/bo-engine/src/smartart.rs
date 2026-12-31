@@ -49,80 +49,16 @@ pub fn render_png_with(
     (w, h): (i64, i64),
     fonts: &mut FontManager,
 ) -> Option<Vec<u8>> {
-    draw(xml, cx, assets, (w, h), fonts)?.png(fonts)
-}
-
-/// A diagram drawn by the slide renderer: its page and the pictures on it, by name.
-struct Drawn {
-    page: bo_render::PageList,
-    images: BTreeMap<String, Vec<u8>>,
-}
-
-impl Drawn {
-    fn of(pres: &mut bo_model::slide::Presentation, fonts: &mut FontManager) -> Option<Self> {
-        pres.document = true;
-        bo_pptx::diagram::fit_shapes(pres, fonts);
-        let mut images = BTreeMap::new();
-        let page = bo_pptx::render_slide(pres, 0, fonts, &mut images).ok()?;
-        Some(Self { page, images })
-    }
-
-    fn png(&self, fonts: &FontManager) -> Option<Vec<u8>> {
-        transparent_png(&self.page, fonts, &self.images)
-    }
-
-    /// What is kept for the part `name` with these `bytes`. The pictures of the drawing get names
-    /// of their own ([`picture_name`]): another part may have one of the same name.
-    fn rendered(
-        self,
-        name: &str,
-        bytes: &Arc<Vec<u8>>,
-        size: (i64, i64),
-        fonts: &FontManager,
-    ) -> Option<Rendered> {
-        let png = self.png(fonts)?;
-        let mut page = self.page;
-        for c in &mut page.commands {
-            if let bo_render::Command::Image { image, .. } = c {
-                *image = picture_name(name, image);
-            }
-        }
-        let pictures = self.images.into_iter();
-        Some(Rendered {
-            source: bytes.clone(),
-            size,
-            png,
-            vector: Some(page),
-            pictures: pictures.map(|(n, b)| (picture_name(name, &n), b)).collect(),
-            ink: None,
-        })
-    }
-}
-
-/// Name of the picture `image` on the drawing of the part `part` in the display list of a page.
-fn picture_name(part: &str, image: &str) -> String {
-    format!("{part}{PICTURE_OF}{image}")
-}
-
-/// Between the names of a part and of a picture on it: no part name has it (ECMA-376 Part 2,
-/// §6.2.2.2).
-const PICTURE_OF: char = '|';
-
-/// [`render_png_with`] before it becomes a picture.
-fn draw(
-    xml: &[u8],
-    cx: &bo_pptx::diagram::DiagramContext<'_>,
-    assets: &bo_pptx::diagram::DiagramAssets<'_>,
-    (w, h): (i64, i64),
-    fonts: &mut FontManager,
-) -> Option<Drawn> {
     let shapes =
         bo_pptx::diagram::diagram_shapes_with(xml, "/word/diagrams/drawing.xml", cx, w, h)?;
     if shapes.is_empty() || w <= 0 || h <= 0 {
         return None;
     }
     let mut pres = bo_pptx::diagram::shapes_presentation(shapes, assets, (w, h));
-    Drawn::of(&mut pres, fonts)
+    bo_pptx::diagram::fit_shapes(&mut pres, fonts);
+    let mut images = BTreeMap::new();
+    let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
+    transparent_png(&page, fonts, &images)
 }
 
 /// A diagram drawn on a transparent canvas: SmartArt has no background unless its data model
@@ -148,7 +84,7 @@ fn render_group(
     theme: Option<&bo_model::slide::Theme>,
     pkg: &mut SourcePackage,
     fonts: &mut FontManager,
-) -> Option<Drawn> {
+) -> Option<Vec<u8>> {
     let size = (img.width.0, img.height.0);
     if size.0 <= 0 || size.1 <= 0 {
         return None;
@@ -159,7 +95,6 @@ fn render_group(
     // Charts of the group are drawn by the chart renderer and placed as pictures.
     let (tree, charts) = bo_docx::charts_as_pictures(bytes).unzip();
     let mut drawn: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut vectors: BTreeMap<String, bo_render::PageList> = BTreeMap::new();
     for (name, (w, h)) in charts.into_iter().flatten() {
         let bytes = doc.media.get(&name)?;
         let style = pkg.chart_style(doc, &name, bytes);
@@ -167,12 +102,10 @@ fn render_group(
         let png =
             bo_raster::render_page_png_with(&page, fonts, 2.0, &BTreeMap::<String, Vec<u8>>::new())
                 .ok()?;
-        vectors.insert(name.clone(), page);
         drawn.insert(name, png);
     }
     let tree = tree.as_deref().unwrap_or(bytes);
-    let mut shapes = bo_pptx::diagram::group_shapes(tree, &img.media, size)?;
-    bo_pptx::diagram::inside_outlines(&mut shapes, theme);
+    let shapes = bo_pptx::diagram::group_shapes(tree, &img.media, size)?;
     let image = |name: &str| {
         drawn
             .get(name)
@@ -184,10 +117,10 @@ fn render_group(
         image: Some(&image),
     };
     let mut pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
-    let mut out = Drawn::of(&mut pres, fonts)?;
-    inline(&mut out.page, |name| vectors.get(name));
-    out.images.retain(|name, _| !vectors.contains_key(name));
-    Some(out)
+    bo_pptx::diagram::fit_shapes(&mut pres, fonts);
+    let mut images = BTreeMap::new();
+    let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
+    transparent_png(&page, fonts, &images)
 }
 
 /// The source package of the document, opened when the first file diagram needs it.
@@ -224,12 +157,12 @@ fn render_frame(
     theme: Option<&bo_model::slide::Theme>,
     pkg: &mut SourcePackage,
     fonts: &mut FontManager,
-) -> Option<Drawn> {
+) -> Option<Vec<u8>> {
     let size = (img.width.0, img.height.0);
     // A file diagram's other parts are in the source package: opened once for all diagrams.
     let pkg = img.src.is_some().then(|| pkg.get(doc)).flatten();
     let Some(src) = bo_docx::diagram::diagram_source_in(doc, img, pkg) else {
-        return draw_plain(bytes, size, fonts);
+        return render_png(bytes, size.0, size.1, fonts);
     };
     // The media part is the drawing part, or (without one) the data model part.
     let is_data =
@@ -263,74 +196,17 @@ fn render_frame(
         theme,
         image: Some(&image),
     };
-    draw(bytes, &cx, &assets, size, fonts)
+    render_png_with(bytes, &cx, &assets, size, fonts)
 }
 
-/// [`render_png`] before it becomes a picture.
-fn draw_plain(xml: &[u8], size: (i64, i64), fonts: &mut FontManager) -> Option<Drawn> {
-    let cx = bo_pptx::diagram::DiagramContext::default();
-    let assets = bo_pptx::diagram::DiagramAssets::default();
-    draw(xml, &cx, &assets, size, fonts)
-}
-
-/// Put the drawing `v` into the box `[x, y, w, h]`, turned by `rotation` degrees; what stands out
-/// of an upright one is cut off, as from a picture.
-fn push_drawing(
-    out: &mut Vec<bo_render::Command>,
-    v: &bo_render::PageList,
-    [x, y, w, h]: [f32; 4],
-    rotation: f32,
-) {
-    use bo_render::Command;
-    let upright = rotation == 0.0;
-    if upright {
-        out.push(Command::PushClip { x, y, w, h });
-    }
-    out.push(placed(v, [x, y, w, h], rotation));
-    out.extend(v.commands.iter().cloned());
-    out.push(Command::PopTransform);
-    if upright {
-        out.push(Command::PopClip);
-    }
-}
-
-/// Replace the uncropped pictures of `list` that `vector` knows by their drawing.
-fn inline<'a>(
-    list: &mut bo_render::PageList,
-    vector: impl Fn(&str) -> Option<&'a bo_render::PageList>,
-) {
-    use bo_render::Command;
-    let mut out = Vec::with_capacity(list.commands.len());
-    for c in std::mem::take(&mut list.commands) {
-        match &c {
-            Command::Image {
-                x,
-                y,
-                w,
-                h,
-                image,
-                crop: None,
-                rotation,
-            } => match vector(image).filter(|v| v.width > 0.0 && v.height > 0.0) {
-                Some(v) => push_drawing(&mut out, v, [*x, *y, *w, *h], *rotation),
-                None => out.push(c),
-            },
-            _ => out.push(c),
-        }
-    }
-    list.commands = out;
-}
-
-/// One rendered diagram or chart: the part bytes it was drawn from, the PNG and its vector drawing
-/// (page of the frame's size).
+/// One rendered diagram or chart: the part bytes it was drawn from, the PNG and, for a chart, its
+/// vector drawing (page of the frame's size).
 #[derive(Debug, Clone, Default)]
 struct Rendered {
     source: Arc<Vec<u8>>,
     size: (i64, i64),
     png: Vec<u8>,
     vector: Option<bo_render::PageList>,
-    /// The pictures on the vector drawing, by [`picture_name`].
-    pictures: BTreeMap<String, Vec<u8>>,
     /// The ink of a drawing canvas, drawn over its picture.
     ink: Option<bo_render::PageList>,
 }
@@ -342,11 +218,6 @@ pub(crate) fn placed(
     [x, y, w, h]: [f32; 4],
     rotation: f32,
 ) -> bo_render::Command {
-    if rotation == 0.0 {
-        return bo_render::Command::PushTransform {
-            m: [w / page.width, 0.0, 0.0, h / page.height, x, y],
-        };
-    }
     let (sin, cos) = rotation.to_radians().sin_cos();
     let (sx, sy) = (w / page.width, h / page.height);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -378,18 +249,15 @@ pub struct SmartArtImages {
 }
 
 impl SmartArtImages {
-    /// The picture of diagram part `name`, or a picture on the drawing of one ([`picture_name`]).
+    /// The picture of diagram part `name`.
     pub fn get(&self, name: &str) -> Option<&[u8]> {
-        if let Some((part, _)) = name.split_once(PICTURE_OF) {
-            return self.map.get(part)?.pictures.get(name).map(Vec::as_slice);
-        }
         self.map
             .get(name)
             .map(|r| r.png.as_slice())
             .filter(|p| !p.is_empty())
     }
 
-    /// The vector drawing of diagram, chart or ink part `name` (a page of the frame's size).
+    /// The vector drawing of chart or ink part `name` (a page of the frame's size).
     pub fn vector(&self, name: &str) -> Option<&bo_render::PageList> {
         self.map.get(name).and_then(|r| r.vector.as_ref())
     }
@@ -426,19 +294,9 @@ impl SmartArtImages {
             .filter(|v| v.width > 0.0 && v.height > 0.0)
     }
 
-    /// Replace the pictures of diagrams, charts and ink in `list` by their vector drawing, scaled to the
+    /// Replace the pictures of charts and ink in `list` by their vector drawing, scaled to the
     /// picture box; `hide_ink` leaves the ink out.
     pub fn vectorize(&self, list: &mut bo_render::PageList, hide_ink: bool) {
-        self.vectorize_spans(list, &mut [], hide_ink);
-    }
-
-    /// [`Self::vectorize`] for a list with the sources of its commands, which are kept right.
-    pub fn vectorize_spans(
-        &self,
-        list: &mut bo_render::PageList,
-        spans: &mut [bo_render::CommandSpan],
-        hide_ink: bool,
-    ) {
         use bo_model::ink::is_ink_name;
         use bo_render::Command;
         if !list.commands.iter().any(|c| {
@@ -448,10 +306,7 @@ impl SmartArtImages {
             return;
         }
         let mut out = Vec::with_capacity(list.commands.len());
-        // Where each command of the old list starts in the new one, and where the last one ends.
-        let mut starts = Vec::with_capacity(list.commands.len() + 1);
         for c in std::mem::take(&mut list.commands) {
-            starts.push(out.len());
             match &c {
                 Command::Image {
                     x,
@@ -478,30 +333,47 @@ impl SmartArtImages {
                     w,
                     h,
                     image,
-                    crop,
                     rotation,
-                } if self.vector(image).is_some() || self.ink(image).is_some() => {
-                    let at = [*x, *y, *w, *h];
-                    match self
-                        .vector(image)
-                        .filter(|v| crop.is_none() && v.width > 0.0 && v.height > 0.0)
-                    {
-                        Some(v) => push_drawing(&mut out, v, at, *rotation),
-                        None => out.push(c.clone()),
-                    }
+                    ..
+                } if self.ink(image).is_some() => {
+                    out.push(c.clone());
                     if let Some(v) = self.ink(image).filter(|_| !hide_ink) {
-                        out.push(placed(v, at, *rotation));
+                        out.push(placed(v, [*x, *y, *w, *h], *rotation));
                         out.extend(v.commands.iter().cloned());
                         out.push(Command::PopTransform);
                     }
                 }
+                Command::Image {
+                    x,
+                    y,
+                    w,
+                    h,
+                    image,
+                    crop: None,
+                    rotation,
+                } if *rotation == 0.0 => {
+                    if let Some(v) = self
+                        .vector(image)
+                        .filter(|v| v.width > 0.0 && v.height > 0.0)
+                    {
+                        out.push(Command::PushClip {
+                            x: *x,
+                            y: *y,
+                            w: *w,
+                            h: *h,
+                        });
+                        out.push(Command::PushTransform {
+                            m: [w / v.width, 0.0, 0.0, h / v.height, *x, *y],
+                        });
+                        out.extend(v.commands.iter().cloned());
+                        out.push(Command::PopTransform);
+                        out.push(Command::PopClip);
+                        continue;
+                    }
+                    out.push(c);
+                }
                 _ => out.push(c),
             }
-        }
-        starts.push(out.len());
-        for span in spans {
-            let at = |i: usize| starts.get(i).copied().unwrap_or(out.len());
-            (span.start, span.end) = (at(span.start), at(span.end));
         }
         list.commands = out;
     }
@@ -553,29 +425,37 @@ impl SmartArtImages {
                             Rendered {
                                 source: bytes.clone(),
                                 size: (w, h),
+                                png: Vec::new(),
                                 vector: Some(page),
-                                ..Rendered::default()
+                                ink: None,
                             },
                         );
                     }
                 }
                 _ if diagram::is_diagram_xml(bytes) => {
-                    let theme = &*theme.get_or_insert_with(|| crate::doc_chart::drawing_theme(doc));
-                    let theme = Some(theme);
-                    let drawn = match frames.get(name.as_str()) {
+                    let theme = theme.get_or_insert_with(|| crate::doc_chart::drawing_theme(doc));
+                    let png = match frames.get(name.as_str()) {
                         Some(img) if diagram::is_group_name(&name) => {
-                            render_group(doc, img, bytes, theme, &mut pkg, fonts)
+                            render_group(doc, img, bytes, Some(&*theme), &mut pkg, fonts)
                         }
-                        Some(img) => render_frame(doc, img, bytes, theme, &mut pkg, fonts),
-                        None => draw_plain(bytes, (w, h), fonts),
+                        Some(img) => render_frame(doc, img, bytes, Some(&*theme), &mut pkg, fonts),
+                        None => render_png(bytes, w, h, fonts),
                     };
-                    let rendered = drawn.and_then(|d| d.rendered(&name, bytes, (w, h), fonts));
-                    if let Some(mut r) = rendered {
+                    if let Some(png) = png {
                         let canvas = diagram::is_group_name(&name) && bo_docx::is_canvas(bytes);
-                        r.ink = canvas
+                        let ink = canvas
                             .then(|| crate::doc_canvas::ink_page(doc, bytes, (w, h)))
                             .flatten();
-                        next.insert(name, r);
+                        next.insert(
+                            name,
+                            Rendered {
+                                source: bytes.clone(),
+                                size: (w, h),
+                                png,
+                                vector: None,
+                                ink,
+                            },
+                        );
                     }
                 }
                 _ => {
@@ -600,7 +480,7 @@ impl SmartArtImages {
                             size: (w, h),
                             png,
                             vector: Some(page),
-                            ..Rendered::default()
+                            ink: None,
                         },
                     );
                 }

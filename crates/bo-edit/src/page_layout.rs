@@ -303,12 +303,6 @@ impl Session {
         }
     }
 
-    /// The caret's own paragraph is a drop cap.
-    pub(crate) fn in_drop_cap(&self) -> bool {
-        self.drop_cap_block()
-            .is_some_and(|(_, _, id)| id == self.selection.ordered().0.para)
-    }
-
     /// Layout tab state.
     pub fn page_layout_state(&self) -> PageLayoutState {
         let si = self.section_state().index;
@@ -877,10 +871,6 @@ mod tests {
         assert_eq!(cap.runs[0].props.size, Some(HalfPoints(73)));
         assert_eq!(cap.runs[0].props.font.as_deref(), Some("Cambria"));
         assert_eq!(s.selection().focus.para, 1);
-        assert!(!s.format_state().drop_cap);
-        s.set_selection(Selection::caret(Pos::new(0, 1)));
-        assert!(s.format_state().drop_cap);
-        s.set_selection(Selection::caret(Pos::new(1, 0)));
         let st = s.page_layout_state();
         assert_eq!(st.drop_cap.as_ref().map(|d| d.lines), Some(3));
         // In the margin, 2 lines: the same paragraph changes.

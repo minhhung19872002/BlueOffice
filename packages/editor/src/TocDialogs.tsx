@@ -83,7 +83,7 @@ export function levelCss(format: TocFormat, n: number, accent: string): CSSPrope
         borderBottom: first ? `1px solid ${accent}` : undefined,
       };
     case 'compact':
-      return { ...indent(9), fontSize: first ? '0.95em' : '0.86em' };
+      return { ...indent(9), fontSize: first ? 10.5 : 9.5 };
     case 'accent':
       return { ...indent(12), fontWeight: first ? 700 : 400, color: first ? accent : undefined };
     case 'report':

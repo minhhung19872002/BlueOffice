@@ -99,6 +99,7 @@ const NEUTRAL = new Set<string>([
   'tableSelect',
   'goTo',
   'undo',
+  'find',
 ]);
 
 type Cmd = { cmd: string };

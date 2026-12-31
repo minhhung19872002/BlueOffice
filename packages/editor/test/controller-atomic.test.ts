@@ -42,29 +42,6 @@ describe('DocController.atomic', () => {
     await c.run({ cmd: 'insertText', text: 'b' } as EditCommand);
   }
 
-  it('a picture put in by hand stays selected', async () => {
-    const sent: EditCommand[] = [];
-    const focus = { p: 2, o: 5 };
-    const done = { dirty: [], rects: [], selection: { anchor: focus, focus } };
-    const engine = {
-      insertImage: async () => done,
-      command: async (c: EditCommand) => {
-        sent.push(c);
-        return done;
-      },
-    };
-    const c = new DocController(
-      engine as never,
-      { refresh: () => {}, setSelection: () => {} },
-      {} as never,
-      () => {},
-      () => {},
-    );
-    await c.insertPicture(new Uint8Array(), 'a.png');
-    const anchor = { p: 2, o: 2 };
-    expect(sent[0]).toMatchObject({ cmd: 'selectDrawing', selection: { anchor, focus } });
-  });
-
   it('idle waits for an atomic operation as a whole', async () => {
     const { c, sent } = controller();
     void c.atomic(steps);

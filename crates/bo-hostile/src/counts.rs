@@ -31,11 +31,6 @@ fn case(name: &str, app: App, expect: Expect, threat: &'static str, bytes: Vec<u
     }
 }
 
-/// A small chart with sound counts.
-pub(super) fn chart_of_counts() -> String {
-    chart("barChart", 3, &[0, 1, 2])
-}
-
 /// A chart part (ECMA-376 Part 1, §21.2.2.27) of one group: three series that declare
 /// `count` points (§21.2.2.144 `ptCount`) and hold those of `points`.
 fn chart(group: &str, count: u32, points: &[u64]) -> String {

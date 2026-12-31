@@ -6,11 +6,9 @@
 //! band are relative to its top-left corner (x = 0 is the left edge of the
 //! content box the band was laid out for).
 
-use crate::cellwrap::{stack_around, CellRoom, CellWrap, StoryState};
+use crate::cellwrap::{stack_around, CellRoom, CellWrap};
 use crate::drawing::Float;
-use crate::paragraph::{
-    layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone, MEASURE_WIDTH,
-};
+use crate::paragraph::{layout_paragraph, FieldContext, LayoutCache, ParaInput, RelLine, WrapZone};
 use crate::style::{para_props, ListCounters};
 use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, PageItem};
 use crate::{LayoutError, RevisionView};
@@ -98,8 +96,6 @@ pub(crate) struct Band {
     /// A text line of a paragraph with widow control (§17.3.1.44 widowControl): a
     /// table row split keeps at least two of its lines on each side.
     pub widow_control: bool,
-    /// See [`RelLine::hyphenated`].
-    pub hyphenated: bool,
     /// Space after its paragraph below the last line in a table cell: a page takes that
     /// line only with it (measured, layout round 17: 216 rows split between two pages).
     pub after: f32,
@@ -115,7 +111,6 @@ impl Band {
             notes: Vec::new(),
             brk: Brk::None,
             widow_control: false,
-            hyphenated: false,
             after: 0.0,
         }
     }
@@ -388,7 +383,6 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
             Brk::None
         },
         widow_control: false,
-        hyphenated: rl.hyphenated,
         after: 0.0,
     }
 }
@@ -970,49 +964,18 @@ pub(crate) fn stack_header_footer(
     if !ctx.doc.modern_layout() {
         return stack_blocks_impl(ctx, blocks, width, body, None, true);
     }
-    let page_h = setup.height.to_pt();
-    // The tops of the page, its text area and its bottom margin seen from a story at `top`.
-    let room = |top: Option<f32>| CellRoom {
+    let room = CellRoom {
         width,
         margins: (setup.margin_left.to_pt(), setup.margin_right.to_pt()),
         page: true,
-        tops: top.map(|top| {
-            (
-                -top,
-                setup.margin_top.to_pt().abs() - top,
-                page_h - setup.margin_bottom.to_pt().abs() - top,
-            )
+        tops: header.then(|| {
+            let top = setup.header.to_pt();
+            (-top, setup.margin_top.to_pt().abs() - top)
         }),
     };
-    let stack = |ctx: &mut Ctx<'_>, top: Option<f32>| {
-        stack_around(ctx, blocks, room(top), |ctx| {
-            stack_blocks_impl(ctx, blocks, width, body, None, true)
-        })
-    };
-    if header {
-        return stack(ctx, Some(setup.header.to_pt()));
-    }
-    // A footer stands where it would without the objects placed by the page; its text then
-    // flows around them from there, past the foot of the page if need be (measured, layout
-    // round 20: 42 footers).
-    let before = StoryState::of(ctx);
-    let first = stack(ctx, None)?;
-    let by_page = first.floats.iter().any(|(_, f)| {
-        f.img.anchor.as_ref().is_some_and(|a| {
-            a.wrap != bo_model::Wrap::None
-                && matches!(
-                    a.v_relative.as_str(),
-                    "page" | "topMargin" | "margin" | "bottomMargin"
-                )
-        })
-    });
-    if !by_page {
-        return Ok(first);
-    }
-    before.restore(ctx);
-    let mut st = stack(ctx, Some(page_h - setup.footer.to_pt() - first.h))?;
-    st.h = first.h;
-    Ok(st)
+    stack_around(ctx, blocks, room, |ctx| {
+        stack_blocks_impl(ctx, blocks, width, body, None, true)
+    })
 }
 
 fn header_frame(
@@ -1786,18 +1749,15 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
             vec![avail / n as f32; n]
         };
     }
-    // The columns are those the single-column cells ask for when the grid says otherwise
-    // (§17.4.72 tcW over §17.4.16 gridCol; black-box: a 4000-twip tcW in a 8640-twip grid
-    // column draws a 200 pt cell, fixed or autofit; layout round 20: from one twip on, and
-    // the widest of the cells of a column), and are then scaled to
-    // the table's own width when it has one (3040 of 7040 twips in a table of 7000: 3022).
-    let own = match t.props.width {
-        None | Some(TableWidth::Auto | TableWidth::Dxa(Twips(0))) => None,
-        Some(TableWidth::Dxa(w)) => Some(w.to_pt()),
-        Some(TableWidth::Pct(_)) => Some(-1.0),
-    };
-    let stored: f32 = grid.iter().sum();
-    if own.is_none_or(|w| (w - stored).abs() < 0.03) {
+    // A table without a width of its own takes its columns from the cells' preferred
+    // widths when every single-column cell of a grid column asks for the same one and the
+    // grid says otherwise (§17.4.72 tcW over §17.4.16 gridCol; black-box: a 4000-twip tcW
+    // in a 8640-twip grid column draws a 200 pt cell, fixed or autofit; with tblW 8640
+    // the table width wins).
+    if matches!(
+        t.props.width,
+        None | Some(TableWidth::Auto | TableWidth::Dxa(Twips(0)))
+    ) {
         let mut asked: Vec<Option<Option<f32>>> = vec![None; grid.len()];
         for (row, places) in t.rows.iter().zip(&geo.rows) {
             for (cell, place) in row.cells.iter().zip(places) {
@@ -1811,20 +1771,17 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
                 let slot = &mut asked[place.start];
                 *slot = match *slot {
                     None => Some(w),
-                    Some(prev) => Some(prev.zip(w).map(|(a, b)| a.max(b))),
+                    Some(prev) if prev.zip(w).is_some_and(|(a, b)| (a - b).abs() < 0.05) => {
+                        Some(prev)
+                    }
+                    Some(_) => Some(None),
                 };
             }
         }
-        if own.is_none() || asked.iter().all(|a| matches!(a, Some(Some(_)))) {
-            for (g, a) in grid.iter_mut().zip(&asked) {
-                if let Some(Some(w)) = a {
+        for (g, a) in grid.iter_mut().zip(&asked) {
+            if let Some(Some(w)) = a {
+                if (*w - *g).abs() > 1.0 {
                     *g = *w;
-                }
-            }
-            let asked: f32 = grid.iter().sum();
-            if own.is_some() && asked > 0.0 && (asked - stored).abs() > 0.01 {
-                for g in &mut grid {
-                    *g *= stored / asked;
                 }
             }
         }
@@ -1954,7 +1911,7 @@ fn content_widths(
                 }
                 None => &cell.blocks,
             };
-            let st = measure_stack(ctx, blocks, MEASURE_WIDTH, body)?;
+            let st = measure_stack(ctx, blocks, 20_000.0, body)?;
             let (lo, hi) = (longest_word(&st.bands), widest_line(&st.bands));
             min[pl.start] = min[pl.start].max(lo + ml + mr);
             max[pl.start] = max[pl.start].max(hi + ml + mr);
@@ -2059,7 +2016,7 @@ fn measure_blocks(
 /// Line length of a vertical cell whose row has no set height: its longest line,
 /// at least as long as the stack is thick (an empty cell keeps a square shape).
 fn natural_length(ctx: &mut Ctx<'_>, blocks: &[Block], body: bool) -> Result<f32, LayoutError> {
-    let (w, h) = measure_blocks(ctx, blocks, MEASURE_WIDTH, body)?;
+    let (w, h) = measure_blocks(ctx, blocks, 2000.0, body)?;
     Ok((w + 0.5).max(h).max(6.0))
 }
 
@@ -2180,7 +2137,7 @@ pub(crate) fn measure_table(
         for c in &row.cells {
             let n = c.props.grid_span.max(1) as usize;
             if c.props.v_merge != Some(VMerge::Continue) && g + n <= cols {
-                let (wide, _) = measure_blocks(ctx, &c.blocks, MEASURE_WIDTH, false)?;
+                let (wide, _) = measure_blocks(ctx, &c.blocks, 20_000.0, false)?;
                 if n == 1 {
                     max_widths[g] = max_widths[g].max(wide + ml + mr);
                 } else {

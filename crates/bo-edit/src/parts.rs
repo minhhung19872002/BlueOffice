@@ -123,18 +123,6 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// The theme part (Part 1, §14.2.7): the one made here, else that of the file.
-    pub(crate) fn theme(&self) -> Option<Vec<u8>> {
-        if let Some(x) = &self.doc.design.theme_xml {
-            return Some(x.as_bytes().to_vec());
-        }
-        let main = &self.file?.main_part;
-        let rels = self.pkg()?.relationships(main).ok()?;
-        let r = rels.iter().find(|r| kind(&r.rel_type) == "theme")?;
-        let name = resolve_target(main, &r.target);
-        Some(self.pkg()?.part(&name)?.data.clone())
-    }
-
     /// The relationships of part `name`.
     pub(crate) fn rels(&self, name: &str) -> Vec<Relationship> {
         let rels = rels_part_name(name);

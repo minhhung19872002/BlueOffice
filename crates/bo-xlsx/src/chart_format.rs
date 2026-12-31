@@ -571,7 +571,6 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
             f.title_bold = text_bold(t).unwrap_or(true);
             f.title_size = f.title_size.or(Some(automatic_title_size(dom)));
         }
-        f.title_size = own_size(t, f.title_size);
     }
     let Some(pa) = chart.child("plotArea") else {
         return f;
@@ -705,11 +704,6 @@ pub(crate) fn text_size(title: &Node) -> Option<u32> {
         .filter(|s| (100..=400_000).contains(s))
 }
 
-/// The 18 pt of a title that says it is plain ([`says_plain`]) are those of one that says nothing.
-fn own_size(title: &Node, size: Option<u32>) -> Option<u32> {
-    size.filter(|s| *s != 1_800 || !says_plain(title))
-}
-
 /// Bold text in a title, where it says so.
 fn text_bold(title: &Node) -> Option<bool> {
     let mut runs = Vec::new();
@@ -732,38 +726,13 @@ fn automatic_text(title: &Node) -> bool {
 
 /// Is a title plain text, with neither default run properties nor a typeface (§21.1.2.3.7 latin)? Its
 /// letters are Arial whatever the theme and the chart's text say (measured in all three reference
-/// apps); so is one that says as much ([`PLAIN_TEXT`]). `None` where it is as the text of a chart
-/// with the look `f` is written.
+/// apps). `None` where it is as the text of a chart with the look `f` is written.
 pub(crate) fn plain_text(title: &Node, f: &ChartFormat) -> Option<bool> {
     title.path(&["tx", "rich"])?;
     let mut faces = Vec::new();
     collect(title, "latin", &mut faces);
-    let plain = if automatic_text(title) {
-        says_plain(title)
-    } else {
-        faces.is_empty()
-    };
+    let plain = !automatic_text(title) && faces.is_empty();
     (plain == f.has_text_look()).then_some(plain)
-}
-
-/// What a title without default run properties looks like (§21.1.2.3.7 latin), for a title with them.
-pub(crate) const PLAIN_TEXT: &str =
-    "<a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"Arial\"/>";
-
-/// The default run properties of a title are black Arial, as [`PLAIN_TEXT`], and nothing else has a
-/// typeface or a colour.
-fn says_plain(title: &Node) -> bool {
-    let (mut faces, mut fills) = (Vec::new(), Vec::new());
-    collect(title, "latin", &mut faces);
-    collect(title, "solidFill", &mut fills);
-    let own = title.path(&["tx", "rich", "p", "pPr", "defRPr"]);
-    let black = own
-        .and_then(|d| d.path(&["solidFill", "srgbClr"]))
-        .and_then(|c| c.attr("val"));
-    let arial = own
-        .and_then(|d| d.child("latin"))
-        .and_then(|l| l.attr("typeface"));
-    (faces.len(), fills.len()) == (1, 1) && black == Some("000000") && arial == Some("Arial")
 }
 
 /// The chart part has a `c14:style` ([MS-ODRAWXML]) in its `mc:AlternateContent`.
@@ -810,8 +779,10 @@ pub(crate) fn automatic_title(f: &mut ChartFormat, dom: &Node) {
 pub(crate) fn axis_title_text(title: &Node, dom: &Node) -> (Option<u32>, bool) {
     let auto = automatic_text(title);
     let size = text_size(title);
-    let size = size.or_else(|| auto.then(|| chart_size(dom).unwrap_or(1_000)));
-    (own_size(title, size), text_bold(title).unwrap_or(auto))
+    (
+        size.or_else(|| auto.then(|| chart_size(dom).unwrap_or(1_000))),
+        text_bold(title).unwrap_or(auto),
+    )
 }
 
 /// The solid colour of the line in shape properties.
@@ -970,7 +941,7 @@ mod tests {
             "<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"1000\"><a:latin typeface=\"Times New Roman\"/></a:defRPr></a:pPr><a:endParaRPr lang=\"vi-VN\"/></a:p></c:txPr></c:chartSpace>",
         );
         let xml = xml.replacen(
-            "<a:r><a:rPr lang=\"en-US\" sz=\"1800\" b=\"0\"/><a:t>T</a:t>",
+            "<a:r><a:t>T</a:t>",
             "<a:r><a:rPr lang=\"vi-VN\" sz=\"1200\" b=\"1\"/><a:t>T</a:t>",
             1,
         );

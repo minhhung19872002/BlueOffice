@@ -538,28 +538,6 @@ pub enum Motion {
     ParaUp,
     /// To the start of the next paragraph (Ctrl+Down).
     ParaDown,
-    /// To the first cell of the table row (Alt+Home).
-    RowStart,
-    /// To the last cell of the table row (Alt+End).
-    RowEnd,
-    /// To the first cell of the table column (Alt+PageUp).
-    ColumnStart,
-    /// To the last cell of the table column (Alt+PageDown).
-    ColumnEnd,
-}
-
-impl Motion {
-    /// The end of a table row or column it goes to.
-    pub(crate) fn table_end(self) -> Option<bo_edit::TableEnd> {
-        use bo_edit::TableEnd;
-        match self {
-            Motion::RowStart => Some(TableEnd::RowStart),
-            Motion::RowEnd => Some(TableEnd::RowEnd),
-            Motion::ColumnStart => Some(TableEnd::ColumnStart),
-            Motion::ColumnEnd => Some(TableEnd::ColumnEnd),
-            _ => None,
-        }
-    }
 }
 
 /// Selection of a mouse drag from what the click selected (`origin`, in `unit`s: 1 character,

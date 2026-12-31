@@ -197,7 +197,6 @@ function CommentCard({
   people,
   labels,
   replyOpen = false,
-  editOpen = false,
 }: {
   c: CommentInfo;
   replies: CommentInfo[];
@@ -207,12 +206,9 @@ function CommentCard({
   labels: (placeholder: string, submit: string) => MentionComposerLabels;
   /** The reply box is open from the start. */
   replyOpen?: boolean;
-  /** So is the box that changes the text. */
-  editOpen?: boolean;
 }) {
   const { t } = useTranslation();
   const [replying, setReplying] = useState(replyOpen);
-  const [editing, setEditing] = useState(editOpen);
   const replyButton = useRef<HTMLButtonElement>(null);
   const send = async (v: MentionSubmit) => {
     await postComment(run, people, c.id, v);
@@ -241,28 +237,6 @@ function CommentCard({
         {c.quote && <span className={styles.reviewText}>“{c.quote}”</span>}
         <CommentBody c={c} done={c.done} />
       </button>
-      {editing && (
-        <div className={styles.panelRow}>
-          <MentionComposer
-            autoFocus
-            testId="comment-edit-input"
-            labels={labels(t('comments.placeholder'), t('comments.save'))}
-            search={people ? (q) => people.search(q) : undefined}
-            initial={{ text: c.text, mentions: c.mentions ?? [] }}
-            onSubmit={(v) => {
-              setEditing(false);
-              const { mentions } = mentionFields(v.mentions, null);
-              void run({
-                cmd: 'editComment',
-                id: c.id,
-                text: v.text,
-                ...(mentions ? { mentions } : {}),
-              });
-            }}
-            onCancel={() => setEditing(false)}
-          />
-        </div>
-      )}
       {replies.map((r) => (
         <div key={r.id} className={styles.commentReply} data-testid="comment-reply">
           <span className={styles.reviewKind}>{r.author}</span>{' '}
@@ -293,14 +267,6 @@ function CommentCard({
           onClick={() => setReplying(!replying)}
         >
           {t('comments.reply')}
-        </button>
-        <button
-          type="button"
-          data-testid="comment-edit"
-          aria-pressed={editing}
-          onClick={() => setEditing(!editing)}
-        >
-          {t('comments.edit')}
         </button>
         <button
           type="button"
@@ -361,7 +327,6 @@ export function CommentThread({
   language,
   people,
   replying,
-  editing,
 }: {
   id: number;
   review: ReviewState | null;
@@ -369,7 +334,6 @@ export function CommentThread({
   language: string;
   people?: PeopleDirectory | undefined;
   replying?: boolean;
-  editing?: boolean;
 }) {
   const labels = useCommentLabels();
   const { rootOf, repliesOf } = threads(review?.comments ?? []);
@@ -384,7 +348,6 @@ export function CommentThread({
       people={people}
       labels={labels}
       replyOpen={!!replying}
-      editOpen={!!editing}
     />
   );
 }

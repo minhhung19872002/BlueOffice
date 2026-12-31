@@ -82,8 +82,7 @@ impl ListCounters {
             }
         }
         let counters = *entry;
-        // §17.9.4 isLgl: every number of the level text shows as a decimal (legal style);
-        // black-box: "Section %1.%2" with a decimalZero second level reads "Section 1.01".
+        // §17.9.4 isLgl: every number of the level text shows as a decimal (legal style).
         let legal = level.is_lgl;
         let mut label = level.text.clone();
         for (k, &count) in counters.iter().enumerate() {
@@ -100,9 +99,7 @@ impl ListCounters {
                         if !legal
                             || matches!(
                                 l.format,
-                                crate::NumFormat::Bullet
-                                    | crate::NumFormat::None
-                                    | crate::NumFormat::DecimalZero
+                                crate::NumFormat::Bullet | crate::NumFormat::None
                             ) =>
                     {
                         l.format.clone()

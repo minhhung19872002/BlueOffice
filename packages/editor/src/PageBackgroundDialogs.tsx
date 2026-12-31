@@ -441,7 +441,7 @@ export function ThemePanel({
   return (
     <>
       {design ? (
-        <div className={own.themes} role="menu">
+        <div className={own.gallery} role="menu">
           {design.themes.map((th) => (
             <button
               key={th.id}
@@ -449,26 +449,22 @@ export function ThemePanel({
               role="menuitemradio"
               aria-checked={design.theme === th.id}
               data-theme-id={th.id}
-              className={own.themeTile}
-              title={t('design.themeFonts', { major: th.major, minor: th.minor })}
+              className={own.galleryItem}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 close();
                 void run({ cmd: 'applyTheme', id: th.id });
               }}
             >
-              <span className={own.themePage} aria-hidden="true">
-                <span style={{ color: `#${th.colors[2]}` }}>
-                  <span style={{ fontFamily: `'${th.major}'` }}>A</span>
-                  <span style={{ fontFamily: `'${th.minor}'` }}>a</span>
-                </span>
-                <span className={own.themeStrip}>
-                  {th.colors.slice(4, 10).map((c) => (
-                    <span key={c} style={{ background: `#${c}` }} />
-                  ))}
-                </span>
+              <span className={own.galleryName}>{t(`design.themes.${th.id}`)}</span>
+              <span className={own.swatches}>
+                {th.colors.slice(4, 10).map((c) => (
+                  <span key={c} className={own.swatch} style={{ background: `#${c}` }} />
+                ))}
               </span>
-              <span className={own.themeName}>{t(`design.themes.${th.id}`)}</span>
+              <span className={styles.hint}>
+                {t('design.themeFonts', { major: th.major, minor: th.minor })}
+              </span>
             </button>
           ))}
         </div>

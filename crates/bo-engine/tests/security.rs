@@ -127,16 +127,16 @@ fn smartart_shows_its_drawing_fallback() {
         e.page_json(0).unwrap().matches(r#""op":"image""#).count(),
         2
     );
-    // Diagram drawing part ([MS-ODRAWXML] dsp:drawing): a picture for the formats that need one,
-    // shapes and text on the page.
+    // Diagram drawing part ([MS-ODRAWXML] dsp:drawing) rendered as a picture.
     let src = corpus("smartart-02-process.docx");
     let mut e = Engine::with_bundled_fonts();
     e.open(&src, "b.docx").unwrap();
     let media = e.media("/word/diagrams/drawing1.xml").unwrap();
     assert!(media.starts_with(b"\x89PNG"));
-    let page = e.page_json(0).unwrap();
-    assert!(!page.contains("/word/diagrams/drawing1.xml"));
-    assert!(page.contains("Thẩm "));
+    assert!(e
+        .page_json(0)
+        .unwrap()
+        .contains("/word/diagrams/drawing1.xml"));
     assert!(!cmd(&mut e, r#"{"cmd":"state"}"#)["modified"]
         .as_bool()
         .unwrap());

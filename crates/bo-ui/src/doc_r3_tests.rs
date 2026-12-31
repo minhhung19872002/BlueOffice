@@ -167,8 +167,8 @@ fn styles_pane_lists_styles_and_applies_one() {
 fn picture_wrap_position_and_arrange() {
     let mut engine = Engine::with_bundled_fonts();
     engine.new_document("a.docx").expect("new");
+    engine.insert_image(png(), "a.png").expect("picture");
     let mut w = window_with(engine);
-    assert!(w.insert_picture(png(), "a.png"));
     w.handle(Input::Tick, &Fixed);
     assert!(w
         .ribbon

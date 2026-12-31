@@ -7,9 +7,6 @@ import styles from './Views.module.css';
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
 export interface OutlineViewProps {
-  /** Headings down to this level are shown; null: everything. */
-  level: number | null;
-  onLevel: (level: number | null) => void;
   /** Outline of the document (null while it loads). */
   items: OutlineItem[] | null;
   /** Paragraph of the caret. */
@@ -46,17 +43,10 @@ export function outlineDragPara(e: DragEvent): number | null {
  * step each time; Esc drops it. Enter splits the line at the caret into two paragraphs of the
  * same level and goes on in the second one.
  */
-export function OutlineView({
-  items,
-  caretPara,
-  run,
-  onCommand,
-  onClose,
-  level: showLevel,
-  onLevel: setShowLevel,
-}: OutlineViewProps) {
+export function OutlineView({ items, caretPara, run, onCommand, onClose }: OutlineViewProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
+  const [showLevel, setShowLevel] = useState<number | null>(null);
   const [dropOn, setDropOn] = useState<number | 'end' | null>(null);
   /** The line being typed in (the caret's paragraph) and its text not sent yet. */
   const [editing, setEditing] = useState<number | null>(null);

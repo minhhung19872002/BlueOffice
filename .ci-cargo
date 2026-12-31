@@ -1,3 +1,1 @@
-linux: clippy -p bo-drawingml -p bo-docx -p bo-rtf -p bo-html -p bo-pptx -p bo-edit -p bo-engine -p bo-hostile -p bo-clipboard -p bo-raster -p bo-pdf -p bo-model3d --all-targets --keep-going -- -D warnings
-linux: test -p bo-drawingml -p bo-docx -p bo-rtf -p bo-html -p bo-pptx -p bo-edit -p bo-engine -p bo-raster -p bo-pdf -p bo-model3d --no-fail-fast
 windows: build --release -p bo-engine --example clip_forms

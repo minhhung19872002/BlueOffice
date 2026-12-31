@@ -844,7 +844,7 @@ fn group_categories(group: &str) -> &'static [&'static str] {
     match group {
         "comments" => &["comments", "revisions"],
         "properties" => &["properties", "customProperties"],
-        "customXml" => &["customXml", "serverProperties", "unusedParts"],
+        "customXml" => &["customXml", "serverProperties"],
         "headersFooters" => &["headersFooters", "watermarks"],
         "hiddenText" => &["hiddenText"],
         "macros" => &["macros", "embedded"],

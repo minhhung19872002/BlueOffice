@@ -644,35 +644,10 @@ fn make_stroke(s: &bo_render::Stroke) -> Stroke {
     }
 }
 
-/// Most pixels of a PNG picture (a scan of a large poster has 150 million).
-const MAX_PNG_PIXELS: u64 = 200_000_000;
-
-/// Whether the PNG picture `bytes` says it is no larger than one this app draws (PNG
-/// specification, §11.2.2 IHDR). A few bytes can declare a picture of 30 GB, and memory that
-/// cannot be had ends the program.
-#[must_use]
-pub fn png_size_is_sane(bytes: &[u8]) -> bool {
-    let side = |at: usize| {
-        let b = bytes.get(at..at + 4)?;
-        Some(u64::from(u32::from_be_bytes(b.try_into().ok()?)))
-    };
-    match (side(16), side(20)) {
-        (Some(w), Some(h)) => w * h <= MAX_PNG_PIXELS,
-        _ => false,
-    }
-}
-
-/// Decode a PNG picture of a sane size.
-pub(crate) fn decode_png(bytes: &[u8]) -> Option<Pixmap> {
-    png_size_is_sane(bytes)
-        .then(|| Pixmap::decode_png(bytes).ok())
-        .flatten()
-}
-
 /// Decode PNG (tiny-skia) or JPEG (zune-jpeg) bytes.
 fn decode_image(bytes: &[u8]) -> Option<Pixmap> {
     if bytes.starts_with(b"\x89PNG") {
-        return decode_png(bytes);
+        return Pixmap::decode_png(bytes).ok();
     }
     if bytes.starts_with(&[0xFF, 0xD8]) {
         let opts = zune_jpeg::zune_core::options::DecoderOptions::default()
@@ -716,7 +691,7 @@ pub fn transcode_to_png(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// Straight RGBA pixels of a PNG picture (round 22: icons of Display as icon).
 pub fn decode_png_rgba(bytes: &[u8]) -> Option<codecs::Rgba> {
-    let pm = decode_png(bytes)?;
+    let pm = Pixmap::decode_png(bytes).ok()?;
     Some(codecs::Rgba {
         width: pm.width(),
         height: pm.height(),
@@ -828,22 +803,6 @@ pub fn render_page_jpeg_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_png_that_declares_gigabytes_is_no_picture() {
-        let header = |w: u32, h: u32| {
-            let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-            b.extend(w.to_be_bytes());
-            b.extend(h.to_be_bytes());
-            b
-        };
-        assert!(!png_size_is_sane(&header(100_000, 100_000)));
-        assert!(!png_size_is_sane(&header(u32::MAX, u32::MAX)));
-        assert!(png_size_is_sane(&header(14_000, 10_000)));
-        assert!(!png_size_is_sane(b"\x89PNG"));
-        assert!(decode_premultiplied(&header(100_000, 100_000)).is_none());
-        assert!(picfx::decode_rgba(&header(100_000, 100_000)).is_none());
-    }
 
     #[test]
     fn shading_pattern_tiles_device_pixels_from_the_page_origin() {

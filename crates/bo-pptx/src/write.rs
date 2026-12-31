@@ -93,7 +93,7 @@ const PREFIXES: &[(&str, &str)] = &[
 
 /// A shape pasted from another slide may use a prefix that only the root of its old slide
 /// declared: it is declared on this root too, or the part could not be read.
-pub(crate) fn declare_prefixes(root: &mut XmlElement, roots: &[&Attrs]) {
+fn declare_prefixes(root: &mut XmlElement, roots: &[&Attrs]) {
     fn visit<'a>(el: &'a XmlElement, scope: &mut Vec<&'a str>, out: &mut Vec<&'a str>) {
         let depth = scope.len();
         scope.extend(el.attrs.iter().filter_map(|a| a.0.strip_prefix("xmlns:")));

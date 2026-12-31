@@ -12,7 +12,6 @@ pub mod anim;
 pub mod anim_catalog;
 pub mod anim_play;
 pub mod build;
-pub mod canvas;
 pub mod chartex_frame;
 pub mod comments;
 pub mod diagram;

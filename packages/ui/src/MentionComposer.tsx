@@ -35,8 +35,6 @@ export interface MentionComposerProps {
   labels: MentionComposerLabels;
   /** People matching the text after `@`; absent: no picker (`@` is plain text). */
   search?: (query: string) => Promise<MentionSuggestion[]>;
-  /** What is in the box at first (a comment being changed). */
-  initial?: MentionDraft;
   onSubmit: (value: MentionSubmit) => void;
   onCancel?: () => void;
   /** `textarea` sent with Ctrl+Enter (default) or one-line `input` sent with Enter. */
@@ -53,7 +51,7 @@ const EMPTY: MentionDraft = { text: '', mentions: [] };
 /** Comment text box with an @mention people picker and the "assign to" checkbox. */
 export function MentionComposer(props: MentionComposerProps) {
   const { labels, search } = props;
-  const [draft, setDraft] = useState<MentionDraft>(props.initial ?? EMPTY);
+  const [draft, setDraft] = useState<MentionDraft>(EMPTY);
   const [query, setQuery] = useState<{ at: number; query: string } | null>(null);
   // Answer of the last search, for the query it was asked with.
   const [found, setFound] = useState<{ query: string; list: MentionSuggestion[] } | null>(null);

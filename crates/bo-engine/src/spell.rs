@@ -687,10 +687,6 @@ impl Engine {
                 let info = self.spell_at(*page, *x, *y);
                 let mut r = self.query_result()?;
                 r.spell = info;
-                r.zone = (self.hf.is_none())
-                    .then(|| self.hf_zone(*page, *y))
-                    .flatten()
-                    .map(|top| if top { "header" } else { "footer" });
                 Ok(Some(r))
             }
             Command::SpellIgnore { word } | Command::SpellAddWord { word } => {

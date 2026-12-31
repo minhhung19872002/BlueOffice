@@ -118,8 +118,8 @@ fn table_design_pen_and_borders_menu_apply_to_the_table() {
 fn picture_format_has_the_reference_groups_and_alt_text_sets_the_description() {
     let mut engine = Engine::with_bundled_fonts();
     engine.new_document("a.docx").expect("new");
+    engine.insert_image(png(), "a.png").expect("picture");
     let mut w = window_with(engine);
-    assert!(w.insert_picture(png(), "a.png"));
     w.handle(Input::Tick, &Fixed);
     assert!(w
         .ribbon

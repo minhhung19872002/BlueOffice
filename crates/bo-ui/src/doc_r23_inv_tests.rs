@@ -272,8 +272,11 @@ pub(crate) fn window(ctx: Ctx) -> DocWindow {
             w.view.run_command(Command::SetSelection {
                 selection: Selection::caret(Pos::new(1, 0)),
             });
-            // A new picture is selected.
             w.view.insert_picture(png(), "a.png");
+            w.view.run_command(Command::Move {
+                motion: bo_engine::nav::Motion::Left,
+                extend: true,
+            });
         }
         Ctx::Shape => {
             // The second sample's shape holds text (a text box).

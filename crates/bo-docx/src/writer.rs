@@ -608,29 +608,6 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
     s
 }
 
-/// `xml` (a settings part) with `names` as the special notes in its §17.11.11 footnotePr /
-/// §17.11.4 endnotePr, after the properties of the numbers there.
-fn with_special_notes(xml: &str, item: &str, names: &str) -> String {
-    let tag = format!("{item}Pr");
-    let mut props = String::new();
-    let mut s = xml.to_owned();
-    if let Some(at) = find_element(xml, &format!("w:{tag}")) {
-        let close = format!("</w:{tag}>");
-        let inside = xml[at..].find('>').map(|gt| at + gt + 1);
-        if let Some(from) = inside.filter(|e| !xml[..*e].ends_with("/>")) {
-            if let Some(len) = xml[from..].find(&close) {
-                props = remove_empty_element(&xml[from..from + len], &format!("w:{item}"));
-            }
-        }
-        s = remove_empty_element(&s, &format!("w:{tag}"));
-    }
-    insert_setting(
-        &s,
-        &format!("<w:{tag}>{props}{names}</w:{tag}>"),
-        settings_after_even_odd(&tag),
-    )
-}
-
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
 /// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
 /// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them. The same for
@@ -2818,12 +2795,10 @@ impl Writer<'_> {
                 s,
                 "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p>{tight}<w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p>{tight}<w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"
             );
-            let mut special = vec![-1, 0];
             // §17.18.33 continuationNotice (footnotes only in the model): the first
             // id ≥ 1 no note uses (Word files give it 1 and number notes from 2).
             if let (false, Some(blocks)) = (end, &doc.continuation_notice) {
                 let id = (1..i32::MAX).find(|i| !notes.contains_key(i)).unwrap_or(1);
-                special.push(id);
                 let body = self.blocks(blocks);
                 let _ = write!(
                     s,
@@ -2847,28 +2822,8 @@ impl Writer<'_> {
             let s = ignorable_ext(&s, &format!("w:{root}"), &s);
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
-            self.name_special_notes(main, item, &special)?;
         }
         self.in_endnote = false;
-        Ok(())
-    }
-
-    /// Names the separators and the notice of a notes part in the settings (§17.11.9 footnote,
-    /// §17.11.3 endnote: the special notes of the document). The word processor shows its own
-    /// separators and no notice when they are not named there.
-    fn name_special_notes(&mut self, main: &str, item: &str, ids: &[i32]) -> Result<()> {
-        let part = self.pkg.related_part(main, REL_SETTINGS)?;
-        let part = part.unwrap_or_else(|| "/word/settings.xml".to_owned());
-        let Some(p) = self.pkg.part(&part) else {
-            return Ok(());
-        };
-        let xml = String::from_utf8_lossy(&p.data);
-        let mut names = String::new();
-        for id in ids {
-            let _ = write!(names, "<w:{item} w:id=\"{id}\"/>");
-        }
-        let s = with_special_notes(&xml, item, &names);
-        self.pkg.put_part(&part, s.into_bytes());
         Ok(())
     }
 

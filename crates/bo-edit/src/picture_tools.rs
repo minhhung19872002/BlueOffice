@@ -54,7 +54,7 @@ fn header_footer_blocks_mut(s: &mut Section) -> impl Iterator<Item = &mut Vec<Bl
 }
 
 /// Is the atom a picture the tools handle (not a shape, text box or SmartArt)?
-pub(crate) fn is_picture(item: &RunContent) -> bool {
+fn is_picture(item: &RunContent) -> bool {
     matches!(item, RunContent::Image(img)
         if img.shape.is_none() && !img.media.is_empty() && !img.media.ends_with(".xml"))
 }
@@ -72,7 +72,7 @@ fn is_shape(item: &RunContent) -> bool {
 }
 
 /// A group of shapes (`bo_model::diagram::group_name`).
-pub(crate) fn is_group(item: &RunContent) -> bool {
+fn is_group(item: &RunContent) -> bool {
     matches!(item, RunContent::Image(img)
         if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media))
 }
@@ -174,23 +174,10 @@ impl Session {
 
     /// A shape is the selected object (Shape Format is shown); a caret beside it is not enough.
     pub(crate) fn shape_selected(&self) -> bool {
-        self.selected_is(is_shape)
-    }
-
-    /// The selection is exactly one object `pick` accepts. The tabs of an object are shown for
-    /// this only: a caret beside a picture, or in the paragraph of a floating one, is text.
-    pub(crate) fn selected_is(&self, pick: fn(&RunContent) -> bool) -> bool {
         self.selected_object().is_some_and(|sel| {
-            let (a, b) = sel.ordered();
-            let Some(p) = bo_model::index::para_by_id(&self.doc, a.para) else {
-                return false;
-            };
-            let mut at = 0;
-            (para::flatten(p).iter()).any(|(props, item)| {
-                let start = at;
-                at += para::atom_len(item);
-                start == a.offset && at == b.offset && props.del.is_none() && pick(item)
-            })
+            let (a, _) = sel.ordered();
+            self.drawing(a.para, a.offset)
+                .is_some_and(|i| i.shape.is_some())
         })
     }
 
@@ -896,25 +883,5 @@ mod tests {
         let len = para::atom_len(&RunContent::Image(Box::new(picture())));
         assert_eq!((sel.anchor.offset, sel.focus.offset), (2, 2 + len));
         assert!(s.picture_selection(&[0], "/word/media/other.png").is_none());
-    }
-
-    #[test]
-    fn the_tools_of_a_picture_are_offered_for_the_selected_picture_only() {
-        let mut s = Session::new(doc_with_picture());
-        // "ab" and the picture: beside it is text.
-        for at in [2, 5] {
-            s.set_selection(Selection::caret(Pos::new(0, at)));
-            assert!(!s.format_state().picture_tools, "{at}");
-        }
-        s.set_selection(Selection {
-            anchor: Pos::new(0, 2),
-            focus: Pos::new(0, 5),
-        });
-        assert!(s.format_state().picture_tools);
-        s.set_selection(Selection {
-            anchor: Pos::new(0, 1),
-            focus: Pos::new(0, 5),
-        });
-        assert!(!s.format_state().picture_tools);
     }
 }

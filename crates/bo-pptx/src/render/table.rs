@@ -202,7 +202,6 @@ fn lay_cell_text<R>(
         stacked: false,
         east: false,
         whole: false,
-        document: pres.document,
     };
     let turn = text_turn(&bp);
     let (rect, bp) = turned_body(&bp, [0.0, 0.0, w, h], (w, h));
@@ -577,7 +576,6 @@ pub(super) fn draw_table(
         stacked: false,
         east: false,
         whole: false,
-        document: cx.pres.document,
     };
     let stack = table_text_stack(cx.pres, cx.level);
     for (r, c, w, h, props, _) in &cells {

@@ -1378,9 +1378,6 @@ fn jpeg_info(data: &[u8]) -> Option<(u32, u32, u8)> {
 }
 
 fn decode_png(data: &[u8]) -> Option<ImageData> {
-    if !bo_raster::png_size_is_sane(data) {
-        return None;
-    }
     let mut dec = png::Decoder::new(std::io::Cursor::new(data));
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().ok()?;

@@ -62,8 +62,7 @@ test('BlueDoc: SVG picture, click to select, convert to shapes', async ({ page }
   await (await chooser).setFiles(file);
   const pictureTab = page.getByRole('tab', { name: 'Định dạng ảnh', exact: true });
   await expect(pictureTab).toBeVisible();
-  // The picture stays selected; the caret after it is at its right edge.
-  await page.keyboard.press('ArrowRight');
+  // The caret follows the picture: its right edge.
   const caret = (await page.getByTestId('caret').boundingBox())!;
 
   // Saved with the SVG and its PNG fallback.

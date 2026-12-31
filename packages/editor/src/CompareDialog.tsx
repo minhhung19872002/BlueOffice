@@ -44,7 +44,6 @@ export function CompareDialog({
   openName,
   author,
   pickFile,
-  recent = [],
   onApply,
   onClose,
 }: {
@@ -53,8 +52,6 @@ export function CompareDialog({
   openName: string;
   author: string;
   pickFile: () => Promise<CompareFile | null>;
-  /** Documents opened before, read when one is chosen. */
-  recent?: { name: string; read: () => Promise<CompareFile | null> }[];
   onApply: (r: CompareRequest) => void;
   onClose: () => void;
 }) {
@@ -69,10 +66,6 @@ export function CompareDialog({
   const [characters, setCharacters] = useState(false);
   const base = mode === 'compare' ? revised : original;
   const canReplace = base === 'open';
-  const take = (f: CompareFile, set: (s: CompareSide) => void) => {
-    setFiles((all) => [...all, f]);
-    set(f);
-  };
   const side = (
     id: 'original' | 'revised',
     value: CompareSide | null,
@@ -88,9 +81,7 @@ export function CompareDialog({
             value={at}
             onChange={(e) => {
               const v = e.target.value;
-              if (v.startsWith('recent')) {
-                void recent[Number(v.slice(6))]?.read().then((f) => f && take(f, set));
-              } else set(v === '' ? null : v === 'open' ? 'open' : files[Number(v)]!);
+              set(v === '' ? null : v === 'open' ? 'open' : files[Number(v)]!);
             }}
           >
             <option value="">{t('compareDocs.choose')}</option>
@@ -100,17 +91,18 @@ export function CompareDialog({
                 {f.name}
               </option>
             ))}
-            {recent.map((r, i) => (
-              <option key={`recent${i}`} value={`recent${i}`}>
-                {r.name}
-              </option>
-            ))}
           </select>
         </DialogField>
         <DialogButton
           text={t(id === 'original' ? 'compareDocs.browseOriginal' : 'compareDocs.browseRevised')}
           testId={`compare-${id}-browse`}
-          onClick={() => void pickFile().then((f) => f && take(f, set))}
+          onClick={() =>
+            void pickFile().then((f) => {
+              if (!f) return;
+              setFiles((all) => [...all, f]);
+              set(f);
+            })
+          }
         />
       </div>
     );

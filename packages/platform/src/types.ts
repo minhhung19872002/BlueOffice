@@ -282,7 +282,7 @@ export interface SelRect {
   h: number;
 }
 
-export type Alignment = 'Left' | 'Center' | 'Right' | 'Justify' | 'Distribute';
+export type Alignment = 'Left' | 'Center' | 'Right' | 'Justify';
 
 /** Formatting at the selection (ribbon toggle states). */
 export interface FormatState {
@@ -340,8 +340,6 @@ export interface FormatState {
   } | null;
   /** The generated table the caret is in. */
   reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
-  /** The caret is in a drop cap. */
-  dropCap?: boolean;
   /** The document has footnotes or endnotes. */
   notes?: boolean;
   /** A SmartArt is at the selection (CORE-SMART-005). */
@@ -443,8 +441,6 @@ export interface TableState {
   widthPct: number | null;
   width: number;
   multiCell: boolean;
-  /** The selected cells are the whole table, whole rows or whole columns. */
-  part?: 'table' | 'rows' | 'columns';
   merged: boolean;
   /** Text direction of the caret's cell (§17.4.72); null = horizontal. */
   direction: TextDirection | null;
@@ -728,8 +724,6 @@ export interface StoryState {
   linked: boolean;
   /** The section has a previous section to link to. */
   canLink: boolean;
-  /** Heights of the header and footer areas of the page (points), when they are known. */
-  areas?: [number, number];
   /** Objects of headers and footers beside the document text (points): never faded with it. */
   objects?: SelRect[];
   /** The text of a shape or text box in the open header or footer is being edited. */
@@ -910,11 +904,7 @@ export type Motion =
   | 'docStart'
   | 'docEnd'
   | 'paraUp'
-  | 'paraDown'
-  | 'rowStart'
-  | 'rowEnd'
-  | 'columnStart'
-  | 'columnEnd';
+  | 'paraDown';
 
 /** How tracked changes are displayed (mirrors `bo_layout::RevisionView`). */
 export type RevisionView = 'markup' | 'final' | 'original';
@@ -1194,8 +1184,6 @@ export type EditCommand =
   /** PageUp / PageDown by one screen: to the line at height `y` of `page`, the column kept. */
   | { cmd: 'moveScreen'; page: number; y: number; down: boolean; extend?: boolean }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
-  | { cmd: 'growSelection'; step: number }
-  | { cmd: 'toggleCharCode' }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
   /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
   | { cmd: 'addRange'; page: number; x: number; y: number }
@@ -1271,16 +1259,8 @@ export type EditCommand =
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
   /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
    * `html` of the same copy with the pictures it only names filled in; the `document` (base64)
-   * of a copy as `internal`, whose `html` says where it ends; the `drawing` (base64) office
-   * programs share as `internal`. */
-  | {
-      cmd: 'clipForms';
-      internal?: string;
-      rtf?: string;
-      html?: string;
-      document?: string;
-      drawing?: string;
-    }
+   * of a copy as `internal`, whose `html` says where it ends. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string; document?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -1443,12 +1423,6 @@ export type EditCommand =
       text: string;
       mentions?: import('./people').Mention[];
       task?: import('./people').CommentTask;
-    }
-  | {
-      cmd: 'editComment';
-      id: number;
-      text: string;
-      mentions?: import('./people').Mention[];
     }
   | { cmd: 'resolveComment'; id: number; done: boolean }
   | { cmd: 'deleteComment' | 'selectComment'; id: number }
@@ -1916,11 +1890,6 @@ export interface ClipPayload {
   png?: string;
   /** Rich Text Format, base64 (`clipForms`). */
   rtf?: string;
-  /** The drawing office programs share, base64 (`clipForms`): of a copy that is only pictures,
-   * charts and diagrams. */
-  drawing?: string;
-  /** The copy is one embedded object, and the RTF has it as such (`clipForms`). */
-  object?: boolean;
 }
 
 /**
@@ -2253,8 +2222,6 @@ export interface EditResult {
   spellingHeld?: boolean;
   /** The misspelt word at a point (`spellAt`). */
   spell?: SpellInfo;
-  /** The point is in the header or footer area of its page (`spellAt`, body open). */
-  zone?: 'header' | 'footer';
   /** Whole-document spelling and grammar check (`proofCheck`). */
   proof?: ProofReport;
   /** Proofing options (`proofOptions`). */
@@ -3252,14 +3219,6 @@ export type SlideCommand =
   | { cmd: 'textExit' | 'copy' | 'cut' }
   /** Paste the internal clipboard; `keepSource`: shapes keep the source slide's theme colours and fonts. */
   | { cmd: 'paste'; keepSource?: boolean }
-  /** Take the shapes of another program's drawing (base64) onto the internal clipboard for
-   * `paste`; `noClip` when it holds none. */
-  | { cmd: 'takeDrawing'; drawing: string }
-  /** The copied slides as the presentation other programs take (answer: `clipboard.slides`). */
-  | { cmd: 'clipSlides' }
-  /** Take the slides another program copied (base64) onto the internal clipboard for `paste`;
-   * `noClip` when there are none. */
-  | { cmd: 'takeSlides'; slides: string }
   | { cmd: 'copySlides' | 'cutSlides'; indices?: number[] }
   | { cmd: 'adjust'; index: number; x: number; y: number; merge?: boolean }
   | {
@@ -4230,8 +4189,8 @@ export interface SlideEditResult {
   freeform?: SlideFreeformInfo;
   /** What the internal clipboard holds. */
   clip?: 'shapes' | 'slides';
-  /** After copy / cut: content for the system clipboard (`png` and `drawing` in base64). */
-  clipboard?: { text: string; png?: string; drawing?: string; slides?: string };
+  /** After copy / cut: content for the system clipboard (`png` in base64). */
+  clipboard?: { text: string; png?: string };
   /** Transition of the current slide. */
   transition?: SlideTransitionInfo | null;
   /** Main animation sequence of the current slide. */
@@ -4613,10 +4572,6 @@ export interface ClipboardContent {
   xml?: Uint8Array;
   /** The document a word processor puts there with its copy, in a compound file (desktop). */
   document?: Uint8Array;
-  /** Shapes, pictures, charts and tables as office programs share them (desktop). */
-  drawing?: Uint8Array;
-  /** Whole slides as presentation programs share them (desktop). */
-  slides?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}). */
   own?: ClipboardOwn[];
 }
@@ -4628,10 +4583,6 @@ export interface ClipboardItems {
   png?: Uint8Array;
   /** Rich Text Format; only the desktop can write it. */
   rtf?: Uint8Array;
-  /** The same as a drawing other office programs can edit; only the desktop can write it. */
-  drawing?: Uint8Array;
-  /** Whole slides as presentation programs share them; only the desktop can write it. */
-  slides?: Uint8Array;
   /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
   own?: ClipboardOwn[];
 }

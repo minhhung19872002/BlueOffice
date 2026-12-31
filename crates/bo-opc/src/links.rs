@@ -115,18 +115,11 @@ fn used(pkg: &Package, p: &Part, rels: &[Relationship]) -> Option<HashSet<String
 
 /// Lower-case names of the parts relationships lead to from the package on.
 fn reached(pkg: &Package) -> Result<BTreeSet<String>> {
-    reached_without(pkg, &HashSet::new())
-}
-
-/// [`reached`] without the relationships `skip`: lower-case part name and id.
-fn reached_without(pkg: &Package, skip: &HashSet<(String, String)>) -> Result<BTreeSet<String>> {
     let mut seen = BTreeSet::new();
     let mut next = vec!["/".to_owned()];
     while let Some(from) = next.pop() {
         for r in pkg.relationships(&from)? {
-            if r.mode == TargetMode::External
-                || skip.contains(&(from.to_ascii_lowercase(), r.id.clone()))
-            {
+            if r.mode == TargetMode::External {
                 continue;
             }
             let target = r.target.split('#').next().unwrap_or_default();
@@ -173,7 +166,6 @@ pub fn as_read(pkg: &Package) -> AsRead {
 
 fn look(pkg: &Package) -> Result<AsRead> {
     let mut out = AsRead::default();
-    let mut skip = HashSet::new();
     for p in pkg.parts() {
         let Some(p) = owner(&p.name).and_then(|n| pkg.part(&n)) else {
             continue;
@@ -183,9 +175,6 @@ fn look(pkg: &Package) -> Result<AsRead> {
         for r in rels.iter().filter(|r| CONTENT.contains(&kind(r))) {
             if !named.as_ref().is_some_and(|n| n.contains(&r.id)) {
                 out.unnamed.insert(row(&p.name, r));
-                if named.is_some() && kind(r) != "customXml" && !names_no_cache(&p.name, r) {
-                    skip.insert((p.name.to_ascii_lowercase(), r.id.clone()));
-                }
             } else if kind(r) == "customXml" {
                 // Ink ([MS-ODRAWXML] 2.1.4). Data parts (ECMA-376 Part 1, §15.2.5) have this
                 // type too and are never named.
@@ -198,22 +187,7 @@ fn look(pkg: &Package) -> Result<AsRead> {
         .filter(|p| alone(&reached, &p.name))
         .map(|p| p.name.to_ascii_lowercase())
         .collect();
-    let used = reached_without(pkg, &skip)?;
-    out.unused = (pkg.parts().iter())
-        .filter(|p| owner(&p.name).is_none() && alone(&used, &p.name))
-        .map(|p| p.name.clone())
-        .collect();
     Ok(out)
-}
-
-/// A pivot table does not name its cache (§18.10.1.73).
-fn names_no_cache(part: &str, r: &Relationship) -> bool {
-    kind(r) == "pivotCacheDefinition" && part.contains("/pivotTables/")
-}
-
-/// Leave out of `pkg` also what was unused when it was read ([`AsRead::unused`]).
-pub fn drop_all_unused(pkg: &mut Package) -> Result<()> {
-    drop_unused(&AsRead::default(), pkg)
 }
 
 /// Leave out of `pkg`, ready to be saved, what it no longer uses.
@@ -234,7 +208,8 @@ pub fn drop_unused(before: &AsRead, pkg: &mut Package) -> Result<()> {
                     || named.contains(&r.id)
                     || before.unnamed.contains(&row(&name, r))
                     || (kind(r) == "customXml" && !before.ink.contains(&row(&name, r)))
-                    || names_no_cache(&name, r)
+                    // A pivot table does not name its cache (§18.10.1.73).
+                    || (kind(r) == "pivotCacheDefinition" && name.contains("/pivotTables/"))
             })
             .cloned()
             .collect();

@@ -16,8 +16,7 @@ impl crate::Engine {
                 pkg.parts()
                     .iter()
                     .map(|p| (p.name.as_str(), p.data.as_slice())),
-            )
-            .with_unused(&bo_opc::links::as_read(&pkg)),
+            ),
             Err(_) => package::PackageScan::default(),
         }
     }

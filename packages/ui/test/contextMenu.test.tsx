@@ -51,23 +51,9 @@ describe('context menu specs (CORE-UI-003)', () => {
     );
     // Every submenu a menu names exists.
     for (const id of Object.values(DOC_MENUS).flat())
-      // The line styles are the pen's (made by the editor).
-      if (id.startsWith('menu.') && id !== 'menu.borderStyles')
-        expect(DOC_SUBMENUS[id]?.length).toBeGreaterThan(1);
+      if (id.startsWith('menu.')) expect(DOC_SUBMENUS[id]?.length).toBeGreaterThan(1);
     expect(ids(resolveMenu(DOC_MENUS.picture, all))).toContain('picture.change');
-    expect(ids(resolveMenu(DOC_MENUS.header, all))).toEqual(['hf.edit']);
-    // What is used every day: a tracked change, whole rows and columns, no Paste Special.
-    expect(ids(resolveMenu(DOC_MENUS.revision, all)).slice(3, 8)).toEqual([
-      '-',
-      'review.accept',
-      'review.reject',
-      'review.trackChanges',
-      '-',
-    ]);
-    expect(ids(resolveMenu(DOC_MENUS.tableRows, all))).toContain('table.deleteRow');
-    expect(ids(resolveMenu(DOC_MENUS.tableColumns, all))).toContain('table.deleteColumn');
-    expect(ids(resolveMenu(DOC_MENUS.wholeTable, all))).toContain('table.deleteTable');
-    expect(ids(resolveMenu(DOC_MENUS.text, all))).not.toContain('edit.pasteSpecial');
+    expect(ids(resolveMenu(DOC_MENUS.header, all))).toContain('hf.close');
     expect(ids(resolveMenu(DOC_MENUS.comment, all))).toEqual(
       expect.arrayContaining(['review.deleteComment', 'review.resolveComment']),
     );
@@ -91,7 +77,7 @@ describe('context menu specs (CORE-UI-003)', () => {
     for (const menus of Object.values(CONTEXT_MENUS))
       for (const spec of Object.values(menus)) {
         const list = spec.filter((x) => x !== '-');
-        if (spec !== DOC_MENUS.header) expect(list.length).toBeGreaterThan(2);
+        expect(list.length).toBeGreaterThan(2);
         expect(new Set(list).size).toBe(list.length);
       }
   });

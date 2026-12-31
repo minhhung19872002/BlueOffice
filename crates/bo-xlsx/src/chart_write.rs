@@ -54,10 +54,8 @@ const VAL_AX2: u32 = 50_050;
 
 /// `<a:p>` rich text body of a title (§21.2.2.156 rich); a bold run (§21.1.2.3.9 rPr `b`).
 /// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
-/// the look of the chart's `c:txPr`, so the paragraph carries it (§21.1.2.2.7 pPr, §21.1.2.3.2
-/// defRPr). A plain title ([`ChartFormat::title_plain`]) says all it is without them: the reference
-/// spreadsheet saves no workbook as `.ods` whose titles have no default run properties, and beside
-/// them what is left out comes from the chart.
+/// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
+/// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
 fn rich_sized(
     out: &mut String,
     text: &str,
@@ -65,22 +63,36 @@ fn rich_sized(
     sz: Option<u32>,
     (fmt, plain): (&ChartFormat, Option<bool>),
 ) {
-    let plain = plain.unwrap_or_else(|| !fmt.has_text_look());
-    let attrs = format!(
-        " sz=\"{}\" b=\"{}\"",
-        sz.unwrap_or(1_800).clamp(100, 400_000),
-        u8::from(bold)
-    );
-    // Pairs of letters stand closer in text with default run properties, unless they say not
-    // (measured in all three reference apps).
-    let (own, look) = if plain {
-        (" i=\"0\" kern=\"0\"", cf::PLAIN_TEXT.to_owned())
+    let look = plain.map_or_else(|| fmt.has_text_look(), |p| !p);
+    // Beside default run properties what is left out comes from the chart, not plain 18 pt.
+    let sz = sz.or(look.then_some(1_800));
+    let attrs = match (bold, sz) {
+        (false, None) => String::new(),
+        (b, sz) => format!(
+            "{} b=\"{}\"",
+            sz.map_or_else(String::new, |s| format!(
+                " sz=\"{}\"",
+                s.clamp(100, 400_000)
+            )),
+            u8::from(b)
+        ),
+    };
+    let ppr = if look {
+        format!(
+            "<a:pPr><a:defRPr{attrs}>{}</a:defRPr></a:pPr>",
+            cf::text_props(fmt)
+        )
     } else {
-        ("", cf::text_props(fmt))
+        String::new()
+    };
+    let rpr = if attrs.is_empty() {
+        attrs
+    } else {
+        format!("<a:rPr lang=\"en-US\"{attrs}/>")
     };
     let _ = write!(
         out,
-        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}{own}>{look}</a:defRPr></a:pPr><a:r><a:rPr lang=\"en-US\"{attrs}/><a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
+        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>{ppr}<a:r>{rpr}<a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
         escape(text)
     );
 }

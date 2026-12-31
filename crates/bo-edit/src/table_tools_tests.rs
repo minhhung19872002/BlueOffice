@@ -442,14 +442,11 @@ fn cell_align_looks_and_select() {
         })
         .unwrap();
     assert_eq!((sel.anchor, sel.focus), (Pos::new(1, 0), Pos::new(7, 1)));
-    let part = |s: &Session| s.format_state().table.and_then(|t| t.part);
-    assert_eq!(part(&s), Some("columns"));
     s.set_selection(Selection::caret(Pos::new(4, 0)));
     let sel = s
         .edit_table(&TableEdit::Select { part: "row".into() })
         .unwrap();
     assert_eq!((sel.anchor, sel.focus), (Pos::new(3, 0), Pos::new(5, 1)));
-    assert_eq!(part(&s), Some("rows"));
     let sel = s
         .edit_table(&TableEdit::Select {
             part: "table".into(),
@@ -457,7 +454,6 @@ fn cell_align_looks_and_select() {
         .unwrap();
     assert_eq!((sel.anchor, sel.focus), (Pos::new(0, 0), Pos::new(8, 1)));
     assert!(s.format_state().table.is_some_and(|t| t.multi_cell));
-    assert_eq!(part(&s), Some("table"));
 
     // Cell size: the caret's row and column.
     s.set_selection(Selection::caret(Pos::new(4, 0)));

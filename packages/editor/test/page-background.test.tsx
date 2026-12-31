@@ -298,7 +298,7 @@ describe('theme and style set galleries', () => {
     // The theme file commands under the gallery.
     expect(screen.getByText('Browse')).toBeTruthy();
     const item = await screen.findByText('Ocean');
-    expect(screen.getByTitle('Headings: Cambria · Body: Calibri')).toBeTruthy();
+    expect(screen.getByText('Headings: Cambria · Body: Calibri')).toBeTruthy();
     fireEvent.click(item);
     expect(sent[0]).toEqual({ cmd: 'applyTheme', id: 'ocean' });
   });

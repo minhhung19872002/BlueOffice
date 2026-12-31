@@ -67,8 +67,6 @@ struct Ctx<'p> {
     rels: HashMap<String, Relationship>,
     /// Document theme (colours of shapes, theme fonts).
     theme: Option<Arc<Theme>>,
-    /// Styles of the document, for the text of shape groups.
-    text: Arc<crate::group_text::TextStyles>,
 }
 
 impl<'p> Ctx<'p> {
@@ -83,7 +81,6 @@ impl<'p> Ctx<'p> {
             part: part.to_owned(),
             rels,
             theme: None,
-            text: Arc::default(),
         })
     }
 
@@ -120,7 +117,6 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
     {
         read_styles(&p.data, &p.name, &mut doc)?;
     }
-    ctx.text = Arc::new(crate::group_text::TextStyles::of(&doc));
     if let Some(p) = pkg
         .related_part(&main, REL_NUMBERING)?
         .and_then(|n| pkg.part(&n))
@@ -143,7 +139,6 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
             if let Some(p) = pkg.part(&name) {
                 let mut nctx = Ctx::new(&pkg, &name)?;
                 nctx.theme.clone_from(&ctx.theme);
-                nctx.text = Arc::clone(&ctx.text);
                 let (map, notice) = read_notes(&p.data, &nctx, &mut media)?;
                 if notes {
                     doc.footnotes = map;
@@ -163,7 +158,6 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         if let Some(p) = pkg.part(&name) {
             let mut cctx = Ctx::new(&pkg, &name)?;
             cctx.theme.clone_from(&ctx.theme);
-            cctx.text = Arc::clone(&ctx.text);
             let (root, list) = read_comments(&p.data, &cctx, &mut media)?;
             comments_root = Some(root);
             doc.comments = list;
@@ -2231,8 +2225,7 @@ fn drawing_group(
     if !xml.contains(":wgp") && !xml.contains(":wpc") {
         return None;
     }
-    let mut dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    ctx.text.apply(&mut dom);
+    let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
     let canvas = find_local(&dom, "wpc");
     let mut pictures: Vec<String> = Vec::new();
     let mut inks: Vec<(String, Arc<Vec<u8>>)> = Vec::new();
@@ -4035,7 +4028,6 @@ fn read_sect_pr(
         };
         let mut hctx = Ctx::new(ctx.pkg, &target)?;
         hctx.theme.clone_from(&ctx.theme);
-        hctx.text = Arc::clone(&ctx.text);
         let blocks = read_header_part(&part.data, &hctx, media)?;
         s.hf_parts.0.push((is_header, kind.clone(), target.clone()));
         let set = if is_header {

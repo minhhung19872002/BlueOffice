@@ -18,11 +18,6 @@ export type DocMenuContext =
   | 'equation'
   | 'table'
   | 'cells'
-  | 'tableRows'
-  | 'tableColumns'
-  | 'wholeTable'
-  | 'dropCap'
-  | 'revision'
   | 'picture'
   | 'shape'
   | 'header'
@@ -48,23 +43,15 @@ const SLIDE_LINKS = ['-', 'insert.link', 'link.open', 'link.remove'] as const;
 const CLIPBOARD = ['edit.cut', 'edit.copy', 'edit.paste'] as const;
 
 const FONT_PARAGRAPH = ['format.fontDialog', 'format.paragraphDialog'] as const;
-const LINK_COMMENT = [
+/** Synonyms (added by the editor before) translate, the link commands, a new comment. */
+const TEXT_END = [
+  'review.translate',
+  '-',
   'insert.link',
   'insert.openLink',
   'insert.removeLink',
   '-',
   'review.newComment',
-] as const;
-/** Synonyms (added by the editor before) translate, reading, the link commands, a new comment. */
-const TEXT_END = ['review.translate', 'review.readAloud', '-', ...LINK_COMMENT] as const;
-const TABLE_LOOK = ['menu.borderStyles', 'table.textDirection', 'table.properties'] as const;
-
-/** What a menu has after the clipboard where the text has a comment. */
-export const DOC_COMMENT_LINES = [
-  'review.replyComment',
-  'review.deleteComment',
-  'review.resolveComment',
-  '-',
 ] as const;
 
 /** What the menu of any text has first after the clipboard on a field. */
@@ -82,7 +69,13 @@ export const DOC_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
     'table.insertColumnRight',
     'table.insertRowAbove',
     'table.insertRowBelow',
-    'table.insertCells',
+    'table.insertCell',
+  ],
+  'menu.tableDelete': [
+    'table.deleteCell',
+    'table.deleteColumn',
+    'table.deleteRow',
+    'table.deleteTable',
   ],
   'menu.autoFit': ['table.autoFitContents', 'table.autoFitWindow', 'table.autoFitFixed'],
   'menu.front': ['picture.order.front', 'picture.order.forward', 'picture.wrap.inFront'],
@@ -102,31 +95,16 @@ export const DOC_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
   ],
 };
 
-/** Whole rows or columns are selected: `remove` deletes them. */
-const wholeCells = (remove: string): MenuSpec => [
-  ...CLIPBOARD,
-  '-',
-  'menu.tableInsert',
-  remove,
-  'table.mergeCells',
-  'table.distributeRows',
-  'table.distributeColumns',
-  '-',
-  ...TABLE_LOOK,
-  '-',
-  'review.newComment',
-];
-
 export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
   // The order of word processors: clipboard, font and paragraph, then what the text offers.
-  text: [...CLIPBOARD, '-', ...FONT_PARAGRAPH, '-', ...TEXT_END],
+  text: [...CLIPBOARD, 'edit.pasteSpecial', '-', ...FONT_PARAGRAPH, '-', ...TEXT_END],
   list: [
     ...CLIPBOARD,
+    'edit.pasteSpecial',
     '-',
-    'format.defineList',
+    'format.setNumberingValue',
     'format.restartNumbering',
     'format.continueNumbering',
-    'format.setNumberingValue',
     '-',
     ...FONT_PARAGRAPH,
     '-',
@@ -135,6 +113,7 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
   // A generated table (contents, figures, index…).
   field: [
     ...CLIPBOARD,
+    'edit.pasteSpecial',
     '-',
     'references.updateFields',
     'fields.edit',
@@ -146,24 +125,14 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
   ],
   note: [
     ...CLIPBOARD,
+    'edit.pasteSpecial',
     '-',
     ...FONT_PARAGRAPH,
-    'references.goToNote',
+    '-',
     'references.noteDialog',
     'references.convertNotes',
     '-',
     ...TEXT_END,
-  ],
-  dropCap: [...CLIPBOARD, '-', 'format.bordersDialog', 'insert.dropCap'],
-  // A tracked change at the caret: accept and reject it.
-  revision: [
-    ...CLIPBOARD,
-    '-',
-    'review.accept',
-    'review.reject',
-    'review.trackChanges',
-    '-',
-    ...LINK_COMMENT,
   ],
   equation: [
     ...CLIPBOARD,
@@ -175,45 +144,33 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     ...FONT_PARAGRAPH,
   ],
   // The spelling suggestions come first (added by the editor), then the text commands.
-  spelling: [...CLIPBOARD, '-', ...TEXT_END],
+  spelling: [...CLIPBOARD, '-', 'format.fontDialog', 'review.newComment', 'review.language'],
   table: [
     ...CLIPBOARD,
-    '-',
-    'review.translate',
-    'review.readAloud',
+    'edit.pasteSpecial',
     '-',
     'menu.tableInsert',
-    'table.deleteCells',
+    'menu.tableDelete',
     'table.splitCell',
     '-',
-    ...TABLE_LOOK,
+    'table.bordersDialog',
+    'table.textDirection',
+    'table.properties',
     '-',
-    ...LINK_COMMENT,
+    ...TEXT_END,
   ],
   // Several cells are selected.
   cells: [
     ...CLIPBOARD,
+    'edit.pasteSpecial',
     '-',
     'menu.tableInsert',
-    'table.deleteCells',
-    'table.mergeCells',
-    '-',
-    ...TABLE_LOOK,
-    '-',
-    'review.newComment',
-  ],
-  tableRows: wholeCells('table.deleteRow'),
-  tableColumns: wholeCells('table.deleteColumn'),
-  wholeTable: [
-    ...CLIPBOARD,
-    '-',
-    'menu.tableInsert',
-    'table.deleteTable',
+    'menu.tableDelete',
     'table.mergeCells',
     'table.distributeRows',
     'table.distributeColumns',
     '-',
-    'menu.borderStyles',
+    'table.bordersDialog',
     'menu.autoFit',
     'table.textDirection',
     'references.insertCaption',
@@ -225,6 +182,8 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     ...CLIPBOARD,
     '-',
     'picture.change',
+    'picture.reset',
+    'picture.customCrop',
     '-',
     'menu.group',
     'menu.front',
@@ -272,12 +231,21 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     '-',
     'review.newComment',
   ],
-  // A closed header or footer: the one command opens it (open, it has the menu of its text).
-  header: ['hf.edit'],
-  // The balloon of a comment.
+  header: [
+    ...CLIPBOARD,
+    '-',
+    ...FONT_PARAGRAPH,
+    '-',
+    'insert.pageNumber',
+    'hf.linkToPrevious',
+    '-',
+    'insert.header',
+    'insert.footer',
+    'hf.close',
+  ],
   comment: [
-    'review.editComment',
-    ...DOC_COMMENT_LINES.slice(0, -1),
+    'review.resolveComment',
+    'review.deleteComment',
     '-',
     'review.previousComment',
     'review.nextComment',

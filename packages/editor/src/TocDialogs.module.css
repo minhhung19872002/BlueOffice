@@ -67,10 +67,8 @@
   border-bottom: 1px none #1b1b1b;
 }
 
-/* Round dots with room between them: a dotted border of 1px looks like a line. */
 .leader[data-leader='dot'] {
-  background: radial-gradient(circle, #1b1b1b 0.7px, transparent 0.9px) left bottom / 4px 2px
-    repeat-x;
+  border-bottom-style: dotted;
 }
 
 .leader[data-leader='hyphen'] {
@@ -111,7 +109,6 @@
 
 .preview {
   height: 128px;
-  font-size: 14px;
   overflow: auto;
   border-color: var(--bo-gray-9);
 }
@@ -163,10 +160,5 @@
 
 .actions {
   display: flex;
-  margin-top: 8px;
   gap: 8px;
-}
-
-.apart {
-  margin-top: 10px;
 }

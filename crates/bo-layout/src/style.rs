@@ -622,17 +622,6 @@ pub fn next_label(
     Some((label, level.rpr.clone(), level.suffix.clone()))
 }
 
-/// How the number of a list level stands at the first line's indent (§17.9.7 lvlJc).
-pub(crate) fn label_align(doc: &Document, n: NumRef) -> bo_model::Alignment {
-    let level = || {
-        let num = doc.numbering.nums.iter().find(|x| x.id == n.num_id)?;
-        let mut lists = doc.numbering.abstracts.iter();
-        let list = lists.find(|a| a.id == num.abstract_id)?;
-        list.levels.iter().find(|l| l.ilvl == n.ilvl)
-    };
-    level().map(|l| l.align).unwrap_or_default()
-}
-
 /// The picture a list level shows instead of its text (§17.9.9 lvlPicBulletId), for a label
 /// in `size` pt text. Measured (layout round 18, 14 pictures at 7 sizes): one that has its
 /// natural size in the file is `size` − 2 pt high; another stated size scales it.
@@ -830,9 +819,5 @@ mod list_counter_tests {
         d.numbering.abstracts[0].levels[2].is_lgl = true;
         let got = labels(&d, &[(id, 0), (id, 0), (id, 1), (id, 2), (id, 2)]);
         assert_eq!(got, ["I.", "II.", "II.a.", "2.1.1.", "2.1.2."]);
-        // A number with a leading zero keeps it.
-        d.numbering.abstracts[0].levels[1].format = NumFormat::DecimalZero;
-        d.numbering.abstracts[0].levels[1].is_lgl = true;
-        assert_eq!(labels(&d, &[(id, 0), (id, 1)]), ["I.", "1.01."]);
     }
 }

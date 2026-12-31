@@ -285,7 +285,7 @@ impl Engine {
             r.caret = nav::caret_rect(&hf.layout, sel.focus);
             r.rects = nav::selection_rects(&hf.layout, sel);
         });
-        let shape = std::mem::replace(&mut *r.format, be.sub.format_state());
+        let shape = std::mem::replace(&mut r.format, be.sub.format_state());
         // Shape Format stays while the text of the shape is edited.
         r.format.shape_tools = shape.shape_tools;
         r.format.drawing = shape.drawing;
@@ -423,39 +423,5 @@ mod tests {
         run(&mut e, r#"{"cmd":"closeHeaderFooter"}"#);
         let d = e.session.as_ref().unwrap().doc();
         assert!(format!("{:?}", d.sections[0].headers).contains("\"ab\""));
-    }
-
-    #[test]
-    fn the_area_of_a_tall_header_reaches_down_to_the_text() {
-        let mut e = Engine::with_bundled_fonts();
-        e.load(crate::plain_text_document("one"), "t.docx").unwrap();
-        run(
-            &mut e,
-            r#"{"cmd":"editHeaderFooter","page":0,"header":true}"#,
-        );
-        for _ in 0..8 {
-            run(&mut e, r#"{"cmd":"insertText","text":"head"}"#);
-            run(&mut e, r#"{"cmd":"splitParagraph"}"#);
-        }
-        // Known while it is edited, wherever the caret is.
-        let r = run(
-            &mut e,
-            r#"{"cmd":"move","motion":"docStart","extend":false}"#,
-        );
-        let (top, bottom) = r.story.unwrap().areas.unwrap();
-        let margins = e.session.as_ref().unwrap().doc().sections[0].page;
-        assert!(top > margins.margin_top.to_pt() + 20.0, "{top}");
-        assert!((bottom - margins.margin_bottom.to_pt()).abs() < 0.1);
-        run(&mut e, r#"{"cmd":"closeHeaderFooter"}"#);
-        // A double click below the margin, still on the header, opens it again.
-        let y = top - 5.0;
-        let double =
-            format!(r#"{{"cmd":"click","page":0,"x":200,"y":{y},"extend":false,"count":2}}"#);
-        assert_eq!(run(&mut e, &double).story.unwrap().kind, "header");
-        run(&mut e, r#"{"cmd":"closeHeaderFooter"}"#);
-        let y = top + 5.0;
-        let double =
-            format!(r#"{{"cmd":"click","page":0,"x":200,"y":{y},"extend":false,"count":2}}"#);
-        assert!(run(&mut e, &double).story.is_none());
     }
 }

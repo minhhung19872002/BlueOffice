@@ -159,14 +159,6 @@ pub enum Command {
         /// Vertical position in points from the page's top edge.
         y: f32,
     },
-    /// F8 again: the selection grows to the word (`step` 2), the sentence, the paragraph and
-    /// the document (5).
-    GrowSelection {
-        /// 2 to 5.
-        step: u8,
-    },
-    /// Alt+X: the character before the caret as its code, or the code as its character.
-    ToggleCharCode,
     /// Enter: split the paragraph at the caret.
     SplitParagraph,
     /// Ctrl+Alt+Enter: a style separator at the caret (round 27; the first part's paragraph
@@ -334,9 +326,6 @@ pub enum Command {
         /// Compound file with the document a word processor made of its copy, base64.
         #[serde(default)]
         document: Option<String>,
-        /// The drawing office programs share, base64.
-        #[serde(default)]
-        drawing: Option<String>,
     },
     /// Review state only (track changes, revisions, comments).
     Review,
@@ -586,16 +575,6 @@ pub enum Command {
         /// Task assigned to a mentioned person.
         #[serde(default)]
         task: Option<bo_model::mention::CommentTask>,
-    },
-    /// New text of a comment or reply.
-    EditComment {
-        /// Comment id.
-        id: i32,
-        /// Its text.
-        text: String,
-        /// @mentions in `text`.
-        #[serde(default)]
-        mentions: Vec<bo_model::mention::Mention>,
     },
     /// Mark a thread resolved or open again.
     ResolveComment {
@@ -1693,13 +1672,6 @@ pub struct ClipOut {
     /// Rich Text Format (`clipForms`), base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rtf: Option<String>,
-    /// The drawing office programs share (`clipForms`), base64: of a copy that is only
-    /// pictures, charts and diagrams.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub drawing: Option<String>,
-    /// The copy is one embedded object, and the RTF has it as such (`clipForms`).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub object: bool,
 }
 
 /// See [`EditResult::left_out`].
@@ -1715,8 +1687,6 @@ impl From<bo_edit::Clip> for ClipOut {
             internal: c.internal,
             png: None,
             rtf: None,
-            drawing: None,
-            object: false,
         }
     }
 }
@@ -1739,7 +1709,7 @@ pub struct EditResult {
     /// Pages whose display list changed (all pages after a page-count change).
     pub dirty: Vec<usize>,
     /// Ribbon formatting state at the selection.
-    pub format: Box<FormatState>,
+    pub format: FormatState,
     /// Document changed since it was opened or last saved.
     pub modified: bool,
     /// Matches of `find`.
@@ -1847,9 +1817,6 @@ pub struct EditResult {
     /// Misspelt word at a point (`spellAt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spell: Option<crate::spell::SpellInfo>,
-    /// The point is in the `header` or `footer` area of its page (`spellAt`, body open).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub zone: Option<&'static str>,
     /// Open header/footer editor (selection and caret are in it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub story: Option<crate::story::StoryState>,
@@ -2178,24 +2145,6 @@ impl crate::Engine {
         }
     }
 
-    /// The shapes of a drawing another program copied as a copy of another document.
-    fn clip_of_drawing(&self, drawing: &[u8]) -> Option<String> {
-        let canvas = bo_drawingml::clipboard::read_canvas(drawing)?;
-        let page = &self.session.as_ref()?.doc().sections.first()?.page;
-        let width = page.width.0 - page.margin_left.0 - page.margin_right.0;
-        let doc = bo_docx::document_of_canvas(&canvas, i64::from(width.max(1440)) * 635)?;
-        // What a page of the same copy would end with: a table has no paragraph after it.
-        let table = doc.sections.last().is_some_and(
-            |s| matches!(s.blocks.last(), Some(bo_model::Block::Paragraph(p)) if p.runs.is_empty()),
-        );
-        let end = if table {
-            "<table><tr><td>x</td></tr></table>"
-        } else {
-            "<p>x</p>"
-        };
-        bo_edit::Session::clip_of_file(doc, end)
-    }
-
     /// See [`Command::ClipForms`].
     pub(crate) fn clip_forms(
         &mut self,
@@ -2203,33 +2152,18 @@ impl crate::Engine {
         rtf: Option<&str>,
         html: Option<&str>,
         document: Option<&str>,
-        drawing: Option<&str>,
     ) -> crate::Result<EditResult> {
         use base64::Engine as _;
         let base64 = base64::engine::general_purpose::STANDARD;
         let mut r = self.query_result()?;
         let mut out = ClipOut::from(bo_edit::Clip::default());
         out.rtf = internal
-            .and_then(|i| {
-                let draw =
-                    &mut |doc: &bo_model::Document, o: &[bo_model::Image]| self.drawn(doc, o);
-                bo_edit::rtf::from_clip(i, draw, &crate::clip_object::embedded)
-            })
-            .map(|b| {
-                out.object = internal.is_some_and(bo_edit::rtf::is_object)
-                    && b.windows(15).any(|w| w == b"{\\object\\objemb");
-                base64.encode(b)
-            });
-        out.drawing = internal
-            .and_then(|i| bo_edit::drawn::drawing_of_clip(i, &mut |doc, o| self.drawn(doc, o)))
+            .and_then(|i| bo_edit::rtf::from_clip(i, &mut |doc, o| self.drawn(doc, o)))
             .map(|b| base64.encode(b));
         if let Some(d) = document.and_then(|t| base64.decode(t).ok()) {
             let clip = crate::clip_document::read(&d)
                 .and_then(|d| bo_edit::Session::clip_of_file(d, html.unwrap_or("")));
             out.internal = clip.unwrap_or_default();
-        }
-        if let Some(d) = drawing.and_then(|t| base64.decode(t).ok()) {
-            out.internal = self.clip_of_drawing(&d).unwrap_or_default();
         }
         if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
             if let Some(h) = html.filter(|h| !h.is_empty()) {
@@ -2254,7 +2188,6 @@ impl crate::Engine {
             rtf,
             html,
             document,
-            drawing,
         } = &cmd
         {
             return self.clip_forms(
@@ -2262,7 +2195,6 @@ impl crate::Engine {
                 rtf.as_deref(),
                 html.as_deref(),
                 document.as_deref(),
-                drawing.as_deref(),
             );
         }
         let click = match &cmd {
@@ -2946,13 +2878,6 @@ impl crate::Engine {
                             self.drag_origin = None;
                         }
                     }
-                    Command::GrowSelection { step } => {
-                        let new = s.grown_selection(step);
-                        s.set_selection(new);
-                    }
-                    Command::ToggleCharCode => {
-                        s.toggle_char_code()?;
-                    }
                     Command::DragTo { page, x, y } => {
                         if let Some(p) = nav::hit_test(layout, page, x, y) {
                             let new = match self.drag_origin {
@@ -2981,10 +2906,6 @@ impl crate::Engine {
                                 let last = s.paragraph_count().saturating_sub(1);
                                 Pos::new(last, s.para_text(last).map_or(0, |t| t.len()))
                             }
-                            _ if motion.table_end().is_some() => motion
-                                .table_end()
-                                .and_then(|e| s.table_end(from, e))
-                                .unwrap_or(from),
                             _ => match nav::vertical(layout, from, motion, self.goal_x) {
                                 Some((p, x)) => {
                                     if keep_goal {
@@ -3393,9 +3314,6 @@ impl crate::Engine {
                     } => {
                         extra.1 =
                             Some(s.reply_comment_with(id, &text, &mentions, task)?.max(0) as usize);
-                    }
-                    Command::EditComment { id, text, mentions } => {
-                        s.edit_comment(id, &text, &mentions)?;
                     }
                     Command::ResolveComment { id, done } => s.resolve_comment(id, done)?,
                     Command::DeleteComment { id } => s.delete_comment(id)?,
@@ -3852,7 +3770,7 @@ impl crate::Engine {
             rects: nav::selection_rects(layout, sel),
             text_ranges: Vec::new(),
             dirty,
-            format: Box::new(s.format_state()),
+            format: s.format_state(),
             modified: self.is_modified(),
             matches: extra.0,
             count: extra.1,
@@ -3869,7 +3787,6 @@ impl crate::Engine {
             spelling: None,
             spelling_held: false,
             spell: None,
-            zone: None,
             equation: s
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),

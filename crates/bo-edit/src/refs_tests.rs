@@ -329,7 +329,7 @@ fn authorities_keep_the_formatting_of_the_text() {
             .collect()
     };
     assert_eq!(slanted("TOA"), [" and Minh"]);
-    assert!(slanted(r"TOA \f").is_empty());
+    assert_eq!(slanted(r"TOA \f"), Vec::<String>::new());
 }
 
 /// Caption paragraph: `label n[: text]` with a `SEQ label` field (§17.16.5.56).

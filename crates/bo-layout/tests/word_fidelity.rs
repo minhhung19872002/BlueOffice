@@ -13,7 +13,7 @@ use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, ColumnDef, Columns,
     Document, Emu, HalfPoints, Image, Level, LineSpacing, Num, NumFormat, NumRef, Numbering,
     PageSetup, ParaProps, Paragraph, Run, RunContent, RunProps, Section, SectionBreak, Style,
-    StyleKind, TabAlign, TabLeader, TabStop, Table, Twips, Wrap,
+    StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Underline, Wrap,
 };
 use bo_text::FontManager;
 
@@ -656,6 +656,164 @@ fn a_list_label_raises_the_line_but_does_not_deepen_it() {
     assert!((above - 0.8325 * 20.0).abs() < 0.02, "{above}");
     let below = line.height - above;
     assert!(near(below, CALIBRI_LINE - CALIBRI_ASCENT), "{below}");
+}
+
+/// §17.3.1.29, §17.9.24: a number takes the look of the paragraph mark under that of its level,
+/// without the mark's underline; its letters are not kerned (measured, layout round 20).
+#[test]
+fn a_number_takes_the_look_of_the_paragraph_mark() {
+    let number = |mark: Option<RunProps>, level: RunProps| {
+        let mut item = calibri_para(&[("Calibri", "item")]);
+        if let Block::Paragraph(p) = &mut item {
+            p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
+            p.props.mark_run = mark.map(Box::new);
+        }
+        let mut d = doc(vec![item]);
+        d.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 0,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::None,
+                    text: "AV To".into(),
+                    align: Alignment::Left,
+                    ppr: ParaProps::default(),
+                    rpr: level,
+                    restart: None,
+                    suffix: "nothing".into(),
+                    pstyle: None,
+                    is_lgl: false,
+                    picture: None,
+                }],
+            }],
+            nums: vec![Num {
+                id: 1,
+                abstract_id: 0,
+                start_overrides: Vec::new(),
+            }],
+            ..Numbering::default()
+        };
+        let l = run(&d);
+        let f = lines(&l, 0)[0].fragments[0].clone();
+        (f.width, f.size, f.underline)
+    };
+    let look = |size: u32, kern: bool| RunProps {
+        size: Some(HalfPoints(size)),
+        kern: kern.then_some(HalfPoints(2)),
+        underline: Some(Underline::Single),
+        ..RunProps::default()
+    };
+    let plain = number(None, RunProps::default());
+    let marked = number(Some(look(40, false)), RunProps::default());
+    assert!(near(marked.1, 20.0), "{}", marked.1);
+    assert_eq!(marked.2, plain.2, "the mark's underline stays out");
+    // Kerning changes nothing, from the mark or from the level.
+    assert!(near(
+        number(Some(look(40, true)), RunProps::default()).0,
+        marked.0
+    ));
+    assert!(near(number(None, look(40, true)).0, marked.0));
+    // The level wins.
+    assert!(near(number(Some(look(40, false)), look(24, false)).1, 12.0));
+}
+
+/// A number ends at the first line's indent or has its middle there (§17.9.7 lvlJc), a space
+/// after it counted in; its tab may stop at the left indent (measured, layout round 20).
+#[test]
+fn a_number_stands_at_the_indent_as_its_level_says() {
+    let places = |align: Alignment, suffix: &str, first: i32| {
+        let mut item = para("text", 0, 0, SINGLE);
+        if let Block::Paragraph(p) = &mut item {
+            p.props.num = Some(NumRef { num_id: 1, ilvl: 0 });
+            p.props.indent_left = Some(Twips(1440));
+            p.props.indent_first_line = Some(Twips(first));
+            // Another look than the number's, for a fragment of its own.
+            p.runs[0].props.underline = Some(Underline::Single);
+        }
+        let mut d = doc(vec![item]);
+        d.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 0,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::None,
+                    text: "(viii)".into(),
+                    align,
+                    ppr: ParaProps::default(),
+                    rpr: RunProps::default(),
+                    restart: None,
+                    suffix: suffix.into(),
+                    pstyle: None,
+                    is_lgl: false,
+                    picture: None,
+                }],
+            }],
+            nums: vec![Num {
+                id: 1,
+                abstract_id: 0,
+                start_overrides: Vec::new(),
+            }],
+            ..Numbering::default()
+        };
+        let l = run(&d);
+        let f = &lines(&l, 0)[0].fragments;
+        let text = f.iter().find(|f| f.text.starts_with("text")).unwrap();
+        // From the left indent of a page with 72 pt margins.
+        (f[0].x - 144.0, text.x - 144.0)
+    };
+    let at = |got: (f32, f32), want: (f32, f32)| {
+        assert!(
+            (got.0 - want.0).abs() < 0.1 && (got.1 - want.1).abs() < 0.1,
+            "{got:?}, not {want:?}"
+        );
+    };
+    // "(viii)" is 24 pt wide, a space of Arial 3.3 pt.
+    let (w, sp) = (23.99, 3.34);
+    at(places(Alignment::Left, "nothing", -360), (-18.0, w - 18.0));
+    at(places(Alignment::Right, "tab", -360), (-18.0 - w, 0.0));
+    at(places(Alignment::Right, "tab", 0), (-w, 0.0));
+    at(
+        places(Alignment::Right, "space", -360),
+        (-18.0 - w - sp, -18.0),
+    );
+    at(places(Alignment::Right, "nothing", 720), (36.0 - w, 36.0));
+    // A default stop where the number ends is not one of its tab.
+    at(places(Alignment::Right, "tab", 720), (36.0 - w, 72.0));
+    at(
+        places(Alignment::Center, "tab", -360),
+        (-18.0 - w / 2.0, 0.0),
+    );
+    at(places(Alignment::Center, "nothing", 0), (-w / 2.0, w / 2.0));
+}
+
+/// The last word of a justified line that narrows its spaces just as far as it may stays
+/// (corpus r13-16: 21 spaces, the reference word processor keeps "cầu." on the line).
+#[test]
+fn a_justified_line_at_its_limit_keeps_its_last_word() {
+    let text = "Công trình thủ tục triển khai theo phạm vi ngân sách địa phương viên chức \
+                công trình nguồn nhân lực môi trường công trình chính xác hành chính với \
+                toàn diện đầu tư. Mục tiêu nội dung trực tuyến hướng dẫn nhiệm vụ đúng hạn \
+                nghiêm túc các có cơ quan đối tượng với xã hội. Kết quả hạ tầng y tế, phường \
+                quản lý nội dung dữ liệu sẽ doanh nghiệp tháng. Để của sẽ y tế toàn diện, \
+                người dân quy định đối tượng chỉ tiêu đất đai kế hoạch chuyển đổi số nhiệm \
+                vụ công tác nhân dân công chức bảo mật yêu cầu.";
+    let mut b = calibri_para(&[("Calibri", text)]);
+    if let Block::Paragraph(p) = &mut b {
+        p.props.align = Some(Alignment::Justify);
+        p.runs[0].props.kern = Some(HalfPoints(2));
+        p.runs[0].props.effects = Some(Box::new(bo_model::run_fx::TextEffects {
+            ligatures: Some("standardContextual".into()),
+            ..bo_model::run_fx::TextEffects::default()
+        }));
+    }
+    let mut d = doc(vec![b]);
+    d.compat_mode = Some(15);
+    let l = run(&d);
+    let last = lines(&l, 0).pop().unwrap();
+    let text: String = last.fragments.iter().map(|f| f.text.as_str()).collect();
+    assert!(text.ends_with("yêu cầu."), "{text:?}");
 }
 
 /// Widow control in table cells (§17.3.1.44): a row split at the page end does not
@@ -1571,4 +1729,104 @@ fn single_words_beside_a_picture_go_right_and_long_words_move_below_it() {
             ))
             .collect::<Vec<_>>()
     );
+}
+
+/// Columns sized by their content (§17.4.53 autofit) take the width of the text of a centred
+/// or right-aligned paragraph, not its place in the line (layout round 20: a table with a
+/// centred heading row had its short columns 18 pt too wide).
+#[test]
+fn autofit_columns_do_not_depend_on_the_alignment() {
+    let widths = |align: Option<Alignment>| {
+        let mut t = Table::simple(2, 2, Twips(4000));
+        let long = "a long name of a thing that wraps in its column ".repeat(4);
+        for (r, row) in t.rows.iter_mut().enumerate() {
+            for (c, cell) in row.cells.iter_mut().enumerate() {
+                cell.props.width = None;
+                let text = match (r, c) {
+                    (0, _) => "No",
+                    (_, 0) => "1",
+                    _ => long.as_str(),
+                };
+                let mut b = para(text, 0, 0, SINGLE);
+                if let (0, Block::Paragraph(p)) = (r, &mut b) {
+                    p.props.align = align;
+                }
+                cell.blocks = vec![b];
+            }
+        }
+        t.props.width = None;
+        let l = run(&doc(vec![Block::Table(t)]));
+        // Where the text of the second column starts.
+        lines(&l, 3)[0].fragments[0].x
+    };
+    let left = widths(None);
+    assert!(near(widths(Some(Alignment::Center)), left));
+    assert!(near(widths(Some(Alignment::Right)), left));
+}
+
+/// Preferred cell widths (§17.4.72 tcW) win over the grid from one twip on, the widest of a
+/// column when they differ a little, and are scaled to a table width of its own (measured in
+/// layout round 20, modes 14 and 15).
+#[test]
+fn cell_widths_win_over_the_grid() {
+    let second = |own: Option<i32>, asked: [i32; 2]| {
+        let mut t = Table::simple(2, 3, Twips(2000));
+        t.grid = vec![Twips(2000), Twips(3000), Twips(2000)];
+        t.props.width = own.map(|w| TableWidth::Dxa(Twips(w)));
+        t.props.fixed_layout = true;
+        for (row, a) in t.rows.iter_mut().zip(asked) {
+            for (cell, w) in row.cells.iter_mut().zip([2000, a, 2000]) {
+                cell.props.width = Some(TableWidth::Dxa(Twips(w)));
+                cell.blocks = vec![para("x", 0, 0, SINGLE)];
+            }
+        }
+        let l = run(&doc(vec![Block::Table(t)]));
+        let x = |i: u32| lines(&l, i)[0].fragments[0].x;
+        x(2) - x(1)
+    };
+    assert!((second(None, [2999, 2999]) - 149.95).abs() < 0.01);
+    assert!((second(None, [3010, 3000]) - 150.5).abs() < 0.01);
+    assert!((second(None, [2990, 3000]) - 150.0).abs() < 0.01);
+    assert!((second(None, [2000, 3400]) - 170.0).abs() < 0.01);
+    assert!((second(Some(7000), [3040, 3040]) - 350.0 * 3040.0 / 7040.0).abs() < 0.01);
+}
+
+/// From compatibility mode 15 on a page does not end inside a word: its last line goes to the
+/// next page, once (measured in layout round 20, 47 of 47 columns; not in mode 14).
+#[test]
+fn a_page_does_not_end_inside_a_word() {
+    let text = "considerable understanding representatives communication environmental \
+                establishment development international professional administration "
+        .repeat(12);
+    // Whether the last line of the first page and the first line of the second end inside a word.
+    let around = |mode: u16, fill: u32| {
+        let mut blocks: Vec<Block> = (0..fill).map(|_| para("f", 0, 0, SINGLE)).collect();
+        blocks.push(para(&text, 0, 0, SINGLE));
+        let mut d = doc(blocks);
+        d.hyphenation.auto = true;
+        d.compat_mode = Some(mode);
+        let l = run(&d);
+        let cut = |x: &Line| x.fragments.last().is_some_and(|f| f.text.ends_with('-'));
+        let of = |page: usize| {
+            let lines = l.pages.get(page)?.lines.iter();
+            Some(
+                lines
+                    .filter(|x| x.source == LineSource::Body(fill))
+                    .map(cut),
+            )
+        };
+        Some((of(0)?.next_back()?, of(1)?.next()?))
+    };
+    let (mut older, mut seen) = (0, 0);
+    for fill in 25..50 {
+        if let Some((true, false)) = around(14, fill) {
+            older += 1;
+        }
+        if let Some((last, moved)) = around(15, fill) {
+            assert!(!last || moved, "{fill}: the page ends inside a word");
+            seen += usize::from(moved);
+        }
+    }
+    assert!(older > 0, "mode 14 has no such rule");
+    assert!(seen > 0);
 }

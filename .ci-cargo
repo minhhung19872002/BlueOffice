@@ -1,0 +1,2 @@
+windows: test -p bo-desktop -p bo-savefile --no-fail-fast
+web: e2e --no-deps doc-recovery.spec.ts recovery-sheet-slide.spec.ts doc-paste.spec.ts perf-renders.spec.ts a11y.spec.ts

@@ -234,6 +234,34 @@ fn leaders(objs: &[PageObject], bbox: [f32; 4], size: f32, cells: bool) -> Vec<T
 }
 
 impl BlockEdit {
+    /// Take the space between paragraphs from the next one of the box, else the one before: a
+    /// paragraph end typed here gets the same. Lines that were ended on purpose have none.
+    fn space_like(&mut self, objs: &[PageObject], size: f32) {
+        if self.across().1 < 0.999 || self.text.contains(&'\n') {
+            return;
+        }
+        let gap = self.line_gap();
+        let alike = |b: &&TextBlock| (b.font_size - size).abs() < 0.15 * size;
+        let below = followers_of(objs, self.bbox, size, PushMode::Box, true);
+        let blocks = text_blocks(objs);
+        let next = blocks
+            .iter()
+            .filter(|b| b.ids.first().is_some_and(|i| below.contains(i)))
+            .min_by(|a, b| a.bbox[1].total_cmp(&b.bbox[1]))
+            .filter(alike)
+            .map(|b| b.bbox[1] - self.bbox[3]);
+        let above = leaders(objs, self.bbox, size, true);
+        let space = next.or_else(|| {
+            let b = above.first().filter(alike)?;
+            Some(self.bbox[1] - b.bbox[3])
+        });
+        // Less is how the lines happen to stand.
+        self.after = space.map_or(0.0, |s| s - gap).max(0.0);
+        if self.after < 0.05 * size {
+            self.after = 0.0;
+        }
+    }
+
     /// Shift now applied to what follows the paragraph (page points; 0 without followers).
     #[must_use]
     pub fn follower_shift(&self) -> f32 {
@@ -294,6 +322,7 @@ impl PdfDocument {
         let column = column_of(&objs, e.bbox, size);
         let page = self.pages.get(e.page).map_or(0.0, |p| p.width);
         e.fit_column(&column, &objs, page);
+        e.space_like(&objs, size);
         let group = (mode == PushMode::Box)
             .then(|| {
                 ids.iter().map(|&i| objs[i].bbox).reduce(|a, b| {
@@ -354,7 +383,10 @@ pub(crate) fn update(e: &mut BlockEdit) {
         return;
     };
     #[allow(clippy::cast_precision_loss)]
-    let shift = (e.lines as f32 - p.lines0 as f32) * e.pitch;
+    let shift = {
+        let ends = e.text.iter().filter(|c| **c == '\n').count();
+        (e.lines as f32 - p.lines0 as f32) * e.pitch + ends as f32 * e.after
+    };
     if (shift - p.applied).abs() < 1e-3 {
         return;
     }

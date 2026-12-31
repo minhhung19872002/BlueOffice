@@ -176,6 +176,7 @@ fn package_findings(pkg: &PackageScan) -> Vec<Finding> {
         Finding::new(Category::Macros, pkg.macros, Action::OnSave),
         Finding::new(Category::Embedded, pkg.embedded, Action::None)
             .with_details(pkg.embedded_names.iter().cloned()),
+        pkg.unused_finding(),
     ]
 }
 

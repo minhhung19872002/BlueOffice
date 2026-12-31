@@ -357,6 +357,10 @@ pub(crate) fn w_node(
                 out.push_str(&xml_of(&renamed(s, "wps:style", blip)));
             }
             let body = kid(el, "txBody");
+            // Text that is WordprocessingML already.
+            if let Some(t) = kid(el, "txbxContent") {
+                let _ = write!(out, "<wps:txbx>{}</wps:txbx>", xml_of(t));
+            }
             let paras: Vec<&XmlElement> = body
                 .map(|b| b.elements().filter(|c| c.local() == "p").collect())
                 .unwrap_or_default();
@@ -411,6 +415,23 @@ pub(crate) fn group_graphic(
     Some(out)
 }
 
+/// The runs of paragraph `p` in order, those in links, fields and accepted insertions with them;
+/// an equation gives its text.
+fn runs_of<'e>(p: &'e XmlElement, out: &mut Vec<&'e XmlElement>) {
+    for c in p.elements() {
+        match c.local() {
+            "r" => out.push(c),
+            // §17.16.22 hyperlink, §17.16.19 fldSimple, §17.13.5.18 ins, §17.5.1.9 smartTag,
+            // §17.5.2.31 sdt, §22.1.2.77 oMath and what it is made of.
+            "hyperlink" | "fldSimple" | "ins" | "moveTo" | "smartTag" | "sdt" | "sdtContent" => {
+                runs_of(c, out);
+            }
+            _ if c.name.starts_with("m:") => runs_of(c, out),
+            _ => {}
+        }
+    }
+}
+
 /// §17.3.1.33 `w:spacing` of a paragraph → §21.1.2.2.5 lnSpc, §21.1.2.2.10 spcBef, §21.1.2.2.9
 /// spcAft, where it is more than single lines without space between.
 fn a_spacing(p: &XmlElement) -> String {
@@ -459,7 +480,9 @@ fn a_paragraph(p: &XmlElement) -> String {
         s if s.is_empty() => format!("<a:p><a:pPr algn=\"{algn}\"/>"),
         s => format!("<a:p><a:pPr algn=\"{algn}\">{s}</a:pPr>"),
     };
-    for r in p.elements().filter(|r| r.local() == "r") {
+    let mut runs = Vec::new();
+    runs_of(p, &mut runs);
+    for r in runs {
         let rpr = kid(r, "rPr");
         let on = |n: &str| {
             rpr.and_then(|x| kid(x, n))

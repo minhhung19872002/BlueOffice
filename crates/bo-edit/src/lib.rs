@@ -38,6 +38,7 @@ pub mod html;
 pub mod include;
 pub mod ink;
 mod inspect;
+mod key_moves;
 mod labels16;
 pub mod link;
 mod list_change;
@@ -84,6 +85,7 @@ pub use autocorrect::{AutoCorrectOptions, Replacement};
 pub use comments::CommentInfo;
 pub use cross_ref::{CrossRef, RefPart, RefTarget};
 pub use find::{find, FindOptions, Match};
+pub use key_moves::{toggle_code, TableEnd};
 pub use lists::{ListLevelSpec, ListNumbering};
 pub use ops::{Op, Pos, Selection, Transaction};
 pub use refs::{CitationMark, IndexMark, NoteConversion};
@@ -652,6 +654,9 @@ pub struct TableState {
     pub width: i32,
     /// The selection covers more than one cell (merge is possible).
     pub multi_cell: bool,
+    /// The selected cells are the whole `table`, whole `rows` or whole `columns`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<&'static str>,
     /// The caret's cell is merged (split is possible).
     pub merged: bool,
     /// Text direction of the caret's cell (§17.4.72 textDirection; `None` = horizontal).
@@ -806,6 +811,9 @@ pub struct FormatState {
     /// figures), `INDEX`, `TOA` or `BIBLIOGRAPHY`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// The caret is in a drop cap (§17.3.1.11 framePr dropCap).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub drop_cap: bool,
     /// The document has footnotes or endnotes.
     pub notes: bool,
     /// An embedded / linked object (§17.3.3.19 object) is at the selection (CORE-UI-008).
@@ -2478,7 +2486,7 @@ impl Session {
         let caret = self.selection.ordered().0;
         self.edit(|tx, _| {
             let before = media_in_body(tx.doc);
-            let spans = accept.then(|| marks::Spans::of(tx.doc));
+            let spans = marks::Spans::of(tx.doc);
             for si in 0..tx.doc.sections.len() {
                 let new = resolve(&tx.doc.sections[si].blocks);
                 tx.set_section_blocks(si, &new)?;
@@ -2519,9 +2527,7 @@ impl Session {
                     tx.push(Op::Notes { endnote, old, new })?;
                 }
             }
-            if let Some(spans) = spans {
-                marks::drop_emptied(tx, &spans)?;
-            }
+            marks::drop_emptied(tx, &spans)?;
             // Pictures removed by resolving (rejected insertions) take their media part along.
             let after = media_in_body(tx.doc);
             for name in before.difference(&after) {
@@ -3346,6 +3352,31 @@ impl Session {
             Ok(sel)
         })?;
         Ok(id)
+    }
+
+    /// New text of comment `id` (§17.13.4.2 comment); its author, date, thread and place stay.
+    pub fn edit_comment(
+        &mut self,
+        id: i32,
+        text: &str,
+        mentions: &[bo_model::mention::Mention],
+    ) -> Result<()> {
+        let mut list = self.doc.comments.clone();
+        let Some(c) = list.iter_mut().find(|c| c.id == id) else {
+            return Err(EditError::Unsupported(format!("no comment {id}")));
+        };
+        if c.text() == text {
+            return Ok(());
+        }
+        c.blocks = comments::content(text, mentions);
+        self.edit(|tx, sel| {
+            tx.push(Op::Comments {
+                old: tx.doc.comments.clone(),
+                new: list,
+            })?;
+            Ok(sel)
+        })?;
+        Ok(())
     }
 
     /// Mark a comment thread resolved (`done`) or open again ([MS-DOCX] `w15:done`).
@@ -4726,11 +4757,12 @@ impl Session {
             section: self.section_state(),
             table: self.table_state(),
             picture: self.picture_state(),
-            picture_tools: self.tools_target().is_some(),
+            picture_tools: self.selected_is(picture_tools::is_picture),
             shape_tools: self.shape_selected(),
-            group_tools: self.group_target().is_some(),
+            group_tools: self.selected_is(picture_tools::is_group),
             drawing: self.drawing_state(),
             reference: self.reference_at(at.para),
+            drop_cap: self.in_drop_cap(),
             notes: doc
                 .footnotes
                 .keys()

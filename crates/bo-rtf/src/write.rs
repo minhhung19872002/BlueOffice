@@ -467,6 +467,14 @@ impl Writer<'_> {
             _ => return,
         };
         self.out.push_str("{\\*\\shppict{\\pict");
+        if let Some(p) = self.doc.media.get(&crate::package_name(&i.media)) {
+            // The drawing itself, as a property of the picture frame (shape type 75).
+            self.out.push_str(
+                "{\\*\\picprop{\\sp{\\sn shapeType}{\\sv 75}}{\\sp{\\sn metroBlob}{\\sv {\\*\\svb",
+            );
+            hex(p, &mut self.out);
+            self.out.push_str("}}}}");
+        }
         self.out.push_str(kind);
         self.put("picwgoal", (i.width.0 / 635).clamp(1, 31_680));
         self.put("pichgoal", (i.height.0 / 635).clamp(1, 31_680));

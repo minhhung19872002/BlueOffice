@@ -149,6 +149,7 @@ pub(crate) struct Snap {
     foot_h: f32,
     foot_slack: f32,
     kept_slack: f32,
+    chain_over: bool,
     page_after: f32,
     carry: Vec<(NoteKey, usize)>,
     /// Widths the notes of `carry` and `notes_on_page` are broken at.
@@ -280,6 +281,9 @@ struct NotePiece {
     col: usize,
     y: f32,
 }
+
+/// Keys of the objects outside the cells of a table start here (see [`Flow::place_outer`]).
+const OUTER_KEYS: usize = 1 << 20;
 
 /// How often one page may be laid out again for its floats and footnotes.
 const MAX_PAGE_RESTARTS: u32 = 200;
@@ -419,6 +423,9 @@ pub(crate) struct Flow {
     /// Footnote slack of the first lines of the next paragraph, which are kept with a line
     /// whose note may be parted.
     kept_slack: f32,
+    /// A page has begun since the first paragraph of the current keepNext chain: this one
+    /// holds nothing but the chain, which cannot move on.
+    chain_over: bool,
     /// Space after of the last paragraph before the current page (see [`Flow::new_page`]).
     page_after: f32,
     /// Lines of empty section-mark paragraphs (page, line index): no room, so the
@@ -1106,6 +1113,7 @@ impl Flow {
             foot_h: 0.0,
             foot_slack: 0.0,
             kept_slack: 0.0,
+            chain_over: false,
             page_after: 0.0,
             mark_lines: Vec::new(),
             col_fresh: true,
@@ -1185,6 +1193,7 @@ impl Flow {
                 foot_h: self.foot_h,
                 foot_slack: self.foot_slack,
                 kept_slack: self.kept_slack,
+                chain_over: self.chain_over,
                 page_after: self.page_after,
                 carry: self.carry.clone(),
                 note_widths: note_widths(&self.carry, &self.notes_on_page, &self.foot_cache),
@@ -1240,6 +1249,7 @@ impl Flow {
         self.foot_h = s.foot_h;
         self.foot_slack = s.foot_slack;
         self.kept_slack = s.kept_slack;
+        self.chain_over = s.chain_over;
         self.page_after = s.page_after;
         self.carry.clone_from(&s.carry);
         self.text_bottom = s.text_bottom;
@@ -1334,6 +1344,7 @@ impl Flow {
             section: self.section,
             decor: crate::types::PageDecor::default(),
         });
+        self.chain_over = true;
         self.col = 0;
         self.y = self.top;
         self.cols_top = self.top;
@@ -2947,9 +2958,10 @@ impl Flow {
         let above_slack = self.foot_slack.max(self.kept_slack);
         let over = |h: f32| !self.fits(self.y, h, 0.0, above_slack);
         let parted = with.is_some_and(|(add, slack)| !self.fits(self.y, total, add, slack));
-        if self.room_ahead()
-            && (need.is_some_and(over) || noted.is_some_and(|h| h <= full && over(h)) || parted)
-        {
+        // On a page filled by the chain alone the notes do not move it (one page measured,
+        // which even sends the whole note on: docs/ui/REPORT.md, left as it is).
+        let notes = !self.chain_over && (noted.is_some_and(|h| h <= full && over(h)) || parted);
+        if self.room_ahead() && (need.is_some_and(over) || notes) {
             self.next_room();
             lead = 0.0;
         }
@@ -3550,7 +3562,8 @@ impl Flow {
     ///
     /// §20.4.2.3 `layoutInCell` off before compatibility mode 15: the object counts from the
     /// column, not from its cell, and every row that meets it goes below it, those above its
-    /// own row too (measured, 112 tables). Text above the table does not flow around it yet.
+    /// own row too (measured, 112 tables). Text above the table flows around it as well: the
+    /// page is laid out again and the object keeps its first place ([`Flow::note_back_float`]).
     fn place_outer(&mut self, tb: &TableBox, idx: usize) -> Vec<(f32, f32)> {
         let mut passed = Vec::new();
         let room = CellRoom {
@@ -3563,30 +3576,63 @@ impl Flow {
             tops: None,
         };
         let (cx, right) = (self.col_x(), tb.x + tb.grid.iter().sum::<f32>());
+        let page = self.pages.len().saturating_sub(1);
         let mut top = self.y;
+        // Keys apart from those of the pictures of paragraphs.
+        let mut key = OUTER_KEYS + tb.rows[..idx].iter().map(|r| r.outer.len()).sum::<usize>();
         for row in &tb.rows[idx..] {
             if top > self.y + EPS && !self.fits(top, row.h, 0.0, self.foot_slack) {
                 break;
             }
             for o in &row.outer {
-                let at = (room.object_x(&o.anchor, o.size.0), top + o.y);
-                let b = o.band.translated_ids(cx + at.0, at.1, self.id_base);
+                let id = (self.id_base, key);
+                key += 1;
+                let same = |p: usize, k: (u32, usize)| p == page && k == id;
+                let pinned = self.pinned_floats.iter().find(|(p, k, _)| same(*p, *k));
+                let pinned = pinned
+                    .filter(|_| o.anchor.wrap != Wrap::None)
+                    .map(|&(_, _, y)| y);
+                let from = pinned.unwrap_or(top);
+                self.placed_floats.push((page, id, from));
+                // Pushed to this page with its row by the text around it: the page before is
+                // laid out again without it.
+                let left = |(p, k, _): &(usize, (u32, usize), Excl)| *p < page && *k == id;
+                if let Some(old) = self.back_floats.iter().find(|b| left(b)).map(|b| b.0) {
+                    self.back_floats.retain(|b| !left(b));
+                    self.sent_on.push((old, id));
+                    self.left_page = Some(old);
+                    self.back_restart = true;
+                }
+                let (x, y) = (cx + room.object_x(&o.anchor, o.size.0), from + o.y);
+                let b = o.band.translated_ids(x, y, self.id_base);
                 if let Some(page) = self.pages.last_mut() {
                     page.items.extend(b.items);
                     page.lines.extend(b.lines);
                 }
-                match wrap_area(&o.anchor, (cx + at.0, at.1), o.size, false) {
-                    Some(Excl::Band(a, b)) => {
+                let Some(area) = wrap_area(&o.anchor, (x, y), o.size, false) else {
+                    continue;
+                };
+                let area = match area {
+                    // No room for text on its sides.
+                    Excl::Side(z) if (z.x0 - cx).max(cx + self.col_w() - z.x1) < MIN_SEGMENT => {
+                        Excl::Band(z.y0, z.y1)
+                    }
+                    a => a,
+                };
+                if pinned.is_none() && !self.sent_on.iter().any(|(p, k)| same(*p, *k)) {
+                    self.note_back_float(id, &area, None);
+                }
+                match area {
+                    Excl::Band(a, b) => {
                         passed.push((a, b));
                         self.excl.push((a, b));
                     }
-                    Some(Excl::Side(z)) => {
+                    Excl::Side(z) => {
                         if z.x1 > cx + tb.x + EPS && z.x0 < cx + right - EPS {
                             passed.push((z.y0, z.y1));
                         }
                         self.sides.push(z);
                     }
-                    None => {}
                 }
             }
             top += row.h;
@@ -3628,7 +3674,7 @@ impl Flow {
                     passed = self.place_outer(&tb, idx);
                 }
                 for &(a, b) in &passed {
-                    if self.y < b - EPS && self.y + tb.rows[idx].h > a + EPS {
+                    if self.y < b - EPS && self.y + tb.rows[idx].h >= a - EPS {
                         self.y = b;
                     }
                 }
@@ -4528,6 +4574,9 @@ impl Flow {
                 again.1 <= MAX_PAGE_RESTARTS
             };
             while k < sec.blocks.len() {
+                if k == 0 || !keeps_next(doc, &sec.blocks[k - 1]) {
+                    self.chain_over = false;
+                }
                 if self.boundary(ctx, si, k, !next.is_empty() || self.drop.is_some()) {
                     return Ok(());
                 }

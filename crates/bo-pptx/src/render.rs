@@ -22,6 +22,9 @@ use std::collections::BTreeMap;
 
 const EMU_PT: f64 = 12_700.0;
 
+/// Farther than any page reaches (points).
+const UNCUT: f64 = 20_000.0;
+
 pub mod flat;
 mod picture;
 pub mod table;
@@ -2032,6 +2035,27 @@ fn flipped_text_rect(
     }
 }
 
+/// What a grouped shape of a document shows of its text: the text rectangle less the insets
+/// before the first line and after the last (§21.1.2.1.1 bodyPr). Lines may reach over their own
+/// insets by `lIns` and `rIns` as the shape has them (`own`), that is over all of them but in
+/// turned text; unwrapped lines are whole (measured, layout round 20).
+fn text_cut([l, t, r, b]: [f64; 4], bp: &BodyProps, own: (Option<i64>, Option<i64>)) -> Command {
+    let pt = |v: Option<i64>, default: i64| v.unwrap_or(default) as f64 / EMU_PT;
+    let (t, b) = (t + pt(bp.t_ins, 45_720), b - pt(bp.b_ins, 45_720));
+    let (l, r) = if bp.wrap.as_deref() == Some("none") {
+        (-UNCUT, UNCUT)
+    } else {
+        let side = |v, own| pt(v, 91_440) - pt(own, 91_440);
+        (l + side(bp.l_ins, own.0), r - side(bp.r_ins, own.1))
+    };
+    Command::PushClip {
+        x: l as f32,
+        y: t as f32,
+        w: (r - l).max(0.0) as f32,
+        h: (b - t).max(0.0) as f32,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_shape_text(
     cx: &Ctx<'_>,
@@ -2055,6 +2079,7 @@ fn draw_shape_text(
         flipped_text_rect(geom.text_rect, shape.0, x.as_ref()),
         shape,
     );
+    let own_sides = (bp.l_ins, bp.r_ins);
     let (rect, bp) = turned_body(&bp, rect, (w, h));
     let aff = aff.then_turn(turn, (w, h));
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
@@ -2149,6 +2174,11 @@ fn draw_shape_text(
         if let Some(r) = text3d::reflection(tb) {
             cmds = text3d::reflect(&r, cmds);
         }
+    }
+    let cut = cx.pres.cut_text && !whole && bp.autofit != Some(Autofit::Shape);
+    if cut && !cmds.is_empty() {
+        cmds.insert(0, text_cut(rect, &bp, own_sides));
+        cmds.push(Command::PopClip);
     }
     wrap_transform(aff, cmds, out);
 }

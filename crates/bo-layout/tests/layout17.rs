@@ -1456,7 +1456,8 @@ fn kept_paragraphs_may_leave_their_last_line_spacing_out() {
 /// mode). A line of 20 pt stands above the table, its rows are 20 pt high.
 #[test]
 fn an_object_outside_its_cell_pushes_the_rows() {
-    let tops = |compat: u16, at: usize, y: i64| -> (Vec<f32>, (f32, f32)) {
+    // Tops of the rows, the object, and where the line above the table starts.
+    let all = |compat: u16, at: usize, y: i64| -> (Vec<f32>, (f32, f32), f32) {
         let mut rows = vec![
             row("a", [&[false], &[false]]),
             row("b", [&[false], &[false]]),
@@ -1496,10 +1497,18 @@ fn an_object_outside_its_cell_pushes_the_rows() {
             PageItem::Image { x, y, .. } => Some(((x - 72.0).round(), (y - first).round())),
             _ => None,
         });
-        (out, object.unwrap())
+        let start = l.pages[0].lines[0].fragments.iter().map(|f| f.x);
+        (out, object.unwrap(), start.fold(f32::MAX, f32::min))
+    };
+    let tops = |compat, at, y| {
+        let (rows, object, _) = all(compat, at, y);
+        (rows, object)
     };
     assert_eq!(tops(14, 0, 0), (vec![60.0, 80.0], (20.0, 20.0)));
     assert_eq!(tops(14, 1, -10), (vec![70.0, 90.0], (20.0, 30.0)));
     assert_eq!(tops(14, 0, 50), (vec![20.0, 40.0], (20.0, 70.0)));
+    // It reaches over the line above the table, which flows around it.
+    assert_eq!(tops(14, 0, -30), (vec![30.0, 50.0], (20.0, -10.0)));
+    assert!(all(14, 0, -30).2 > all(14, 0, 50).2 + 30.0);
     assert_eq!(tops(15, 1, -10).1 .1, 40.0);
 }

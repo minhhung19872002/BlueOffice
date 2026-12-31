@@ -365,10 +365,6 @@
     "comingLater": "Coming in a later release"
   },
   "commands": {
-    "anim": {
-      "copy": "Copy Animation",
-      "paste": "Paste Animation"
-    },
     "hf": {
       "showText": "Show Document Text"
     },
@@ -728,7 +724,6 @@
       "exportPdfOptions": "Export PDF/A, tagged PDF…"
     },
     "edit": {
-      "findNext": "Find Next",
       "blockSelect": "Block selection",
       "paste": "Paste",
       "copy": "Copy",
@@ -748,7 +743,18 @@
       "selectObjects": "Select Objects",
       "selectSimilar": "Select text with similar formatting",
       "lastEdit": "Go to the previous edit",
-      "lastEditBack": "Go back to an earlier edit"
+      "lastEditBack": "Go back to an earlier edit",
+      "extendSelection": "Extend selection",
+      "shrinkSelection": "Shrink selection",
+      "toggleCharCode": "Character ↔ code",
+      "repeatFind": "Find again",
+      "browseNext": "Next page or result",
+      "browsePrevious": "Previous page or result",
+      "goToWindowStart": "To the top of the window",
+      "goToWindowEnd": "To the bottom of the window",
+      "extendToWindowStart": "Select to the top of the window",
+      "extendToWindowEnd": "Select to the bottom of the window",
+      "findNext": "Find Next"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -837,7 +843,11 @@
       "paragraphSettings": "Paragraph settings",
       "objectPane": "Format Object…",
       "sizePane": "Size and Position…",
-      "textPane": "Format Text Effects…"
+      "textPane": "Format Text Effects…",
+      "wordUnderline": "Underline words only",
+      "hidden": "Hidden text",
+      "symbolFont": "Symbol font",
+      "distribute": "Distributed"
     },
     "insert": {
       "alignTab": "Insert Alignment Tab",
@@ -913,7 +923,17 @@
       "tableDialog": "Insert Table…",
       "copyrightSign": "Insert ©",
       "registeredSign": "Insert ®",
-      "trademarkSign": "Insert ™"
+      "trademarkSign": "Insert ™",
+      "euroSign": "Euro sign",
+      "ellipsis": "Ellipsis",
+      "enDash": "En dash",
+      "emDash": "Em dash",
+      "invertedExclamation": "Inverted exclamation mark",
+      "invertedQuestion": "Inverted question mark",
+      "nonBreakingHyphen": "Non-breaking hyphen",
+      "optionalHyphen": "Optional hyphen",
+      "tab": "Tab character",
+      "listNumField": "List number field"
     },
     "layout": {
       "margins": "Margins",
@@ -1042,7 +1062,9 @@
         "original": "Show Original",
         "revised": "Show Revised",
         "both": "Show Both"
-      }
+      },
+      "editComment": "Edit comment",
+      "replyComment": "Reply to comment"
     },
     "references": {
       "removeToc": "Remove table of contents",
@@ -1070,7 +1092,8 @@
       "toc": "Table of Contents",
       "customToc": "Custom Table of Contents…",
       "markTocEntry": "Mark table of contents entry",
-      "noteDialog": "Footnote and Endnote…"
+      "noteDialog": "Footnote and Endnote…",
+      "goToNote": "Go to the mark of the note"
     },
     "mailings": {
       "kind": {
@@ -1153,7 +1176,8 @@
       "textDirection": "Turn text",
       "wrap": "Wrap text around table",
       "modifyStyle": "Modify Table Style",
-      "newStyle": "New Table Style"
+      "newStyle": "New Table Style",
+      "selectTable": "Select table"
     },
     "chart": {
       "font": "Text Font",
@@ -1212,7 +1236,17 @@
       "demote": "Lower level",
       "bodyText": "Make body text",
       "moveUp": "Move up",
-      "moveDown": "Move down"
+      "moveDown": "Move down",
+      "level1": "Show level 1",
+      "level2": "Show level 2",
+      "level3": "Show level 3",
+      "level4": "Show level 4",
+      "level5": "Show level 5",
+      "level6": "Show level 6",
+      "level7": "Show level 7",
+      "level8": "Show level 8",
+      "level9": "Show level 9",
+      "levelAll": "Show all levels"
     },
     "object": {
       "insert": "Workbook Object",
@@ -1260,6 +1294,10 @@
       "savePicture": "Save as Picture…",
       "setDefault": "Set as Default",
       "editPoints": "Edit Points"
+    },
+    "anim": {
+      "copy": "Copy Animation",
+      "paste": "Paste Animation"
     }
   },
   "status": {
@@ -3185,57 +3223,6 @@
       "fine": "Fine",
       "medium": "Medium",
       "bold": "Bold"
-    }
-  },
-  "showMenu": {
-    "label": "Slide show menu",
-    "next": "Next",
-    "previous": "Previous",
-    "lastViewed": "Last Viewed",
-    "allSlides": "See All Slides",
-    "zoomIn": "Zoom In",
-    "zoomOut": "Zoom Out",
-    "customShow": "Custom Show",
-    "presenter": "Show Presenter View",
-    "screen": "Screen",
-    "black": "Black Screen",
-    "white": "White Screen",
-    "ink": "Show Ink",
-    "pointerOptions": "Pointer Options",
-    "clearInk": "Erase All Ink on Slide",
-    "keys": "Slide show keys",
-    "pause": "Pause",
-    "resume": "Resume",
-    "end": "End Show",
-    "key": {
-      "next": "Next effect or slide",
-      "previous": "Previous effect or slide",
-      "goTo": "Go to the slide with this number",
-      "firstLast": "First, last slide",
-      "nextHidden": "Next slide, if it is hidden",
-      "allSlides": "See all slides",
-      "black": "Black screen on or off",
-      "white": "White screen on or off",
-      "pause": "Stop or restart the automatic show",
-      "pen": "Pen",
-      "highlighter": "Highlighter",
-      "laser": "Laser dot",
-      "eraser": "Ink eraser",
-      "pointer": "Mouse pointer",
-      "clearInk": "Erase the ink on this slide",
-      "ink": "Show or hide the ink",
-      "pointerShown": "Show or hide the pointer",
-      "zoomIn": "Zoom in or out",
-      "captions": "Subtitles on or off",
-      "media": "Play or pause the clip",
-      "mediaStop": "Stop the clip",
-      "mediaMark": "Previous, next bookmark of the clip",
-      "mediaVolume": "Louder, quieter",
-      "mediaMute": "Sound of the clip on or off",
-      "mediaSkip": "3 seconds back, forward",
-      "mediaStep": "A quarter of a second back, forward, then pause",
-      "menu": "Open the menu",
-      "end": "End the show"
     }
   },
   "showTools": {
@@ -5229,7 +5216,9 @@
     "noMatches": "No matching people",
     "people": "People to mention",
     "assignedTo": "Assigned to {{name}}",
-    "taskDone": "Assigned to {{name}} · done"
+    "taskDone": "Assigned to {{name}} · done",
+    "edit": "Edit",
+    "save": "Save"
   },
   "references": {
     "captionTitle": "Insert caption",
@@ -7218,7 +7207,8 @@
       "headersFooters": "Headers and footers",
       "watermarks": "Watermarks",
       "invisibleObjects": "Invisible objects",
-      "embedded": "Embedded documents"
+      "embedded": "Embedded documents",
+      "unusedParts": "Parts of the file that nothing uses"
     },
     "rule": {
       "altText": {
@@ -8022,7 +8012,7 @@
     "ok": "OK",
     "cancel": "Cancel",
     "figuresTitle": "Table of Figures",
-    "captionLabel": "Caption label",
+    "captionLabel": "Caption label:",
     "includeLabel": "Include label and number",
     "markEntryTitle": "Mark index entry",
     "main": "Main entry",
@@ -8037,18 +8027,18 @@
     "markAll": "Mark all",
     "seeDefault": "See ",
     "indexTitle": "Index",
-    "columns": "Columns",
+    "columns": "Columns:",
     "layout": "Layout",
     "indented": "Indented",
     "runIn": "Run-in",
     "headings": "Letter headings",
-    "language": "Sort order",
+    "language": "Sort order:",
     "vietnamese": "Vietnamese",
     "english": "English",
     "markCitationTitle": "Mark citation",
     "long": "Full citation",
     "short": "Short citation",
-    "category": "Category",
+    "category": "Category:",
     "toaTitle": "Table of Authorities",
     "allCategories": "All categories",
     "passim": "Write “passim” for five or more pages",
@@ -10320,17 +10310,17 @@
       "modifyNamed": "Modify {{name}}"
     },
     "selection": {
+      "title": "Selection",
+      "empty": "This slide has no objects yet.",
+      "hint": "The top object is listed first; Ctrl+click to add to the selection.",
+      "forward": "Bring forward",
+      "backward": "Send backward",
       "showAll": "Show All",
       "hideAll": "Hide All",
       "show": "Show",
       "hide": "Hide",
       "rename": "Name of the object",
-      "isHidden": "{{name}} (hidden)",
-      "title": "Selection",
-      "empty": "This slide has no objects yet.",
-      "hint": "The top object is listed first; Ctrl+click to add to the selection.",
-      "forward": "Bring forward",
-      "backward": "Send backward"
+      "isHidden": "{{name}} (hidden)"
     }
   },
   "script": {
@@ -10868,8 +10858,6 @@
     "tabColor": "Tab color…",
     "spelling": "Spelling suggestions",
     "menu_tableInsert": "Insert",
-    "menu_tableDelete": "Delete",
-    "menu_tableSelect": "Select",
     "menu_autoFit": "AutoFit",
     "menu_front": "Bring to Front",
     "menu_back": "Send to Back",
@@ -10893,6 +10881,29 @@
     "picture_altText": "Edit Alt Text…",
     "picture_sizeDialog": "Size and Position…",
     "picture_adjust": "Format Picture…",
+    "references_updateFields": "Update Field",
+    "fields_toggleOne": "Toggle Field Codes",
+    "references_noteDialog": "Note Options…",
+    "editHeader": "Edit Header",
+    "editFooter": "Edit Footer",
+    "format_defineList": "Adjust List Indents…",
+    "format_continueNumbering": "Continue Numbering",
+    "format_setNumberingValue": "Set Numbering Value…",
+    "review_accept": "Accept Change",
+    "review_reject": "Reject Change",
+    "review_trackChanges": "Track Changes",
+    "review_readAloud": "Read Aloud",
+    "review_editComment": "Edit Comment",
+    "review_replyComment": "Reply to Comment",
+    "review_deleteComment": "Delete Comment",
+    "review_resolveComment": "Mark Comment Done",
+    "references_goToNote": "Go to Footnote",
+    "references_goToEndnote": "Go to Endnote",
+    "insert_dropCap": "Drop Cap…",
+    "table_textDirection": "Text Direction",
+    "format_bordersDialog": "Borders and Shading…",
+    "review_reopenComment": "Reopen Comment",
+    "menu_tableSelect": "Select",
     "picture_change": "Change Picture…",
     "slide_cut": "Cut",
     "slide_copy": "Copy",
@@ -10900,10 +10911,7 @@
     "slide_duplicate": "Duplicate Slide",
     "slide_delete": "Delete Slide",
     "section_add": "Add Section",
-    "show_fromCurrent": "Slide Show",
-    "references_updateFields": "Update Field",
-    "fields_toggleOne": "Toggle Field Codes",
-    "references_noteDialog": "Note Options…"
+    "show_fromCurrent": "Slide Show"
   },
   "miniToolbar": {
     "label": "Floating formatting bar",
@@ -11815,6 +11823,7 @@
     "comments": "Comments",
     "fit": "Fit slide to window",
     "edit": "Edit",
+    "extending": "Extend selection",
     "point": "Point",
     "select": {
       "extend": "Extend Selection",
@@ -17549,7 +17558,8 @@
       "watermarks": "Watermarks",
       "hiddenText": "Hidden text",
       "macros": "Macros",
-      "embedded": "Embedded documents"
+      "embedded": "Embedded documents",
+      "unusedParts": "Parts of the file that nothing uses"
     },
     "feat": {
       "contentControls": "Content controls",
@@ -26676,6 +26686,57 @@
     "timesheet": {
       "name": "Hours of the week",
       "description": "Times, breaks and pay for a week."
+    }
+  },
+  "showMenu": {
+    "label": "Slide show menu",
+    "next": "Next",
+    "previous": "Previous",
+    "lastViewed": "Last Viewed",
+    "allSlides": "See All Slides",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "customShow": "Custom Show",
+    "presenter": "Show Presenter View",
+    "screen": "Screen",
+    "black": "Black Screen",
+    "white": "White Screen",
+    "ink": "Show Ink",
+    "pointerOptions": "Pointer Options",
+    "clearInk": "Erase All Ink on Slide",
+    "keys": "Slide show keys",
+    "pause": "Pause",
+    "resume": "Resume",
+    "end": "End Show",
+    "key": {
+      "next": "Next effect or slide",
+      "previous": "Previous effect or slide",
+      "goTo": "Go to the slide with this number",
+      "firstLast": "First, last slide",
+      "nextHidden": "Next slide, if it is hidden",
+      "allSlides": "See all slides",
+      "black": "Black screen on or off",
+      "white": "White screen on or off",
+      "pause": "Stop or restart the automatic show",
+      "pen": "Pen",
+      "highlighter": "Highlighter",
+      "laser": "Laser dot",
+      "eraser": "Ink eraser",
+      "pointer": "Mouse pointer",
+      "clearInk": "Erase the ink on this slide",
+      "ink": "Show or hide the ink",
+      "pointerShown": "Show or hide the pointer",
+      "zoomIn": "Zoom in or out",
+      "captions": "Subtitles on or off",
+      "media": "Play or pause the clip",
+      "mediaStop": "Stop the clip",
+      "mediaMark": "Previous, next bookmark of the clip",
+      "mediaVolume": "Louder, quieter",
+      "mediaMute": "Sound of the clip on or off",
+      "mediaSkip": "3 seconds back, forward",
+      "mediaStep": "A quarter of a second back, forward, then pause",
+      "menu": "Open the menu",
+      "end": "End the show"
     }
   },
   "sheetKeys": {

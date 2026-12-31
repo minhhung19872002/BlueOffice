@@ -279,8 +279,14 @@ fn doc_with_picture() -> Engine {
 #[test]
 fn doc_adjust_crop_round_trip() {
     let mut e = doc_with_picture();
-    // The caret follows the inserted picture: it is the tools' picture.
+    // The caret follows the inserted picture; selected, it is the tools' picture.
     let v = doc_json(&mut e, r#"{"cmd":"state"}"#);
+    assert_eq!(v["format"]["pictureTools"], false);
+    let end = v["selection"]["focus"].clone();
+    let start = serde_json::json!({"p": end["p"], "o": end["o"].as_u64().unwrap() - 3});
+    let sel =
+        serde_json::json!({"cmd": "selectDrawing", "selection": {"anchor": start, "focus": end}});
+    let v = doc_json(&mut e, &sel.to_string());
     assert_eq!(v["format"]["pictureTools"], true);
     let v = doc_json(
         &mut e,

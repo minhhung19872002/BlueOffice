@@ -184,6 +184,7 @@ fn render_group(
         image: Some(&image),
     };
     let mut pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
+    pres.cut_text = true;
     let mut out = Drawn::of(&mut pres, fonts)?;
     inline(&mut out.page, |name| vectors.get(name));
     out.images.retain(|name, _| !vectors.contains_key(name));

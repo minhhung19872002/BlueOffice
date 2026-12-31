@@ -22,6 +22,9 @@ pub struct FaceInfo {
     pub units_per_em: u16,
     /// `OS/2.xAvgCharWidth`: mean width of the characters (0 without an `OS/2` table).
     pub avg_width: u16,
+    /// `OS/2.ySuperscriptYOffset` and `ySubscriptYOffset`: how far raised and lowered letters
+    /// stand from the baseline (0 without an `OS/2` table).
+    pub script_offsets: (u16, u16),
     /// Ascender (positive, above the baseline).
     pub ascender: i16,
     /// Descender (negative, below the baseline).
@@ -348,6 +351,7 @@ impl FontManager {
                 italic: face.is_italic() || face.is_oblique(),
                 units_per_em: face.units_per_em(),
                 avg_width: os2_u16(&face, 2),
+                script_offsets: (os2_u16(&face, 24), os2_u16(&face, 16)),
                 ascender: face.ascender(),
                 descender: face.descender(),
                 line_gap: face.line_gap(),

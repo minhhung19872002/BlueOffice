@@ -1169,6 +1169,7 @@ fn super_and_subscripts_round_their_size_to_half_points() {
         assert!((down - 0.085 * size).abs() < 0.05, "{hp}: sub {down}");
     }
 }
+
 /// The empty paragraph that only carries a section break before a continuous section takes
 /// no room: the next section's line follows the last text line, and the spacing between
 /// those two paragraphs collapses as if the mark were not there (measured black-box,

@@ -19,7 +19,7 @@ mod textfx;
 pub use diff::{changed_region, Change};
 pub use image::{ImageSource, Media};
 
-use bo_layout::{Layer, LayoutDocument, Line, LineSource, Page, PageItem, PathCmd};
+use bo_layout::{Fragment, Layer, LayoutDocument, Line, LineSource, Page, PageItem, PathCmd};
 use bo_model::Underline;
 use bo_text::FontManager;
 use serde::{Deserialize, Serialize};

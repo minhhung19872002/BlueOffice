@@ -246,7 +246,7 @@ mod tests {
                 }
             }
             let r = e
-                .clip_forms(Some(&clip.internal), None, None, None)
+                .clip_forms(Some(&clip.internal), None, None, None, None)
                 .unwrap()
                 .clip
                 .unwrap();

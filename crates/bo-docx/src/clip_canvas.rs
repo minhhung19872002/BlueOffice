@@ -708,10 +708,9 @@ mod tests {
             el.attrs.clear();
             el
         };
-        Canvas {
-            items: items.iter().map(one).collect(),
-            ..Canvas::default()
-        }
+        let mut c = Canvas::default();
+        c.items.extend(items.iter().map(one));
+        c
     }
 
     fn read(items: &[String]) -> Document {
@@ -787,7 +786,7 @@ mod tests {
     // §22.1.2.77 oMath in the text of a shape ([MS-ODRAWXML] a14:m).
     #[test]
     fn an_equation_stays_one() {
-        let t = r#"<a:p><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a:p>"#;
+        let t = "<a:p><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a:p>";
         let doc = read(&[sp((0, 0), t)]);
         let all = images(&doc);
         let p = text(all[0]);

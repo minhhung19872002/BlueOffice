@@ -448,7 +448,7 @@ fn unused_parts_are_listed_and_removed() {
             .contains(&n.as_str())
         });
         let owner = owner.unwrap();
-        let dir = &owner[..owner[1..].find('/').unwrap() + 1];
+        let dir = &owner[..=owner[1..].find('/').unwrap()];
         let never = format!("{dir}/media/never.png");
         p.add_part(&never, "image/png", WORD.into()).unwrap();
         let mut rels = p.relationships(owner).unwrap();

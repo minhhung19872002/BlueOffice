@@ -424,7 +424,7 @@ fn the_shapes_of_ten_decks_come_into_a_document_and_leave_it() {
 fn text_beside_a_chart_is_not_lost_to_a_drawing() {
     let mut e = opened(&corpus("r13-23-bieu-do.docx"));
     let clip = copy_all(&mut e);
-    assert!(!clip["text"].as_str().unwrap().trim().is_empty());
+    assert_ne!(clip["text"].as_str().unwrap().trim(), "");
     let forms = cmd(
         &mut e,
         &json!({"cmd":"clipForms","internal":clip["internal"]}),

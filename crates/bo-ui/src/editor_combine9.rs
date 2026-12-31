@@ -331,6 +331,7 @@ impl EditorWindow {
             "comb9.remove" => picked,
             "comb9.up" => picked && row > 0,
             "comb9.down" => picked && row + 1 < n,
+            "comb9.addClipboard" => self.clipboard40.0,
             _ => !DIMMED.contains(&id),
         })
     }

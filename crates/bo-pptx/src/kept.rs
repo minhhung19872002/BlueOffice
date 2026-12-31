@@ -64,6 +64,44 @@ fn is_there(own: [i64; 4], pic: [i64; 4]) -> bool {
     })
 }
 
+/// The box the picture of the object was written with: that of the object and what its effects
+/// added on each side (`a:downRevStg/a:preciseEffectOffsets`, a part beside the object; fractions
+/// `n`/`d` whose `d` is the width or the height). The sides added to ink can be far off, by as much
+/// as the coordinates of its strokes, and yet the picture was not moved.
+fn written_at(pkg: &Package, own: [i64; 4]) -> Option<[i64; 4]> {
+    let part = (pkg.relationships("/").ok()?.iter())
+        .find(|r| r.rel_type.rsplit('/').next() == Some("downRev"))
+        .map(|r| resolve_target("/", &r.target))?;
+    let mut el = dom::parse(&pkg.part(&part)?.data, &part).ok()?;
+    let mut sides = [None; 4];
+    each(&mut el, &mut |e| {
+        let i = match e.local() {
+            "l" => 0,
+            "t" => 1,
+            "r" => 2,
+            "b" => 3,
+            _ => return,
+        };
+        let num = |n: &str| dom::attr_int::<i64>(e, n);
+        sides[i] = num("n").zip(num("d")).and_then(|(n, d)| {
+            let side = i128::from(n) * i128::from(own[2 + i % 2]);
+            i64::try_from(side.checked_div(d.into())?).ok()
+        });
+    });
+    let [l, t, r, b] = [sides[0]?, sides[1]?, sides[2]?, sides[3]?];
+    Some([
+        own[0].checked_add(l)?,
+        own[1].checked_add(t)?,
+        own[2].checked_add(r)?.checked_sub(l)?,
+        own[3].checked_add(b)?.checked_sub(t)?,
+    ])
+}
+
+/// The two boxes are the same but for the rounding of a `.ppt`, whose unit is 1/576 of an inch.
+fn is_same(a: [i64; 4], b: [i64; 4]) -> bool {
+    (a.iter().zip(b)).all(|(a, b)| a.saturating_sub(b).unsigned_abs() <= 2 * 914_400 / 576)
+}
+
 /// The kinds of parts an object may name; anything else stays behind.
 fn is_known(ty: &str) -> bool {
     matches!(
@@ -179,7 +217,8 @@ pub(crate) fn write(
     };
     let from = Package::read(blob, &limits).ok()?;
     let (part, kind, mut el) = main_part(&from)?;
-    if !frame(&mut el).is_some_and(|own| is_there(own, pic)) {
+    let own = frame(&mut el)?;
+    if !is_there(own, pic) && !written_at(&from, own).is_some_and(|at| is_same(at, pic)) {
         return None;
     }
     if kind == "graphicFrameDoc" {
@@ -349,6 +388,26 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn the_picture_is_where_its_effects_put_it() {
+        let mut p = Package::new();
+        let own = [3_720_980, 1_346_080, 1_702_040, 355_601];
+        assert_eq!(written_at(&p, own), None);
+        // As the reference application writes it beside ink with a wide pen.
+        p.put_part(
+            "/_rels/.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x/downRev" Target="drs/downrev.xml"/></Relationships>"#.to_vec(),
+        );
+        p.put_part(
+            "/drs/downrev.xml",
+            br#"<a:downRevStg xmlns:a="a"><a:preciseEffectOffsets><a:l n="-99892" d="1702040"/><a:t n="-175666280" d="355601"/><a:r n="98305" d="1702040"/><a:b n="175310919" d="355601"/></a:preciseEffectOffsets></a:downRevStg>"#.to_vec(),
+        );
+        let at = written_at(&p, own).unwrap();
+        assert_eq!(at, [3_621_088, -174_320_200, 1_900_237, 351_332_800]);
+        assert!(is_same(at, [at[0] + 1587, at[1], at[2] - 1587, at[3]]));
+        assert!(!is_same(at, [at[0], at[1] + 20_000, at[2], at[3]]));
     }
 
     #[test]

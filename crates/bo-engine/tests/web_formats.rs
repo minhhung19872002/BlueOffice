@@ -413,6 +413,13 @@ fn smartart_and_charts_export_to_odp_as_shapes_and_pictures() {
     for t in ["Tiếp nhận", "Thẩm định", "Trả kết quả"] {
         assert!(texts.iter().any(|x| x == t), "{t}: {texts:?}");
     }
+    // They stay together, under the name of the SmartArt.
+    let parts: Vec<_> = (deck.slides[0].shapes.iter())
+        .filter(|s| !s.group.is_empty())
+        .collect();
+    assert!(parts.len() > 2);
+    assert!(parts.iter().all(|s| s.group == parts[0].group));
+    assert_ne!(parts[0].group_looks[0].name, "");
     // A chart: a picture of the frame's size (export_odp draws it; export_as leaves it out).
     let mut e = Engine::with_bundled_fonts();
     e.open(&corpus("slide/slide-charts-column.pptx"), "c.pptx")
@@ -434,6 +441,35 @@ fn smartart_and_charts_export_to_odp_as_shapes_and_pictures() {
         .unwrap();
     assert!(chart.cx > 0 && chart.cy > 0);
     assert_eq!(&chart.image.as_ref().unwrap().0[..4], b"\x89PNG");
+}
+
+#[test]
+fn charts_of_a_deck_stay_charts_in_odp() {
+    let charts = |e: &Engine| -> Vec<(bo_model::sheet::Chart, [u32; 6])> {
+        let mut fonts = bo_text::FontManager::new();
+        let flat = bo_pptx::flatten_with(e.presentation().unwrap(), &mut fonts);
+        let shapes = flat.slides.into_iter().flat_map(|s| s.shapes);
+        shapes.filter_map(|s| s.chart.map(|c| *c)).collect()
+    };
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-charts-column.pptx"), "c.pptx")
+        .unwrap();
+    let want = charts(&e);
+    assert_ne!(want.len(), 0);
+    let odp = e.export_odp().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "c.odp").unwrap();
+    let got = charts(&back);
+    assert_eq!(got.len(), want.len());
+    for ((a, accents), (b, _)) in want.iter().zip(&got) {
+        assert_ne!(accents[0], accents[1]);
+        assert_eq!(a.title, b.title);
+        let values = |c: &bo_model::sheet::Chart| -> Vec<Vec<Option<f64>>> {
+            let series = c.plots.iter().flat_map(|p| &p.series);
+            series.map(|s| s.values.clone()).collect()
+        };
+        assert_eq!(values(a), values(b));
+    }
 }
 
 #[test]
@@ -465,17 +501,27 @@ fn gradients_export_to_odp_and_open_again() {
 
 #[test]
 fn free_outlines_connectors_and_flips_export_to_odp() {
-    // A freeform and a bent connector keep their outline as an enhanced path.
+    // A freeform keeps its outline as an enhanced path, a connector stays one between its shapes.
     let mut e = Engine::with_bundled_fonts();
     e.open(&corpus("slide/slide-shapes-lines.pptx"), "l.pptx")
         .unwrap();
     let odp = e.export_odp().unwrap();
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&odp)).unwrap();
     let xml = std::io::read_to_string(zip.by_name("content.xml").unwrap()).unwrap();
-    for name in ["Elbow Connector 39", "Freeform 42"] {
-        let shape = xml.split(&format!("draw:name=\"{name}\"")).nth(1).unwrap();
-        let shape = shape.split("</draw:custom-shape>").next().unwrap();
-        assert!(shape.contains("draw:enhanced-path=\"M "), "{name}: {shape}");
+    let shape = xml.split("draw:name=\"Freeform 42\"").nth(1).unwrap();
+    let shape = shape.split("</draw:custom-shape>").next().unwrap();
+    assert!(shape.contains("draw:enhanced-path=\"M "), "{shape}");
+    let elbow = (xml.split("<draw:connector ").skip(1))
+        .find(|c| c.contains("draw:name=\"Elbow Connector 39\""))
+        .and_then(|c| c.split('>').next())
+        .unwrap();
+    // source: the .odp of the reference application: from the right of one to the left of the other.
+    for part in [
+        "draw:type=\"standard\"",
+        "draw:start-glue-point=\"1\"",
+        "draw:end-glue-point=\"3\"",
+    ] {
+        assert!(elbow.contains(part), "{part}: {elbow}");
     }
     // Opened again, the freeform is a custom geometry, the connector the preset it was.
     let mut back = Engine::with_bundled_fonts();
@@ -496,6 +542,25 @@ fn free_outlines_connectors_and_flips_export_to_odp() {
     let elbow = geometry(&e, "Elbow Connector 39");
     assert!(matches!(elbow, bo_model::slide::Geometry::Preset { .. }));
     assert_eq!(geometry(&back, "Elbow Connector 39"), elbow);
+    // It holds on to the same sites of the same shapes.
+    let held = |e: &Engine| {
+        let shapes = &e.presentation().unwrap().slides[0].data.shapes;
+        let of = |id: u32| {
+            let mut all = shapes.iter().filter_map(bo_model::slide::ShapeNode::nv);
+            all.find(|n| n.id == id).map(|n| n.name.clone())
+        };
+        let c = shapes.iter().find_map(|n| match n {
+            bo_model::slide::ShapeNode::Connector(c) if c.nv.name == "Elbow Connector 39" => {
+                Some(c)
+            }
+            _ => None,
+        });
+        [0, 1].map(|end| {
+            let (id, site) = bo_engine::slide_edit::connect::cxn_ref(c.unwrap(), end).unwrap();
+            (of(id), site)
+        })
+    };
+    assert_eq!(held(&back), held(&e));
     // A flipped shape in a group stays flipped.
     let mut e = Engine::with_bundled_fonts();
     e.open(&corpus("slide/slide-shapes-groups.pptx"), "g.pptx")
@@ -944,4 +1009,32 @@ fn decks_export_to_odp_with_their_drawing() {
         .iter()
         .flat_map(|s| &s.paragraphs)
         .any(|p| p.bullet && !p.numbered));
+}
+
+#[test]
+fn backgrounds_masters_and_layouts_export_to_odp() {
+    // slide-theme-colormap: slides with a gradient, a gradient and a pattern of their own.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-theme-colormap.pptx"), "c.pptx")
+        .unwrap();
+    let layouts = e.presentation().unwrap().layouts.len();
+    let deck = bo_odf::read_odp_deck(&e.export_odp().unwrap()).unwrap();
+    let own: Vec<_> = (deck.slides.iter())
+        .map(|s| {
+            (
+                s.background_gradient.is_some(),
+                s.background_picture.as_ref().map(|(_, tiled)| *tiled),
+            )
+        })
+        .collect();
+    assert_eq!(own, [(true, None), (true, None), (false, Some(true))]);
+    let odp = e.export_odp().unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&odp)).unwrap();
+    let styles = std::io::read_to_string(zip.by_name("styles.xml").unwrap()).unwrap();
+    let pages = |start: &str| styles.matches(&format!(r#"style:name="{start}"#)).count();
+    assert!(pages("Master1-Layout") >= 1);
+    assert!(styles.matches("-Layout").count() >= layouts);
+    let mut back = Engine::new();
+    back.open(&odp, "c.odp").unwrap();
+    assert_eq!(back.presentation().unwrap().slides.len(), 3);
 }

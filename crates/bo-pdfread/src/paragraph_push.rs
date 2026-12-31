@@ -13,7 +13,7 @@
 //! (the typing fast path relies on that).
 use crate::interp::{invert, mul, TextState, M};
 use crate::objects::{deleted_run, matrix, show_operator, text_object, ObjectKind, PageObject};
-use crate::paragraph::{text_blocks, BlockEdit};
+use crate::paragraph::{text_blocks, BlockEdit, TextBlock};
 use crate::PdfDocument;
 
 /// What follows a paragraph being edited.
@@ -34,6 +34,20 @@ pub(crate) struct Follower {
     inv_ctm: M,
     /// A text run: its state, the operators that neutralise it and its showing operator.
     text: Option<(TextState, Vec<u8>, Vec<u8>)>,
+}
+
+/// The two runs are shown alike: only their places differ.
+fn alike(a: &TextState, b: &TextState) -> bool {
+    a.font == b.font
+        && a.size == b.size
+        && a.tc == b.tc
+        && a.tw == b.tw
+        && a.th == b.th
+        && a.tl == b.tl
+        && a.rise == b.rise
+        && a.mode == b.mode
+        && a.fill == b.fill
+        && a.stroke == b.stroke
 }
 
 /// The followers of a block edit and the prefix they were found in.
@@ -66,11 +80,21 @@ impl Push {
         );
         let mut edits: Vec<((usize, usize), Vec<u8>)> = Vec::new();
         let mut tail = Vec::new();
+        // Runs that look alike share a text object (browsers place each letter on its own).
+        let mut open: Option<(&TextState, M)> = None;
         for f in &self.followers {
             if let Some((ts, gone, show)) = &f.text {
                 edits.push((f.span, gone.clone()));
                 let tm = mul(mul(mul(ts.tm, f.ctm_u), m_user), f.inv_ctm);
-                tail.extend(text_object(ts, &ts.font, f.ctm_u, tm, show));
+                if open.is_some_and(|(o, m)| m == f.ctm_u && alike(o, ts)) {
+                    tail.truncate(tail.len() - b" ET Q\n".len());
+                    tail.extend_from_slice(format!(" {} Tm ", matrix(tm)).as_bytes());
+                    tail.extend_from_slice(show);
+                    tail.extend_from_slice(b" ET Q\n");
+                } else {
+                    tail.extend(text_object(ts, &ts.font, f.ctm_u, tm, show));
+                }
+                open = Some((ts, f.ctm_u));
             } else {
                 let x = mul(mul(f.ctm_u, m_user), f.inv_ctm);
                 let mut with = format!("q {} cm\n", matrix(x)).into_bytes();
@@ -92,8 +116,14 @@ impl Push {
 }
 
 /// Indices of the objects of `objs` that follow a paragraph with box `bbox` and font size
-/// `size` in `mode`.
-fn followers_of(objs: &[PageObject], bbox: [f32; 4], size: f32, mode: PushMode) -> Vec<usize> {
+/// `size` in `mode`; with `cells` only those in the same table cell.
+fn followers_of(
+    objs: &[PageObject],
+    bbox: [f32; 4],
+    size: f32,
+    mode: PushMode,
+    cells: bool,
+) -> Vec<usize> {
     let shown = |o: &PageObject| o.kind != ObjectKind::Text || !o.text.trim().is_empty();
     match mode {
         PushMode::Below => objs
@@ -117,17 +147,89 @@ fn followers_of(objs: &[PageObject], bbox: [f32; 4], size: f32, mode: PushMode) 
                 if b.bbox[1] - bottom > 2.0 * size.max(b.font_size) {
                     break;
                 }
+                if cells && cell_ends(objs, bbox, (bottom, b.bbox)) {
+                    break;
+                }
                 bottom = bottom.max(b.bbox[3]);
                 out.extend(b.ids.iter().copied().filter(|&i| shown(&objs[i])));
+                out.extend(marks_of(objs, b.bbox, b.font_size.max(1.0)));
             }
             out
         }
     }
 }
 
+/// Whether a line of a table lies between `above.0` (the bottom of what is above) and the
+/// paragraph with box `above.1`: a line across `bbox` with an upright one beside the text.
+fn cell_ends(objs: &[PageObject], bbox: [f32; 4], above: (f32, [f32; 4])) -> bool {
+    let (bottom, b) = above;
+    let paths = || objs.iter().filter(|o| o.kind == ObjectKind::Path);
+    let slack = 0.4 * (b[3] - b[1]);
+    let across = paths().any(|o| {
+        let r = o.bbox;
+        let y = f32::midpoint(r[1], r[3]);
+        r[3] - r[1] < 3.0
+            && r[0] <= bbox[0] + 1.0
+            && r[2] >= bbox[2] - 1.0
+            && y > bottom - slack
+            && y < b[1] + slack
+    });
+    let mid = f32::midpoint(b[1], b[3]);
+    across
+        && paths().any(|o| {
+            let r = o.bbox;
+            r[2] - r[0] < 3.0 && r[1] <= mid && r[3] >= mid && r[3] - r[1] > 5.0
+        })
+}
+
+/// What is drawn for a paragraph and has to stay with it (round 40; the reference editor leaves
+/// these behind): the bullet before it, rules under its words, a colour behind them.
+fn marks_of(objs: &[PageObject], b: [f32; 4], size: f32) -> impl Iterator<Item = usize> + '_ {
+    let lines = b[3] - b[1];
+    objs.iter()
+        .enumerate()
+        .filter(move |(_, o)| {
+            let r = o.bbox;
+            let mid = f32::midpoint(r[1], r[3]);
+            !matches!(o.kind, ObjectKind::Text | ObjectKind::Shading)
+                && r[0] >= b[0] - 3.0 * size
+                && r[2] <= b[2] + 0.5 * size
+                && mid > b[1]
+                && mid < b[3] + 0.15 * size
+                && r[3] - r[1] <= lines + 0.6 * size
+        })
+        .map(|(i, _)| i)
+}
+
 /// Box of the paragraphs above a paragraph with box `bbox` in the same column, each ending
 /// within two lines of the one below it (the start of the reference editor's box).
 fn leaders_box(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Option<[f32; 4]> {
+    leaders(objs, bbox, size)
+        .iter()
+        .map(|b| b.bbox)
+        .reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        })
+}
+
+/// The paragraphs around one with box `bbox`: those of its box before it and right after it.
+fn column_of(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
+    let mut out = leaders(objs, bbox, size);
+    let ids = followers_of(objs, bbox, size, PushMode::Box, false);
+    out.extend(
+        text_blocks(objs)
+            .into_iter()
+            .filter(|b| b.ids.iter().any(|i| ids.contains(i))),
+    );
+    out
+}
+
+fn leaders(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
     let mut above: Vec<_> = text_blocks(objs)
         .into_iter()
         .filter(|b| b.bbox[3] <= bbox[1] + 0.25 * size)
@@ -135,20 +237,13 @@ fn leaders_box(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Option<[f32; 4
         .collect();
     above.sort_by(|a, b| b.bbox[3].total_cmp(&a.bbox[3]));
     let mut top = bbox[1];
-    let mut out: Option<[f32; 4]> = None;
+    let mut out = Vec::new();
     for b in above {
         if top - b.bbox[3] > 2.0 * size.max(b.font_size) {
             break;
         }
         top = top.min(b.bbox[1]);
-        out = Some(out.map_or(b.bbox, |a| {
-            [
-                a[0].min(b.bbox[0]),
-                a[1].min(b.bbox[1]),
-                a[2].max(b.bbox[2]),
-                a[3].max(b.bbox[3]),
-            ]
-        }));
+        out.push(b);
     }
     out
 }
@@ -208,7 +303,12 @@ impl PdfDocument {
         let (base, inv_base) = self.bases(e.page)?;
         let objs = self.objects_in(e.page, Some(&e.prefix))?;
         let size = e.styles.first().map_or(10.0, |s| s.size).max(1.0);
-        let ids = followers_of(&objs, e.bbox, size, mode);
+        let mut ids = followers_of(&objs, e.bbox, size, mode, true);
+        ids.sort_unstable();
+        ids.dedup();
+        let column = column_of(&objs, e.bbox, size);
+        let page = self.pages.get(e.page).map_or(0.0, |p| p.width);
+        e.fit_column(&column, &objs, page);
         let group = (mode == PushMode::Box)
             .then(|| {
                 ids.iter().map(|&i| objs[i].bbox).reduce(|a, b| {

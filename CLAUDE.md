@@ -132,6 +132,7 @@ bo-query (Lấy & biến đổi dữ liệu: nguồn CSV/JSON/XML/sổ/thư mụ
 bo-segment (xoá nền ảnh: graph cut họ GrabCut, max-flow Boykov–Kolmogorov tự viết, GMM; trait `SegmentationProvider`) ◄─ bo-engine (`picture_bg`: lệnh `pictureBackgroundPreview`/`pictureRemoveBackground`, ô `cellImage*Background`)
 bo-engine (facade: Engine doc+slide, SheetEngine) ◄─ bo-wasm (web) · bo-cli · apps/desktop/src-tauri
 bo-ui (giao diện Rust tự vẽ, không phụ thuộc nền tảng: DocView, Input, trait PageStore/Painter; ADR-0018) ◄─ apps/native-win
+bo-pdfread (đọc / sửa PDF của BlueReader, BlueEditor) ◄─ bo-pdfconv (PDF → .docx / .xlsx / .pptx: đoạn, bảng, đầu chân trang; ví dụ `pdfconv in.pdf out.docx`) ◄─ bo-ui
 bo-dwrite (DirectWrite, FaceCache) ◄─ bo-gpu-win (Direct2D: vẽ display list, PageBitmap GPU, WindowSurface swap chain) ◄─ apps/native-win · apps/desktop (gpu-preview)
 bo-render::diff (changed_region: dải thay đổi giữa hai display list) — dùng chung mọi backend
 bo-savefile (ghi tài liệu qua tệp tạm cùng thư mục rồi `ReplaceFileW`, không được thì ghi thẳng và báo; mọi chỗ lưu tài liệu trên đĩa đi qua đây) ◄─ apps/desktop/src-tauri · apps/native-win

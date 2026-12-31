@@ -410,19 +410,24 @@ pub(crate) fn write_new(
             )
         })
         .collect();
-    let item = format!("<x15:timelineRef r:id=\"{rid}\"/>");
     Some(NewTimelines {
         anchors,
-        sheet_ext: ExtItem {
-            uri: EXT_SHEET_TIMELINES,
-            list_close: "</x15:timelineRefs>",
-            ext: format!(
-                "<ext uri=\"{EXT_SHEET_TIMELINES}\" xmlns:x15=\"{NS_X15}\"><x15:timelineRefs>{item}</x15:timelineRefs></ext>"
-            ),
-            item,
-        },
+        sheet_ext: sheet_ext(&rid),
         caches,
     })
+}
+
+/// The worksheet `extLst` entry listing a timelines part by relationship id.
+pub(crate) fn sheet_ext(rid: &str) -> ExtItem {
+    let item = format!("<x15:timelineRef r:id=\"{rid}\"/>");
+    ExtItem {
+        uri: EXT_SHEET_TIMELINES,
+        list_close: "</x15:timelineRefs>",
+        ext: format!(
+            "<ext uri=\"{EXT_SHEET_TIMELINES}\" xmlns:x15=\"{NS_X15}\"><x15:timelineRefs>{item}</x15:timelineRefs></ext>"
+        ),
+        item,
+    }
 }
 
 /// The workbook `extLst` entry listing a new timeline cache by relationship id.

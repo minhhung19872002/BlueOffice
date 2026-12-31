@@ -13,6 +13,14 @@ pub(crate) struct Turn {
     pub on_side: bool,
 }
 
+impl Turn {
+    /// `shown` in 60 000ths of a degree (ECMA-376 Part 1, §20.1.10.3 ST_Angle).
+    #[allow(clippy::cast_possible_truncation)] // below 21 600 000
+    pub fn angle(self) -> i32 {
+        ((self.shown * 60_000.0).round() as i32).rem_euclid(21_600_000)
+    }
+}
+
 /// The turn of a shape with the `flags` of its OfficeArtFSP (§2.2.40: 0x40 fFlipH, 0x80 fFlipV).
 ///
 /// Measured with shapes the reference applications saved in all three formats: a shape mirrored
@@ -21,7 +29,12 @@ pub(crate) struct Turn {
 /// by the angle in the file: at 135° it is for a shape mirrored once (225° there) and is not for
 /// the others.
 pub(crate) fn turn(props: &Props, flags: u32) -> Turn {
-    let told = props.fixed(0x0004).unwrap_or(0.0).rem_euclid(360.0);
+    turned_by(props.get(0x0004).unwrap_or(0).cast_signed(), flags)
+}
+
+/// The turn of a shape whose rotation property is `fixed`.
+pub(crate) fn turned_by(fixed: i32, flags: u32) -> Turn {
+    let told = (f64::from(fixed) / 65_536.0).rem_euclid(360.0);
     let once = (flags & 0x40 != 0) != (flags & 0x80 != 0);
     Turn {
         shown: if once { -told } else { told }.rem_euclid(360.0),

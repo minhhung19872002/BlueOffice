@@ -96,6 +96,43 @@ impl RangeIndex {
         }
     }
 
+    /// [`RangeIndex::remove_owner`] of many cells: each list is gone through once.
+    pub(crate) fn remove_owners(&mut self, owners: impl Iterator<Item = CellId>) {
+        let mut slots: Vec<u32> = Vec::new();
+        for owner in owners {
+            slots.extend(self.by_owner.remove(&owner).unwrap_or_default());
+        }
+        let mut keys = crate::fxhash::FxHashSet::default();
+        let mut huge = false;
+        for &slot in &slots {
+            let Some((area, _)) = self.entries[slot as usize].take() else {
+                continue;
+            };
+            if bucket_count(&area) > MAX_BUCKETS {
+                huge = true;
+                continue;
+            }
+            let (r1, r2, c1, c2) = chunks(&area);
+            for r in r1..=r2 {
+                keys.extend((c1..=c2).map(|c| (area.sheet, r, c)));
+            }
+        }
+        let entries = &self.entries;
+        let there = |slot: &u32| entries[*slot as usize].is_some();
+        for key in keys {
+            if let Some(v) = self.buckets.get_mut(&key) {
+                v.retain(there);
+                if v.is_empty() {
+                    self.buckets.remove(&key);
+                }
+            }
+        }
+        if huge {
+            self.huge.retain(there);
+        }
+        self.free.extend(slots);
+    }
+
     /// Visit the formula cells whose registered areas contain the cell.
     pub(crate) fn for_each_reader(&self, cell: CellId, f: &mut dyn FnMut(CellId)) {
         let key = (cell.sheet, cell.row / ROW_CHUNK, cell.col / COL_CHUNK);
@@ -148,5 +185,16 @@ mod tests {
         assert_eq!(readers(&ix, 5000, 0), vec![f2]);
         ix.remove_owner(f2);
         assert_eq!(readers(&ix, 5000, 0), Vec::<CellId>::new());
+        // Many at once; the places are used again.
+        let f3 = CellId::new(0, 2, 100);
+        for f in [f1, f2, f3] {
+            ix.insert(Area::new(0, 0, 0, 9999, 0), f);
+            ix.insert(Area::new(0, 0, 0, 1_048_575, 3), f);
+        }
+        ix.remove_owners([f1, f3].into_iter());
+        assert_eq!(readers(&ix, 5000, 0), vec![f2, f2]);
+        assert_eq!(readers(&ix, 20000, 3), vec![f2]);
+        ix.insert(Area::new(0, 0, 0, 9999, 0), f1);
+        assert_eq!(readers(&ix, 5000, 0), vec![f1, f2, f2]);
     }
 }

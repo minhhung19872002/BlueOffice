@@ -564,8 +564,8 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `pivot.delete` | Lucide (ISC) `Trash` |
 | `pivot.fieldList` | Lucide (ISC) `ListTree` |
 | `pivot.fieldSettings` | Lucide (ISC) `Settings` |
-| `pivot.grandTotalsColumns` | Lucide (ISC) `Columns3` |
-| `pivot.grandTotalsRows` | Lucide (ISC) `Rows3` |
+| `pivot.grandColumns` | Lucide (ISC) `Columns3` |
+| `pivot.grandRows` | Lucide (ISC) `Rows3` |
 | `pivot.groupSelection` | Lucide (ISC) `Group` |
 | `pivot.layoutCompact` | Lucide (ISC) `ListIndentIncrease` |
 | `pivot.layoutOutline` | Lucide (ISC) `ListTree` |
@@ -645,18 +645,23 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
 | `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |
 | `sheet.pivot.changeSource` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSource) |
+| `sheet.pivot.clearMenu` | Bluestar — tự vẽ (`custom.tsx` ColorPivotClear) |
 | `sheet.pivot.collapseField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCollapse) |
 | `sheet.pivot.delete` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDelete) |
+| `sheet.pivot.drillButtons` | Bluestar — tự vẽ (`custom.tsx` ColorPivotButtons) |
 | `sheet.pivot.expandField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotExpand) |
+| `sheet.pivot.fieldHeaders` | Bluestar — tự vẽ (`custom.tsx` ColorPivotHeaders) |
 | `sheet.pivot.fieldList` | Bluestar — tự vẽ (`custom.tsx` ColorPivotFieldList) |
 | `sheet.pivot.fieldSettings` | Bluestar — tự vẽ (`custom.tsx` ColorPivotField) |
 | `sheet.pivot.grandTotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGrandTotals) |
+| `sheet.pivot.groupField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGroupField) |
 | `sheet.pivot.groupSelection` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGroup) |
 | `sheet.pivot.move` | Bluestar — tự vẽ (`custom.tsx` ColorPivotMove) |
 | `sheet.pivot.options` | Bluestar — tự vẽ (`custom.tsx` ColorPivotOptions) |
 | `sheet.pivot.refresh` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefresh) |
 | `sheet.pivot.refreshAll` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefreshAll) |
 | `sheet.pivot.reportLayout` | Bluestar — tự vẽ (`custom.tsx` ColorPivotLayout) |
+| `sheet.pivot.selectMenu` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSelect) |
 | `sheet.pivot.showDetails` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDetails) |
 | `sheet.pivot.styles` | Bluestar — tự vẽ (`custom.tsx` ColorPivotStyles) |
 | `sheet.pivot.subtotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSubtotals) |
@@ -689,6 +694,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.tableDesign.resize` | Bluestar — tự vẽ (`custom.tsx` ColorTableResize) |
 | `sheet.tableDesign.slicer` | Bluestar — tự vẽ (`custom.tsx` ColorTableSlicer) |
 | `sheet.tableDesign.totals` | Bluestar — tự vẽ (`custom.tsx` ColorTableTotals) |
+| `sheet.tableDesign.unlink` | Bluestar — tự vẽ (`custom.tsx` ColorTableUnlink) |
 | `sheet.view.normal` | Bluestar — tự vẽ (`custom.tsx` ColorNormalView) |
 | `sheet.view.zoom` | Bluestar — tự vẽ (`custom.tsx` ColorZoom) |
 | `sheet.view.zoomIn` | Bluestar — tự vẽ (`custom.tsx` ColorZoomIn) |
@@ -723,6 +729,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.background` | Bluestar — tự vẽ (`custom.tsx` ColorSlideBackground) |
 | `slide.bold` | Bluestar — tự vẽ (`custom.tsx` ColorSlideBold) |
 | `slide.charSpacing` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCharSpacing) |
+| `slide.chartTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorSlideChartTemplate) |
 | `slide.check` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCheck) |
 | `slide.clock` | Bluestar — tự vẽ (`custom.tsx` ColorSlideClock) |
 | `slide.columns` | Bluestar — tự vẽ (`custom.tsx` ColorSlideColumns) |
@@ -733,6 +740,8 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.date` | Bluestar — tự vẽ (`custom.tsx` ColorSlideDate) |
 | `slide.delete` | Lucide (ISC) `Trash` |
 | `slide.duplicate` | Lucide (ISC) `CopyPlus` |
+| `slide.editPoints` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEditPoints) |
+| `slide.editText` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEditText) |
 | `slide.effectOptions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEffectOptions) |
 | `slide.effects` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEffects) |
 | `slide.emphasis` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEmphasis) |
@@ -740,6 +749,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.exit` | Bluestar — tự vẽ (`custom.tsx` ColorSlideExit) |
 | `slide.exportVideo` | Bluestar — tự vẽ (`custom.tsx` ColorSlideExportVideo) |
 | `slide.fill` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFill) |
+| `slide.formatObject` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFormatObject) |
 | `slide.fromOutline` | Lucide (ISC) `ListPlus` |
 | `slide.headerFooter` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHeaderFooter) |
 | `slide.help` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHelp) |
@@ -786,6 +796,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.select` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSelect) |
 | `slide.shadow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideShadow) |
 | `slide.shortcuts` | Bluestar — tự vẽ (`custom.tsx` ColorSlideShortcuts) |
+| `slide.sizePosition` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSizePosition) |
 | `slide.sound` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSound) |
 | `slide.strike` | Bluestar — tự vẽ (`custom.tsx` ColorSlideStrike) |
 | `slide.textDirection` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTextDirection) |

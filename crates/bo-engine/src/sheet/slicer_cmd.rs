@@ -6,7 +6,7 @@
 use super::cmd::Recalc;
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::{CellRef, SlicerSource, Workbook, MAX_COLS, MAX_ROWS};
+use bo_model::sheet::{CellRange, CellRef, SlicerSource, Workbook, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_sheet::pivot::PivotLabels;
 use serde_json::{json, Value};
 
@@ -41,21 +41,24 @@ fn place(wb: &Workbook, sheet: usize, pivot_sheet: usize, pivot: usize) -> CellR
         .and_then(|ws| ws.pivots.get(pivot))
         .map_or(CellRef::new(1, 1), |p| {
             let area = bo_sheet::pivot::occupied(p);
-            // Below the frames and charts already placed there (a pivot chart starts in
-            // the same column).
-            let col = (area.last.col + 2).min(MAX_COLS - 1);
-            let ws = &wb.sheets[sheet];
-            let taken = ws
-                .slicers
-                .iter()
-                .map(|s| (s.from, s.to))
-                .chain(ws.timelines.iter().map(|t| (t.from, t.to)))
-                .chain(ws.charts.iter().map(|c| (c.from, c.to)))
-                .filter(|(from, _)| from.col == col)
-                .map(|(from, to)| to.map_or(from.row + 15, |t| t.row) + 1)
-                .max();
-            CellRef::new(taken.unwrap_or(area.first.row).min(MAX_ROWS - 1), col)
+            beside(&wb.sheets[sheet], area)
         })
+}
+
+/// The place for a frame right of `area`, below the frames and charts already placed there
+/// (a pivot chart starts in the same column).
+pub(super) fn beside(ws: &Worksheet, area: CellRange) -> CellRef {
+    let col = (area.last.col + 2).min(MAX_COLS - 1);
+    let taken = ws
+        .slicers
+        .iter()
+        .map(|s| (s.from, s.to))
+        .chain(ws.timelines.iter().map(|t| (t.from, t.to)))
+        .chain(ws.charts.iter().map(|c| (c.from, c.to)))
+        .filter(|(from, _)| from.col == col)
+        .map(|(from, to)| to.map_or(from.row + 15, |t| t.row) + 1)
+        .max();
+    CellRef::new(taken.unwrap_or(area.first.row).min(MAX_ROWS - 1), col)
 }
 
 /// Before pivot table `name` is deleted: slicers and timelines connected to it lose that
@@ -491,6 +494,7 @@ impl SheetEngine {
         let parts = bo_model::sheet::TableStyleParts {
             name: name.trim().to_owned(),
             pivot: false,
+            pivot_only: false,
             elements: TABLE_ELEMENTS
                 .iter()
                 .filter_map(|k| {

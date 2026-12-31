@@ -315,5 +315,9 @@ fn fallback_face_follows_the_font_name() {
     assert_eq!(face_for("LiberationSans-Bold"), 5);
     assert_eq!(face_for("Courier"), 8);
     assert_eq!(face_for("ABCDEF+CourierNewPS-BoldItalicMT"), 11);
+    assert_eq!(face_for("AECCXO+NimbusRomNo9L-Regu"), 0);
+    assert_eq!(face_for("RCUMTF+NimbusRomNo9L-Medi"), 1);
+    assert_eq!(face_for("NimbusRomNo9L-ReguItal"), 2);
+    assert_eq!(face_for("Roboto-Medium"), 4);
     assert_eq!(face_for("MonotypeCorsiva"), 4);
 }

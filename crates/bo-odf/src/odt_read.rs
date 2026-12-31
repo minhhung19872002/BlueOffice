@@ -1791,6 +1791,8 @@ struct Reader<'a> {
     inline: Vec<bool>,
     /// The body continues after a `text:section`: its next block starts a section.
     after_inline: bool,
+    /// Where the entries of the open table of contents begin ([`Self::end_of_text`]).
+    toc_from: Option<(usize, usize)>,
     /// The line number each section's first paragraph restarts at (§20.334).
     line_restarts: Vec<Option<u32>>,
     /// Open field marks, outermost first.
@@ -2102,7 +2104,7 @@ impl Reader<'_> {
                                 p.link = e
                                     .attr(crate::ns::XLINK, "href")
                                     .filter(|h| !h.is_empty())
-                                    .map(str::to_owned);
+                                    .map(|h| crate::package::link_from_document(h).to_owned());
                                 self.inline(e, &p, b, depth + 1);
                             }
                             // §6.4 text:ruby
@@ -2191,7 +2193,8 @@ impl Reader<'_> {
                         // that stands for them.
                         if let Some(xml) = self.equation(e) {
                             b.last_space = false;
-                            b.push(props, RunContent::Opaque(bo_model::Raw::new(xml, 0)));
+                            // As in a .docx: an Office Math zone stands beside the runs.
+                            b.push(props, RunContent::Markup(bo_model::Raw::new(xml, 0)));
                             continue;
                         }
                         let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {
@@ -3088,6 +3091,50 @@ impl Reader<'_> {
         }
     }
 
+    /// Where the next block goes: the section and the index in it (in a cell, 0 and the index).
+    fn end_of_text(&self) -> (usize, usize) {
+        match (self.cells.last(), self.sections.last()) {
+            (Some(cell), _) => (0, cell.len()),
+            (None, Some(s)) => (self.sections.len() - 1, s.blocks.len()),
+            (None, None) => (0, 0),
+        }
+    }
+
+    /// The paragraph at a place of [`Self::end_of_text`].
+    fn paragraph_at(&mut self, (section, i): (usize, usize)) -> Option<&mut Paragraph> {
+        let blocks = match self.cells.last_mut() {
+            Some(cell) => cell,
+            None => &mut self.sections.get_mut(section)?.blocks,
+        };
+        match blocks.get_mut(i) {
+            Some(Block::Paragraph(p)) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// Puts a TOC field `code` around the paragraphs from `from` to the last one.
+    fn toc_field(&mut self, code: &str, from: (usize, usize)) {
+        let mut first = from;
+        let full = |s: &Section| s.blocks.len() <= from.1;
+        if self.cells.is_empty() && self.sections.get(from.0).is_some_and(full) {
+            // The entries began a section of their own.
+            first = (from.0 + 1, 0);
+        }
+        let (section, count) = self.end_of_text();
+        let Some(last) = count.checked_sub(1).map(|i| (section, i)) else {
+            return;
+        };
+        if last < first || self.paragraph_at(last).is_none() {
+            return;
+        }
+        if let Some(p) = self.paragraph_at(first) {
+            crate::odt_toc::begin(p, code);
+            if let Some(p) = self.paragraph_at(last) {
+                crate::odt_toc::end(p);
+            }
+        }
+    }
+
     /// Start a section on the same page (ECMA-376 Part 1, §17.18.77 continuous) with `columns`
     /// of its own (a `text:section`) or the page's (`None`).
     fn continuous_section(&mut self, columns: Option<bo_model::Columns>) {
@@ -3492,12 +3539,29 @@ impl Reader<'_> {
                     self.block(e, depth + 1);
                     self.after_inline = true;
                 }
+                // §8.3 text:table-of-content: a TOC field around its entries.
+                (TEXT, "table-of-content") => {
+                    let from = self.end_of_text();
+                    let outer = self.toc_from.replace(from);
+                    self.block(e, depth + 1);
+                    let from = std::mem::replace(&mut self.toc_from, outer);
+                    if let Some((code, from)) = crate::odt_toc::code(e).zip(from) {
+                        self.toc_field(&code, from);
+                    }
+                }
+                // §8.2.3 text:index-title: the entries follow it.
+                (TEXT, "index-title") => {
+                    self.block(e, depth + 1);
+                    if self.toc_from.is_some() {
+                        self.toc_from = Some(self.end_of_text());
+                    }
+                }
                 // Sections, indexes, list headers (no label): descend into their paragraphs.
                 (
                     TEXT,
-                    "list-header" | "section" | "index-body" | "table-of-content"
-                    | "alphabetical-index" | "illustration-index" | "table-index" | "object-index"
-                    | "user-index" | "bibliography" | "index-title",
+                    "list-header" | "section" | "index-body" | "alphabetical-index"
+                    | "illustration-index" | "table-index" | "object-index" | "user-index"
+                    | "bibliography",
                 ) => self.block(e, depth + 1),
                 _ => {}
             }
@@ -3587,6 +3651,7 @@ fn read(bytes: &[u8], charts: bool) -> Result<(Document, BTreeMap<String, crate:
         bookmark_ids: HashMap::new(),
         inline: vec![false],
         after_inline: false,
+        toc_from: None,
         fields: Vec::new(),
         paragraphs: 0,
         count: 0,

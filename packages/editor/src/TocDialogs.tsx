@@ -20,6 +20,7 @@ import {
   DialogCheck,
   DialogField,
   Spin,
+  type SpinUnit,
   shade,
 } from '@blueoffice/ui';
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
@@ -29,6 +30,7 @@ import own from './TocDialogs.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
+const COUNT: SpinUnit = { suffix: '', per: 1, step: 1 };
 /** Looks (`bo_edit::toc::FORMATS`); `template` leaves the styles of the document. */
 export const TOC_FORMATS = ['template', 'clear', 'ruled', 'compact', 'accent', 'report'] as const;
 export type TocFormat = (typeof TOC_FORMATS)[number];

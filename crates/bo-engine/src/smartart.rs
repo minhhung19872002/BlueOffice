@@ -60,6 +60,7 @@ struct Drawn {
 
 impl Drawn {
     fn of(pres: &mut bo_model::slide::Presentation, fonts: &mut FontManager) -> Option<Self> {
+        pres.document = true;
         bo_pptx::diagram::fit_shapes(pres, fonts);
         let mut images = BTreeMap::new();
         let page = bo_pptx::render_slide(pres, 0, fonts, &mut images).ok()?;
@@ -170,7 +171,8 @@ fn render_group(
         drawn.insert(name, png);
     }
     let tree = tree.as_deref().unwrap_or(bytes);
-    let shapes = bo_pptx::diagram::group_shapes(tree, &img.media, size)?;
+    let mut shapes = bo_pptx::diagram::group_shapes(tree, &img.media, size)?;
+    bo_pptx::diagram::inside_outlines(&mut shapes, theme);
     let image = |name: &str| {
         drawn
             .get(name)

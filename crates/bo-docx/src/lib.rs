@@ -7,12 +7,14 @@
 #![forbid(unsafe_code)]
 
 mod canvas;
+mod clip_canvas;
 mod custom_xml;
 pub mod diagram;
 mod forms;
 mod frame;
 mod fxcopy28;
 mod group;
+mod group_text;
 mod ink;
 mod keymap;
 mod linefmt;
@@ -36,6 +38,7 @@ pub use canvas::{
     canvas_ink, canvas_space, canvas_without_ink, edit_canvas, empty_canvas, is_canvas, CanvasInk,
     CanvasItem,
 };
+pub use clip_canvas::document_of_canvas;
 pub use group::{charts_as_pictures, group_shapes, ungroup_shapes, Ungrouped};
 pub use reader::read_docx;
 pub use writer::glossary::CT_GLOSSARY;

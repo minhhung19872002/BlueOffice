@@ -17,14 +17,7 @@ import {
   Spin,
   type SpinUnit,
 } from '@blueoffice/ui';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type MutableRefObject,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   categoryName,
   figuresInstr,
@@ -62,8 +55,8 @@ const LEADERS: readonly Leader[] = ['none', 'dot', 'hyphen', 'underscore'];
 /** What a page gets from the dialog around it. */
 interface PageProps {
   run: Run;
-  /** What OK does on each page. */
-  ok: MutableRefObject<Partial<Record<ReferenceTable, () => void>>>;
+  /** Says what OK does on a page. */
+  onOk: (id: ReferenceTable, run: () => void) => void;
   onClose: () => void;
   /** A dialog over this one; null takes it away. */
   open: (dialog: ReactNode) => void;
@@ -72,10 +65,8 @@ interface PageProps {
 }
 
 /** `run` is what OK does while the page `id` is shown. */
-function useOk({ ok }: PageProps, id: ReferenceTable, run: () => void) {
-  useEffect(() => {
-    ok.current[id] = run;
-  });
+function useOk({ onOk }: PageProps, id: ReferenceTable, run: () => void) {
+  useEffect(() => onOk(id, run));
 }
 
 interface Line {
@@ -982,7 +973,9 @@ export function ReferenceTablesDialog({
   const ok = useRef<Partial<Record<ReferenceTable, () => void>>>({});
   const page: PageProps = {
     run,
-    ok,
+    onOk: (id, f) => {
+      ok.current[id] = f;
+    },
     onClose,
     version,
     open: (dialog) => {

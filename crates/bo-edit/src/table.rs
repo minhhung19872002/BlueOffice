@@ -29,6 +29,8 @@ pub enum BorderPreset {
     None,
     /// Outer edges of the table only.
     Outside,
+    /// The outer edges drawn by the Border Painter: never taken away.
+    Paint,
     /// Inner gridlines only.
     Inside,
     /// Top edge only (toggles it; the other edges stay).
@@ -1600,7 +1602,7 @@ impl Session {
                     _ => {
                         let (outer, inner) = match preset {
                             BorderPreset::None => (false, false),
-                            BorderPreset::Outside => (true, false),
+                            BorderPreset::Outside | BorderPreset::Paint => (true, false),
                             BorderPreset::Inside => (false, true),
                             _ => (true, true),
                         };

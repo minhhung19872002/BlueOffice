@@ -796,6 +796,8 @@ export class DocController {
   /** The pen of Border Painter, and who takes the one of Border Sampler. */
   borderPen: () => BorderPen = () => ({ style: 'single', size: 4, color: null });
   onBorderSample: ((pen: BorderPen) => void) | null = null;
+  /** A stroke of Border Painter is on its way: the selection moves only for it. */
+  painting = false;
 
   /**
    * Border Painter: the lines of the cells along the stroke get the pen, one undo step. The
@@ -810,6 +812,7 @@ export class DocController {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     const level = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
     const pen = this.borderPen();
+    this.painting = true;
     const before = (await steps.run({ cmd: 'state' }))?.selection;
     const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     const done = new Set<string>();
@@ -847,6 +850,7 @@ export class DocController {
     } finally {
       if (before) await steps.run({ cmd: 'setSelection', selection: before });
       if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
+      this.painting = false;
     }
   }
 
@@ -1381,7 +1385,9 @@ export class DocController {
   private async elsewhere(html: string): Promise<ClipboardContent | null> {
     if (!this.clipboard.read || !(this.clipboard.direct || clipMark(html))) return null;
     const all = await this.clipboard.read().catch(() => null);
-    return all && (all.text || all.html || all.image || all.own || all.rtf) ? all : null;
+    return all && (all.text || all.html || all.image || all.own || all.rtf || all.drawing)
+      ? all
+      : null;
   }
 
   private async pasteContent(all: ClipboardContent): Promise<EditResult | null> {
@@ -1396,6 +1402,12 @@ export class DocController {
     if (all.document && !internal) {
       const document = toBase64(all.document);
       const r = await this.query({ cmd: 'clipForms', document, html }).catch(() => null);
+      if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
+    }
+    // Shapes, charts and diagrams as such; the page of the same copy has a picture of them.
+    if (all.drawing && !internal) {
+      const drawing = toBase64(all.drawing);
+      const r = await this.query({ cmd: 'clipForms', drawing }).catch(() => null);
       if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
     }
     // The page of a word processor only names its pictures; the RTF of the same copy has them.
@@ -1624,11 +1636,12 @@ export class DocController {
             this.clipboard.direct && internal
               ? await ask.query({ cmd: 'clipForms', internal })
               : null;
-          const rtf = forms?.clip?.rtf;
+          const { rtf, drawing } = forms?.clip ?? {};
           await this.clipboard.writeItems({
             text,
             html,
             rtf: rtf ? fromBase64(rtf) : undefined,
+            drawing: drawing ? fromBase64(drawing) : undefined,
             // What has no text is a picture for other programs.
             png: !text && png ? fromBase64(png) : undefined,
             own: internal ? [{ mime: CLIP_MIME.doc, data: internal }] : undefined,
@@ -1662,7 +1675,7 @@ export class DocController {
     const all = await Promise.resolve()
       .then(() => this.clipboard.read?.())
       .catch(() => undefined);
-    if (all && (all.text || all.html || all.image || all.own || all.rtf)) {
+    if (all && (all.text || all.html || all.image || all.own || all.rtf || all.drawing)) {
       await this.pasteContent(all);
       return;
     }

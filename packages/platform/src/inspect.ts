@@ -25,7 +25,8 @@ export type InspectCategory =
   | 'headersFooters'
   | 'watermarks'
   | 'invisibleObjects'
-  | 'embedded';
+  | 'embedded'
+  | 'unusedParts';
 
 /** `remove`: now, one undo step · `onSave`: dropped when saved · `acceptAll`: tracked changes. */
 export type InspectAction = 'remove' | 'onSave' | 'acceptAll' | 'none';

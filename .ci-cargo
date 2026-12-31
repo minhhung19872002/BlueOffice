@@ -3,5 +3,5 @@ linux: clippy -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings 
 web: typecheck
 web: lint
 web: test
-web: e2e --no-deps --project=chromium doc-cell-block.spec.ts doc-table-frame.spec.ts doc-menus.spec.ts office-feel-doc.spec.ts ribbon-labels.spec.ts doc-features.spec.ts review.spec.ts a11y.spec.ts
+web: e2e --no-deps --project=chromium doc-cell-block.spec.ts doc-table-frame.spec.ts doc-menus.spec.ts office-feel-doc.spec.ts ribbon-labels.spec.ts slide-menus-keys.spec.ts doc-features.spec.ts review.spec.ts a11y.spec.ts
 apps: wd

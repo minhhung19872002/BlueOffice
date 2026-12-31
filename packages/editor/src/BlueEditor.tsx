@@ -2151,13 +2151,13 @@ function EditorInner({
   const editSelection = state.edit?.selection;
   const inTable = !!state.edit?.format.table;
   useEffect(() => {
-    if (!borderPainter) return;
+    if (!borderPainter || controller.current?.painting) return;
     const key = JSON.stringify(editSelection ?? null);
     if (!inTable || key === paintedSelection.current) return;
     paintedSelection.current = key;
     void controller.current?.run({
       cmd: 'tableEdit',
-      edit: { kind: 'borders', preset: 'outside', pen: tablePen.current },
+      edit: { kind: 'borders', preset: 'paint', pen: tablePen.current },
     });
   }, [borderPainter, editSelection, inTable]);
 

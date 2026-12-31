@@ -13,6 +13,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'state',
   'fontList',
   'historyLen',
+  // Looks for matches; going to one is `selectMatch`.
+  'find',
   // Background queries of the editor: spelling marks, navigation pane, status bar, style pane.
   'spelling',
   'spellAt',

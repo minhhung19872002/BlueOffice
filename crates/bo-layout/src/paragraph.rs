@@ -102,6 +102,7 @@ impl WrapZone {
             outline: self.outline.as_ref().map(|o| crate::flow::Outline {
                 points: o.points.iter().map(|&(x, y)| (width - x, y)).collect(),
                 pad: (o.pad.1, o.pad.0),
+                reach: o.reach,
             }),
             ..self.clone()
         }
@@ -583,6 +584,8 @@ pub(crate) struct RelLine {
     pub end: u32,
     pub page_break_after: bool,
     pub column_break_after: bool,
+    /// Automatic hyphenation (§17.15.1.10) ended the line inside a word.
+    pub hyphenated: bool,
     /// Notes referenced on this line.
     pub notes: Vec<NoteKey>,
 }
@@ -738,6 +741,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.label.hash(&mut h);
     if let Some(n) = inp.props.num.filter(|_| inp.label.is_some()) {
         crate::style::label_picture(inp.doc, n, 12.0).hash(&mut h);
+        crate::style::label_align(inp.doc, n).hash(&mut h);
     }
     inp.width.to_bits().hash(&mut h);
     inp.char_grid.bits().hash(&mut h);
@@ -761,7 +765,9 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
         .para
         .runs
         .iter()
-        .filter_map(|r| r.props.style.as_deref())
+        .map(|r| &r.props)
+        .chain(inp.props.mark_run.as_deref())
+        .filter_map(|p| p.style.as_deref())
         .collect();
     char_styles.sort_unstable();
     char_styles.dedup();
@@ -783,6 +789,8 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
             }
             o.pad.0.to_bits().hash(&mut h);
             o.pad.1.to_bits().hash(&mut h);
+            o.reach.0.to_bits().hash(&mut h);
+            o.reach.1.to_bits().hash(&mut h);
         }
     }
     // Page-dependent fields and note numbers only matter when present: the numbers
@@ -1330,7 +1338,7 @@ fn layout_uncached(
     let doc = inp.doc;
     let indent_left = props.indent_left.unwrap_or(Twips(0)).to_pt();
     let indent_right = props.indent_right.unwrap_or(Twips(0)).to_pt();
-    let first = props.indent_first_line.unwrap_or(Twips(0)).to_pt();
+    let mut first = props.indent_first_line.unwrap_or(Twips(0)).to_pt();
     // §17.3.1.6 bidi: in a right-to-left paragraph `left`/`right` (alignment, indents, tab
     // stops) are the logical start/end edges (start = right). Its lines are laid out from
     // the start edge and mirrored in step 4; the areas to flow around are mirrored here.
@@ -1662,8 +1670,30 @@ fn layout_uncached(
     // 2. Words at the break opportunities, then pieces.
     let mut words: Vec<Word> = Vec::new();
     if let Some((label, lrp, suffix)) = &inp.label {
-        let mut lstyle =
-            run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
+        // §17.3.1.29: the number looks as the paragraph mark does, where its level (§17.9.24)
+        // does not say otherwise, but for underline, shading and hidden text (measured, layout
+        // round 20: 17 properties). Small capitals do not reach it from anywhere.
+        let of_mark = props.mark_run.as_ref().map(|m| {
+            let m = RunProps {
+                underline: None,
+                underline_color: None,
+                underline_theme: None,
+                shading: None,
+                shading_theme: None,
+                shading_pattern: None,
+                hidden: None,
+                ..RunProps::clone(m)
+            };
+            run_props(doc, &base_run, &m)
+        });
+        let under = of_mark.as_ref().unwrap_or(&base_run);
+        let of_label = |own: &RunProps| RunProps {
+            small_caps: None,
+            // Its letters are never kerned (measured: 48 numbers in 4 fonts).
+            kern: None,
+            ..own.inherit(under)
+        };
+        let mut lstyle = run_style(doc, fonts, &of_label(lrp)).ok_or(LayoutError::NoFonts)?;
         lstyle.label = true;
         let picture = props
             .num
@@ -1678,7 +1708,7 @@ fn layout_uncached(
                 theme_h_ansi: None,
                 ..lrp.clone()
             };
-            lstyle = run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
+            lstyle = run_style(doc, fonts, &of_label(&lrp)).ok_or(LayoutError::NoFonts)?;
             lstyle.label = true;
         }
         let si = push_style(&mut styles, lstyle);
@@ -1697,12 +1727,56 @@ fn layout_uncached(
             pieces.extend(label_pieces(label, rtl, si, &styles, fonts));
         }
         match suffix.as_str() {
-            "space" => pieces.extend(label_pieces(" ", rtl, si, &styles, fonts)),
+            "space" => {
+                // In Arial when the level names no font, whatever the font of the number, on
+                // the line of the number (measured, layout round 20: 84 numbers).
+                let own = [
+                    &lrp.font,
+                    &lrp.font_h_ansi,
+                    &lrp.theme_ascii,
+                    &lrp.theme_h_ansi,
+                ];
+                let named = own.iter().any(|f| f.is_some());
+                let of_space = if named || label.is_empty() {
+                    si
+                } else {
+                    let rp = RunProps {
+                        font: Some("Arial".into()),
+                        font_h_ansi: None,
+                        theme_ascii: None,
+                        theme_h_ansi: None,
+                        ..of_label(lrp)
+                    };
+                    let mut st = run_style(doc, fonts, &rp).ok_or(LayoutError::NoFonts)?;
+                    st.label = true;
+                    push_style(&mut styles, st)
+                };
+                let space = label_pieces(" ", rtl, of_space, &styles, fonts);
+                pieces.extend(space.into_iter().map(|p| Piece { style: si, ..p }));
+            }
             "nothing" => {}
             _ => pieces.push(Piece {
                 level: u8::from(rtl),
                 ..special_piece(Kind::Tab, si, &styles, 0, true)
             }),
+        }
+        // §17.9.7 lvlJc: the number ends at the first line's indent or has its middle there, a
+        // space after it counted in; its tab may stop at the left indent the number ends at
+        // (measured, layout round 20: 252 numbers). Right-to-left paragraphs: not measured.
+        let part = match props.num.map(|n| crate::style::label_align(doc, n)) {
+            Some(Alignment::Right) if !rtl => 1.0,
+            Some(Alignment::Center) if !rtl => 0.5,
+            _ => 0.0,
+        };
+        if part > 0.0 {
+            let own = pieces.iter().filter(|p| p.kind != Kind::Tab);
+            let tab = pieces.last().is_some_and(|p| p.kind == Kind::Tab);
+            let slack = if tab && first == 0.0 && part > 0.5 {
+                0.02
+            } else {
+                0.0
+            };
+            first -= own.map(|p| p.width).sum::<f32>() * part + slack;
         }
         if !pieces.is_empty() {
             words.push(Word::new(pieces));
@@ -2396,6 +2470,14 @@ fn layout_uncached(
                 justify && space_count == 0 && auto <= 0.0 && start_x > line_left + 0.01;
             let offset = if last_tab.is_some() {
                 0.0
+            } else if inp.width >= MEASURE_WIDTH && inp.width < MEASURE_WIDTH + 1.0 {
+                // Only the width of the line counts: it starts at the left whatever its
+                // alignment.
+                if rtl {
+                    slack.max(0.0)
+                } else {
+                    0.0
+                }
             } else if lone_word_right {
                 slack
             } else {
@@ -2693,6 +2775,7 @@ fn layout_uncached(
             end,
             page_break_after: brk == Some(Kind::PageBreak),
             column_break_after: brk == Some(Kind::ColumnBreak),
+            hyphenated: hyph_lines.contains(&li),
             notes,
         });
     }
@@ -2722,11 +2805,17 @@ fn layout_uncached(
     })
 }
 
+/// Width of the box in which the natural width of a content is measured (columns sized by
+/// their content, vertical cells): nothing wraps in it, and no line is aligned to its far
+/// edge or its middle.
+pub(crate) const MEASURE_WIDTH: f32 = 19_000.0;
+
 /// Slack allowed when a word is tested against the line's room (points). The reference
 /// word processor moves a word down once it passes the right edge by 0.006 pt (black-box:
 /// a framed paragraph whose `hSpace` moves from 198 to 200 twips pushes the line's last
-/// word down), so only float rounding is tolerated here.
-const FIT_EPS: f32 = 0.003;
+/// word down), so only float rounding is tolerated here. Layout round 20: 252 lines whose
+/// room is a whole number of twips fit at +0.0000 pt and break from +0.0008 pt on.
+const FIT_EPS: f32 = 0.0005;
 
 /// Split `word` at an automatic hyphenation point (ECMA-376 Part 1, §17.15.1.10)
 /// so that its first part and a hyphen fit after `cur` in a line `max` wide: the
@@ -2781,23 +2870,41 @@ fn hyphenate(
     if h.no_caps && letters.bytes().all(|b| b.is_ascii_uppercase()) {
         return None;
     }
-    let mut parts = Vec::new();
-    for &at in &crate::hyphen::points(letters) {
+    // The line with the part of the word tried last; the parts are tried from the longest on,
+    // and the next shorter one is only measured when the decision needs it.
+    let mut trial = cur.to_vec();
+    let try_at = |at: usize, trial: &mut Vec<Piece>, fonts: &mut FontManager| {
         let (head, tail) = split_word(word, n_text, at, styles, fonts)?;
-        let last = head.pieces.last()?;
-        let hyphen = hyphen_piece(last, styles, fonts).width;
-        let mut trial = cur.to_vec();
+        let hyphen = hyphen_piece(head.pieces.last()?, styles, fonts).width;
+        trial.truncate(cur.len());
         trial.extend(head.pieces.iter().cloned());
-        let (_, ink) = position(&trial, start_x, tab);
-        parts.push((ink + hyphen, trial, head, tail));
-    }
-    while let Some((ink, trial, head, tail)) = parts.pop() {
-        let room = if !squeeze || cur.is_empty() {
-            max
-        } else if let Some((shorter, ..)) = parts.last() {
+        let (_, ink) = position(trial, start_x, tab);
+        Some((ink + hyphen, head, tail))
+    };
+    let points = crate::hyphen::points(letters);
+    let mut shorter = None;
+    for (i, &at) in points.iter().enumerate().rev() {
+        let (ink, head, tail) = match shorter.take() {
+            Some(part) => part,
+            None => try_at(at, &mut trial, fonts)?,
+        };
+        if ink <= max + 0.01 {
+            return Some((head, tail));
+        }
+        if !squeeze || cur.is_empty() {
+            continue;
+        }
+        let room = if i > 0 {
             // Kept when that narrows the spaces by at most half of what the next shorter
             // part would widen them.
-            max + (Inner::of(&trial).spaces(&trial).1 * 0.25).min(0.5 * (max - shorter).max(0.0))
+            let most = Inner::of(&trial).spaces(&trial).1 * 0.25;
+            if ink > max + most + 0.01 {
+                continue;
+            }
+            let next = try_at(points[i - 1], &mut trial, fonts)?;
+            let room = max + most.min(0.5 * (max - next.0).max(0.0));
+            shorter = Some(next);
+            room
         } else {
             max + squeeze_room(&trial, ink - ink0)
         };
@@ -3277,7 +3384,13 @@ fn next_stop(t: &TabCtx<'_>, x: f32) -> (f32, TabAlign) {
             best = Some((h, TabAlign::Left));
         }
     }
-    best.unwrap_or_else(|| (((x / t.default).floor() + 1.0) * t.default, TabAlign::Left))
+    // A stop the text reaches but for rounding is behind it, as with the stops above.
+    best.unwrap_or_else(|| {
+        (
+            (((x + 0.01) / t.default).floor() + 1.0) * t.default,
+            TabAlign::Left,
+        )
+    })
 }
 
 /// A stop that aligns text to its left, set past the right margin (see [`next_stop`]).
@@ -3754,7 +3867,9 @@ fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
     if n < 1.0 {
         return 0.0;
     }
-    room.min(C * last * n / (kept.max(0.0) + C * n))
+    // A line at the second limit stays (measured, layout round 20: Calibri 11 pt, 21 spaces,
+    // between 0.0005 and 0.003 pt over it; c above has that much room).
+    room.min(C * last * n / (kept.max(0.0) + C * n) + 0.0025)
 }
 
 /// Width of the sign at the end of `pieces` that may stand past the end of the line.

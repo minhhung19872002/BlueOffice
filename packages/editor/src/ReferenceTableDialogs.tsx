@@ -303,7 +303,7 @@ export function TableOfFiguresDialog({ run, onClose }: { run: Run; onClose: () =
           />
         </div>
       </div>
-      <DialogGroup title={t('toc.general')} className={own.rows}>
+      <DialogGroup title={t('toc.general')} className={`${own.rows} ${own.apart}`}>
         <FormatField value={format} onChange={setFormat} testId="figures-format" />
         <DialogField text={t('refDialogs.captionLabel')} width={84}>
           <select

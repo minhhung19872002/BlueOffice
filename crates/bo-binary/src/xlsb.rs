@@ -156,6 +156,8 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     let mut ctx = FormulaCtx::default();
     // (name, state, part name, chart sheet)
     let mut sheets: Vec<(String, u32, Option<String>, bool)> = Vec::new();
+    // iTabId of each: what slicers and timelines know a sheet by.
+    let mut ids: Vec<u32> = Vec::new();
     let mut raw_names: Vec<RawName> = Vec::new();
     let mut guard = crate::protect::BookProtection::default();
     let mut caches: Vec<(u32, String)> = Vec::new();
@@ -172,6 +174,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
                 let is_chart =
                     (rels.iter()).any(|r| r.id == rel_id && r.rel_type.ends_with("/chartsheet"));
                 sheets.push((name, hs, target_of(&rel_id), is_chart));
+                ids.push(u32_at(d, 4)?);
             }
             // BrtBeginPivotCacheID
             386 => {
@@ -248,6 +251,21 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         }
     }
 
+    if wb.slicers.caches(pkg, &wb_name).is_err() {
+        wb.lost.insert(Lost::Slicers);
+    }
+    for (i, (_, _, target, _)) in sheets.iter().enumerate() {
+        let Some(target) = target else {
+            continue;
+        };
+        if wb.slicers.sheet(pkg, i, target).is_err() {
+            wb.lost.insert(Lost::Slicers);
+        }
+    }
+    if rels.iter().any(|r| r.rel_type.ends_with("/connections")) {
+        wb.lost.insert(Lost::Connections);
+    }
+
     let sst: Vec<SharedText> = by_type("/sharedStrings")
         .map(|p| {
             records(&p.data)
@@ -267,7 +285,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     };
     let types = pkg.content_types().unwrap_or_default();
     let mut seen = HashSet::new();
-    for (name, state, target, is_chart) in sheets {
+    for ((name, state, target, is_chart), id) in sheets.into_iter().zip(ids) {
         let mut ws = Worksheet {
             name,
             hidden: state != 0,
@@ -323,6 +341,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             let rec = part.and_then(|p| records(&p.data).find(|r| r.typ == 651));
             ws.frame.props.tab_color = rec.and_then(|r| crate::xlsb_look::tab_color(r.data, 2));
         }
+        ws.frame.sheet_id = id;
         ws.frame.state = match state {
             0 => SheetState::Visible,
             2 => SheetState::VeryHidden,

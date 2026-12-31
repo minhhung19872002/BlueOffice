@@ -170,6 +170,11 @@ pub struct TextPatch {
     pub line: Text,
     /// Shadow behind the letters (§20.1.8.49 outerShdw).
     pub shadow: Option<bool>,
+    /// Typeface (§21.1.2.3.7 latin); `null` = that of the theme.
+    #[serde(deserialize_with = "nullable")]
+    pub font: Text,
+    /// Size in points (§21.1.2.3.2 defRPr@sz) of every text, the titles among them.
+    pub size: Option<f64>,
 }
 
 /// Data table (§21.2.2.54 dTable).
@@ -1027,6 +1032,21 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
         if let Some(on) = t.shadow {
             x.format.text_shadow = on;
         }
+        if let Some(face) = &t.font {
+            x.format.font_face = face.clone().filter(|f| !f.trim().is_empty());
+        }
+        if let Some(size) = t.size {
+            // ST_TextFontSize (§20.1.10.72).
+            if !(1.0..=4000.0).contains(&size) {
+                return Err("bad font size".into());
+            }
+            let size = Some((size * 100.0).round() as u32);
+            x.format.font_size = size;
+            x.format.title_size = size;
+            for a in [&mut x.axes.cat, &mut x.axes.val, &mut x.axes.val2] {
+                a.title_size = size;
+            }
+        }
     }
     if let Some(on) = patch.shadow {
         x.format.shadow = on;
@@ -1368,6 +1388,8 @@ pub fn info(c: &Chart) -> Value {
             "color": color_text(fmt.text_color.as_ref()),
             "line": color_text(fmt.text_line.as_ref()),
             "shadow": fmt.text_shadow,
+            "font": fmt.font_face,
+            "size": fmt.font_size.map(|s| f64::from(s) / 100.0),
         },
         "shadow": fmt.shadow,
         "dataTable": { "show": c.axes.data_table, "keys": !c.axes.table_no_keys },

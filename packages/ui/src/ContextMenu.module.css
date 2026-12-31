@@ -124,6 +124,10 @@
   opacity: 1;
 }
 
+.list:focus {
+  outline: none;
+}
+
 .search {
   box-sizing: border-box;
   display: block;

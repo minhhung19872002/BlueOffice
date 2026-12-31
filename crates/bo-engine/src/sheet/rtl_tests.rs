@@ -191,5 +191,5 @@ fn pages_start_at_the_right_margin() {
             .unwrap()
     };
     let (x, w) = band(&mut b);
-    assert!((x + w - (595.0 - 50.4)).abs() < 1e-2, "{x} {w}");
+    assert!((x + w - (595.0 - 50.4 - 0.48)).abs() < 1e-2, "{x} {w}");
 }

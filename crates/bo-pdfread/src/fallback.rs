@@ -25,15 +25,39 @@ fn mono_name(base: &str) -> bool {
 pub(crate) fn face_for(base: &str) -> usize {
     let b = base.to_ascii_lowercase();
     let serif = [
-        "times", "serif", "roman", "tinos", "georgia", "cambria", "garamond",
+        "times",
+        "serif",
+        "roman",
+        "tinos",
+        "georgia",
+        "cambria",
+        "garamond",
+        "nimbusrom",
+        "palatino",
+        "bookman",
+        "libertin",
+        "minion",
+        "cmr",
+        "cmbx",
+        "cmti",
+        "sfrm",
+        "sfbx",
+        "sfti",
     ]
     .iter()
     .any(|k| b.contains(k))
         && !b.contains("sans");
-    let bold = ["bold", "black", "heavy", "semibold", "demi"]
+    // TeX's names: NimbusRomNo9L-Medi and -ReguItal, CMBX10, CMTI10.
+    let bold = [
+        "bold", "black", "heavy", "semibold", "demi", "-medi", "cmbx", "sfbx",
+    ]
+    .iter()
+    .any(|k| b.contains(k))
+        && !b.contains("-medium");
+    let italic = ["italic", "oblique", "cmti", "sfti"]
         .iter()
-        .any(|k| b.contains(k));
-    let italic = b.contains("italic") || b.contains("oblique");
+        .any(|k| b.contains(k))
+        || b.ends_with("ital");
     let family = if mono_name(base) {
         MONO
     } else if serif {

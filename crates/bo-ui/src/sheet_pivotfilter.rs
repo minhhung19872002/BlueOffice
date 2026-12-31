@@ -155,9 +155,11 @@ impl SheetWindow {
             }
             None
         })?;
-        let [_, top, right, bottom] = self.view.cell_box(r, c)?;
-        let size = (bottom - top - 3.0).clamp(8.0 * self.scale, 16.0 * self.scale);
-        (x >= right - size - 2.0).then_some((sheet, index, field))
+        let cell = self.view.cell_box(r, c)?;
+        let size = (cell[3] - cell[1] - 3.0).clamp(8.0 * self.scale, 16.0 * self.scale);
+        self.view
+            .at_cell_end(x, cell, size)
+            .then_some((sheet, index, field))
     }
 
     /// The cell whose + / − button of a pivot item is under (`x`, `y`).
@@ -174,10 +176,14 @@ impl SheetWindow {
             .into_iter()
             .find(|b| (b.0, b.1) == (r, c))?
             .2 as f32;
-        let from = self.view.cell_box(r, c)?[0];
+        let cell = self.view.cell_box(r, c)?;
         // The button is 6.6 pt wide; a little beside it counts too.
-        let point = self.scale * self.view.zoom() * 96.0 / 72.0;
-        let at = (x - from) / point;
+        let into = if self.view.rtl() {
+            cell[2] - x
+        } else {
+            x - cell[0]
+        };
+        let at = into / self.view.cell_point(r, c);
         (at >= left - 1.8 && at <= left + 8.4).then_some((r, c))
     }
 
@@ -277,7 +283,12 @@ impl SheetWindow {
             pivot: true,
         };
         let [_, _, w, h] = drop.rect();
-        let x = cell[0].max(2.0 * k).min(self.size.0 - w - 2.0 * k).max(0.0);
+        let x = if self.view.rtl() {
+            cell[2] - w
+        } else {
+            cell[0]
+        };
+        let x = x.max(2.0 * k).min(self.size.0 - w - 2.0 * k).max(0.0);
         let mut y = cell[3] + 1.0;
         if y + h > self.size.1 {
             y = (self.size.1 - h).max(0.0);

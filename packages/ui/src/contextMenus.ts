@@ -443,7 +443,8 @@ export const SLIDE_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
     'table.insertRowBelow',
   ],
   'menu.tableDelete': ['table.deleteCols', 'table.deleteRows', 'table.deleteTable'],
-  'menu.tableSelect': ['table.select.table', 'table.select.column', 'table.select.row'],
+  'menu.chartData': ['chart.edit', 'chart.selectData'],
+  'menu.changePicture': ['picture.change', 'picture.changeClipboard', 'picture.changeIcon'],
 };
 
 /** Commands of the BlueSlide menus that are about some objects only: left out where they
@@ -455,10 +456,9 @@ export const SLIDE_MENU_OPTIONAL: ReadonlySet<string> = new Set([
   'shape.editText',
   'shape.editPoints',
   'shape.setDefault',
-  'slide.pasteKeep',
 ]);
 
-const SLIDE_PASTE = [...CLIPBOARD, 'edit.pasteOptions'] as const;
+const SLIDE_PASTE = CLIPBOARD;
 const SLIDE_ORDER = ['menu.group', 'menu.front', 'menu.back'] as const;
 
 export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
@@ -477,9 +477,6 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'shape.savePicture',
     '-',
     'review.translate',
-    '-',
-    'format.fill',
-    'format.line',
     '-',
     'format.altText',
     'shape.setDefault',
@@ -509,7 +506,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
   picture: [
     ...SLIDE_PASTE,
     '-',
-    'picture.change',
+    'menu.changePicture',
     '-',
     ...SLIDE_ORDER,
     ...SLIDE_LINKS,
@@ -538,7 +535,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'table.merge',
     'table.split',
     '-',
-    'menu.tableSelect',
+    'table.select.table',
     '-',
     'format.altText',
     'format.objectPane',
@@ -550,9 +547,10 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     '-',
     'chart.reset',
     '-',
+    'chart.font',
     'chart.changeType',
     'chart.saveTemplate',
-    'chart.edit',
+    'menu.chartData',
     '-',
     ...SLIDE_ORDER,
     '-',
@@ -568,7 +566,8 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'slide.cut',
     'slide.copy',
     'slide.paste',
-    'slide.pasteKeep',
+    '-',
+    'slide.selectAll',
     '-',
     'slide.new',
     'slide.duplicate',
@@ -600,7 +599,6 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
   ],
   canvas: [
     'edit.paste',
-    'edit.pasteOptions',
     '-',
     'slide.new',
     'slide.duplicate',

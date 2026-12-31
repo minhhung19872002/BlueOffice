@@ -94,20 +94,6 @@ pub fn fmt_number(v: f64) -> String {
     }
 }
 
-/// Quote a sheet name if needed (`'My Sheet'!A1`).
-fn sheet_ref(name: &str) -> String {
-    let simple = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-        && !name.starts_with(|c: char| c.is_ascii_digit());
-    if simple {
-        name.to_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "''"))
-    }
-}
-
 /// One cell reference with its relative flags (`ColRelU` / `ColRelShort`:
 /// bit 14 = column relative, bit 15 = row relative).
 fn cell_ref(row: u32, col_field: u16) -> String {
@@ -192,18 +178,18 @@ impl FormulaCtx {
             let (a, b) = (name(first)?, name(last)?);
             let book = format!("[{n}]{a}");
             return Some(if first == last {
-                format!("{}!", sheet_ref(&book))
+                format!("{}!", bo_formula::quote_sheet(&book))
             } else {
-                format!("{}!", sheet_ref(&format!("{book}:{b}")))
+                format!("{}!", bo_formula::quote_sheets(&book, Some(b)))
             });
         }
         let name = |i: i32| self.sheet_names.get(usize::try_from(i).ok()?).cloned();
         let a = name(first)?;
         if last == first {
-            Some(format!("{}!", sheet_ref(&a)))
+            Some(format!("{}!", bo_formula::quote_sheet(&a)))
         } else {
             let b = name(last)?;
-            Some(format!("{}!", sheet_ref(&format!("{a}:{b}"))))
+            Some(format!("{}!", bo_formula::quote_sheets(&a, Some(&b))))
         }
     }
 

@@ -3,7 +3,7 @@
 //! Expected values are derived by hand from the inputs.
 
 use super::*;
-use bo_model::sheet::{Comment, TextRun};
+use bo_model::sheet::{Chart, Comment, TextRun};
 use serde_json::{json, Value};
 
 fn engine() -> SheetEngine {
@@ -164,6 +164,67 @@ fn titles_repeat_and_print_areas_start_new_pages() {
     assert!(has_text(&pages[1], "r12c2") && !has_text(&pages[1], "r1c1"));
 }
 
+/// Measured black-box: a chart whose right edge is the left edge of K reaches the page of K, one
+/// that ends inside J does not.
+#[test]
+fn a_chart_that_ends_between_two_cells_reaches_the_second() {
+    let mut e = filled(1, 1);
+    let geom = e.geometry(0).unwrap().clone();
+    let mut wb = e.workbook().unwrap().clone();
+    wb.sheets[0].charts.push(Chart {
+        from: CellRef::new(2, 3),
+        to: Some(CellRef::new(15, 10)),
+        ..Chart::default()
+    });
+    let last = |wb: &Workbook| print_areas(wb, 0, &wb.sheets[0], &geom)[0].last;
+    assert_eq!(last(&wb), CellRef::new(15, 10));
+    let chart = &mut wb.sheets[0].charts[0];
+    chart.to = Some(CellRef::new(14, 9));
+    chart.to_off = (100_000, 100_000);
+    assert_eq!(last(&wb), CellRef::new(14, 9));
+}
+
+/// Measured black-box in the reference's PDF files (Letter, columns A:J and 47 rows a page).
+#[test]
+fn blank_pages_at_the_end_are_not_printed() {
+    let pages = |cells: &str, setup: Value| {
+        let mut e = engine();
+        run(
+            &mut e,
+            json!({ "cmd": "setPageSetup", "sheet": 0, "paperSize": 1 }),
+        );
+        run(&mut e, setup);
+        let at = |a: &str| CellRange::parse(a).unwrap().first;
+        let inputs: Vec<_> = (cells.split(' ').map(at))
+            .map(|c| (c.row, c.col, "1".to_owned()))
+            .collect();
+        e.set_inputs(0, &inputs).unwrap();
+        e.print_pages(0).unwrap().len()
+    };
+    let down = json!({ "cmd": "setPageSetup", "sheet": 0, "pageOrder": "downThenOver" });
+    let over = json!({ "cmd": "setPageSetup", "sheet": 0, "pageOrder": "overThenDown" });
+    for (cells, a, b) in [
+        ("A1 A60", 2, 2),
+        ("A1 A60 L1", 3, 3),
+        ("A1 A60 L60", 4, 4),
+        ("A1 A110 L1", 4, 5),
+        ("A1 A110 L60", 5, 5),
+        ("L60", 4, 4),
+        ("A1 V110", 9, 9),
+        ("A110 V1", 7, 7),
+        ("A110 L60 V1", 7, 7),
+    ] {
+        assert_eq!(pages(cells, down.clone()), a, "{cells}, down first");
+        assert_eq!(pages(cells, over.clone()), b, "{cells}, over first");
+    }
+    // Asked for, or with titles on them, they are printed.
+    let area = json!({ "cmd": "setPageSetup", "sheet": 0,
+        "printAreas": [{ "r0": 0, "c0": 0, "r1": 59, "c1": 11 }] });
+    assert_eq!(pages("A1 A60 L1", area), 4);
+    let titles = json!({ "cmd": "setPageSetup", "sheet": 0, "titleRows": [0, 0] });
+    assert_eq!(pages("A1 A60 L1", titles), 4);
+}
+
 #[test]
 fn header_footer_codes_with_fixed_clock() {
     let mut e = filled(120, 1);
@@ -304,9 +365,9 @@ fn centring_on_page() {
             _ => None,
         })
         .unwrap();
-    // A4 595 × 842 pt; margins 50.4 / 50.4 / 54 / 54 pt.
-    let x = 50.4 + (595.0 - 100.8 - w) / 2.0;
-    let y = 54.0 + (842.0 - 108.0 - h) / 2.0;
+    // A4 595 × 842 pt; margins 50.4 / 50.4 / 54 / 54 pt; 0.36 pt before the middle (measured).
+    let x = 50.4 + (595.0 - 100.8 - w) / 2.0 - 0.36;
+    let y = 54.0 + (842.0 - 108.0 - h) / 2.0 - 0.36;
     assert!((f64::from(m[4]) - x).abs() < 1e-2, "{} vs {x}", m[4]);
     assert!((f64::from(m[5]) - y).abs() < 1e-2, "{} vs {y}", m[5]);
 }

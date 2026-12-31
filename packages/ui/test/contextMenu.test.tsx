@@ -244,4 +244,33 @@ describe('ContextMenu', () => {
     expect(behind).toHaveBeenCalledTimes(1);
     window.removeEventListener('keydown', behind);
   });
+
+  it('opened with the pointer nothing is chosen until a key; the menu has the focus', () => {
+    fireEvent.pointerDown(document.body);
+    const items = ['Cut', 'Copy', 'Paste'].map((label) => ({
+      id: label,
+      label,
+      onSelect: vi.fn(),
+    }));
+    const open = () =>
+      render(<ContextMenu x={1} y={1} items={items} label="Menu" onClose={vi.fn()} />);
+    open();
+    const menu = screen.getByRole('menu');
+    expect(document.activeElement).toBe(menu);
+    expect(menu.querySelector('[data-active]')).toBeNull();
+    fireEvent.keyDown(menu, { key: 'Enter' });
+    expect(items[0]!.onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toContain('Cut');
+    cleanup();
+    fireEvent.pointerDown(document.body);
+    open();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toContain('Paste');
+    cleanup();
+    // By key: the first entry.
+    fireEvent.keyDown(document.body, { key: 'F10', shiftKey: true });
+    open();
+    expect(document.activeElement?.textContent).toContain('Cut');
+  });
 });

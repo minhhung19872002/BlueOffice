@@ -191,7 +191,7 @@ fn saved_link_values_are_read_and_used() {
     assert_eq!(value(&e, "A6"), CellValue::Number(107.0));
     assert_eq!(
         formula(&e, "A6").as_deref(),
-        Some("'[1]Bảng giá'!B2+'[2]S'!A1")
+        Some("'[1]Bảng giá'!B2+[2]S!A1")
     );
     // Saved untouched, the link part is the same bytes.
     let out = e.save("xlsx", 0).unwrap();
@@ -257,7 +257,7 @@ fn break_link_keeps_values_and_renumbers() {
     assert_eq!(formula(&e, "A1"), None);
     assert_eq!(value(&e, "A1"), CellValue::Number(200.0));
     assert_eq!(value(&e, "A2"), CellValue::Number(350.0));
-    assert_eq!(formula(&e, "A3").as_deref(), Some("'[1]S'!A1"));
+    assert_eq!(formula(&e, "A3").as_deref(), Some("[1]S!A1"));
     assert_eq!(value(&e, "A3"), CellValue::Number(7.0));
     assert_eq!(formula(&e, "A4").as_deref(), Some("1+2"));
     let wb = e.workbook().unwrap();

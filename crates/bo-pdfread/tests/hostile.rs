@@ -98,7 +98,7 @@ fn exercise(bytes: Vec<u8>) -> bool {
     step("page objects");
     let _ = d.page_objects(0);
     step("text blocks");
-    let _ = d.styled_blocks(0);
+    let _ = d.page_objects(0).map(|o| bo_pdfread::text_blocks(&o));
     step("comment");
     let _ = d.add_annotation(&NewAnnot {
         kind: AnnotKind::Highlight,
@@ -977,7 +977,11 @@ fn mutated_files() {
 #[test]
 #[ignore = "takes twenty minutes"]
 fn mutated_files_for_long() {
-    mutated(60, Duration::from_mins(20));
+    // Other files on every run; the name of a file that fails has its round.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let from = now.map_or(60, |t| t.as_secs());
+    println!("from round {from}");
+    mutated(from, Duration::from_mins(20));
 }
 
 /// Mutations from round `from` on, until `BO_PDF_FUZZ` rounds or `time` have passed.
@@ -988,7 +992,7 @@ fn mutated(from: u64, time: Duration) {
     let rounds = std::env::var("BO_PDF_FUZZ")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(if from == 0 { 60_u64 } else { 1_000_000 });
+        .unwrap_or(if from == 0 { 60_u64 } else { u64::MAX });
     let start = Instant::now();
     let mut files = 0;
     let mut bad = Vec::new();

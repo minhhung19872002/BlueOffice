@@ -518,9 +518,21 @@ pub fn custom_look(
             apply.push((corner_last, [row, row, col, col]));
         }
     }
+    compose(style, &apply, (row, col), theme)
+}
+
+/// The look of a cell under the elements `apply` of `style`, from the lowest to the highest,
+/// each with the area (first row, last row, first column, last column) its outer lines are at.
+pub(crate) fn compose(
+    style: &TableStyleParts,
+    apply: &[(&str, [u32; 4])],
+    (row, col): (u32, u32),
+    theme: Option<&ThemeColors>,
+) -> Option<Look> {
     let mut l = Look::default();
-    for (kind, [r0, r1, c0, c1]) in apply {
-        let Some(d) = el(kind).and_then(|e| e.dxf.as_ref()) else {
+    for (kind, [r0, r1, c0, c1]) in apply.iter().copied() {
+        let Some(d) = (style.elements.iter().find(|e| e.kind == kind)).and_then(|e| e.dxf.as_ref())
+        else {
             continue;
         };
         if let Some(f) = &d.fill {
@@ -565,7 +577,7 @@ pub fn look_in(wb: &Workbook, t: &Table, row: u32, col: u32) -> Option<Look> {
         .styles
         .table_styles
         .iter()
-        .find(|s| s.name.to_lowercase() == name.to_lowercase())
+        .find(|s| !s.pivot_only && s.name.to_lowercase() == name.to_lowercase())
     {
         return custom_look(s, t, row, col, wb.theme.as_ref());
     }
@@ -939,6 +951,7 @@ mod tests {
         let style = TableStyleParts {
             name: "Mine".into(),
             pivot: false,
+            pivot_only: false,
             elements: vec![
                 el(
                     "wholeTable",
@@ -994,6 +1007,9 @@ mod tests {
         // The workbook's own style wins over the name lookup of built-in styles.
         let mut wb = Workbook::default();
         wb.styles.table_styles.push(style);
-        assert_eq!(look_in(&wb, &t, 1, 2), Some(h));
+        assert_eq!(look_in(&wb, &t, 1, 2), Some(h.clone()));
+        // One for reports alone is not a style of tables.
+        wb.styles.table_styles[0].pivot_only = true;
+        assert_ne!(look_in(&wb, &t, 1, 2), Some(h));
     }
 }

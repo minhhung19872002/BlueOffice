@@ -57,8 +57,8 @@ pub struct CellMove {
     pub only_cells: bool,
 }
 
-/// Rewrites formula references after a structural change.
-pub trait FormulaAdjuster {
+/// Rewrites formula references after a structural change (several formulas at a time).
+pub trait FormulaAdjuster: Sync {
     /// Return the new text of `formula` (without `=`) located on sheet
     /// `host_sheet` (`None` for workbook-scope names), or `None` to keep it.
     fn adjust(
@@ -81,6 +81,11 @@ pub trait FormulaAdjuster {
     ) -> Option<String> {
         let _ = (formula, host_sheet, change, band);
         None
+    }
+
+    /// [`FormulaAdjuster::translate`] of one formula over many distances.
+    fn copies<'a>(&'a self, formula: &'a str) -> Box<dyn Fn(i64, i64) -> Option<String> + 'a> {
+        Box::new(move |rows, cols| self.translate(formula, rows, cols))
     }
 
     /// [`FormulaAdjuster::adjust`] for many single rows of `sheet` inserted / deleted at

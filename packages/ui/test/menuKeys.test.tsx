@@ -64,9 +64,10 @@ describe('access keys', () => {
           submenu: [entry('forward', 'Bring Forward', { onSelect: pick })],
         }),
       ],
-      { front: 'r', forward: 'f' },
+      { front: 'Fr', forward: 'f' },
     );
     show(items);
+    expect(document.querySelector('u')?.previousSibling?.textContent).toBe('Bring to F');
     key('r');
     key('f');
     expect(pick).toHaveBeenCalledTimes(1);

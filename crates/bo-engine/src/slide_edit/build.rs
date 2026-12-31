@@ -87,7 +87,7 @@ pub fn paragraphs(text: &str, ppr: &str, rpr_attrs: &str) -> String {
 /// Preset shape with the theme's default shape style (§19.3.1.46 style:
 /// line = accent1 shaded, fill = accent1, text = lt1, minor font).
 pub fn preset_shape(id: u32, preset: &str, x: f64, y: f64, w: f64, h: f64) -> Option<ShapeNode> {
-    let name = format!("{preset} {id}");
+    let name = super::shape_names::numbered(preset, id);
     node(&format!(
         concat!(
             r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"#,

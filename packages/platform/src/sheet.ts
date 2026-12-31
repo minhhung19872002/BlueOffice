@@ -302,6 +302,8 @@ export interface SheetView {
  */
 export type SheetSaveFormat =
   | 'xlsx'
+  /** An `.xlsx` that remembers what the opened `.xls` / `.xlsb` has more (AutoRecover). */
+  | 'recovery'
   | 'csv'
   | 'ods'
   | 'html'
@@ -1681,9 +1683,22 @@ export type SheetCommand =
   /** Pictures, shapes, groups and charts in one step. */
   | ({ cmd: 'deleteObjects'; sheet: number } & SheetObjects)
   /** Objects for a clipboard (answer: `{ data, text }`); `cut` takes them away. */
-  | ({ cmd: 'copyShapes'; sheet: number; cut?: boolean } & SheetObjects)
+  | ({
+      cmd: 'copyShapes';
+      sheet: number;
+      cut?: boolean;
+      /** The file they are of: what charts need in another workbook goes along. */
+      name?: string;
+    } & SheetObjects)
   /** Copied objects at cell `at` or where they were (answer: `SheetObjects`). */
-  | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
+  | {
+      cmd: 'pasteShapes';
+      sheet: number;
+      data: string;
+      at?: [number, number];
+      /** They are of another workbook: charts read that one as a link. */
+      foreign?: boolean;
+    }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
   /** Answer: `SheetEquations`; without `index` the ready-made ones only. */
@@ -2879,7 +2894,11 @@ export interface SheetHost {
     r1: number,
     c1: number,
   ): Promise<ScreenRect | null>;
-  contentSize(sheet: number): Promise<[number, number]>;
+  /**
+   * Width and height of the used area for the scroll bars. A third number other than 0: rows
+   * below the window are not fitted to their text yet, each call does some more of them.
+   */
+  contentSize(sheet: number): Promise<[number, number, number?]>;
   cell(sheet: number, row: number, col: number): Promise<CellDetails>;
   /** Sets inputs as one undo step. */
   setInputs(sheet: number, cells: [number, number, string][]): Promise<void>;
@@ -3024,7 +3043,7 @@ export class RpcSheetHost implements SheetHost {
     return this.call<ScreenRect | null>('rangeRect', ...v(view), r0, c0, r1, c1);
   }
   contentSize(sheet: number) {
-    return this.call<[number, number]>('contentSize', sheet);
+    return this.call<[number, number, number?]>('contentSize', sheet);
   }
   cell(sheet: number, row: number, col: number) {
     return this.call<CellDetails>('cell', sheet, row, col);

@@ -160,3 +160,43 @@ fn rotated_45_degrees_in_a_cell() {
     let m = g.matrix();
     assert!(close(m[0], s) && close(m[1], -s) && close(m[2], s) && close(m[3], s));
 }
+
+/// Starts of printed lines from the bottom left corner of their cells of 50.17 x 60.48 and
+/// 50.17 x 50.29 pt, Calibri 11 (ascent 10.47, descent 2.95; "Text2" 24.95 pt, "Ab" 12.19 pt).
+// source: black-box measurement of printed pages
+#[test]
+fn slanted_lines_stand_where_the_reference_has_them() {
+    use Place::{Center, End, Start};
+    let (text, ab) = ((24.95, 60.48), (12.19, 50.29));
+    for ((w, tall), deg, h, v, leaning, x, y) in [
+        (text, 45.0, Start, End, true, 20.77, 2.16),
+        (text, 30.0, Start, End, true, 30.01, 2.16),
+        (text, 60.0, Start, End, true, 16.57, 2.04),
+        (text, 15.0, Start, End, true, 57.73, 2.04),
+        (text, 75.0, Start, End, true, 14.41, 2.26),
+        (text, -45.0, End, End, true, 12.37, 19.92),
+        (ab, 45.0, Start, Center, true, 35.53, 16.93),
+        (ab, 45.0, Start, Start, true, 50.17, 31.58),
+        (ab, 45.0, Center, End, true, 33.85, 2.16),
+        (ab, 45.0, End, End, true, 46.93, 2.16),
+        (ab, 30.0, Start, Center, true, 56.17, 17.29),
+        ((13.43, 60.48), 45.0, Start, End, false, 10.45, 2.16),
+        ((13.43, 60.48), 30.0, Start, End, false, 8.17, 2.16),
+        ((13.43, 60.48), 60.0, Start, End, false, 12.37, 2.04),
+        ((13.43, 60.48), 75.0, Start, End, false, 13.45, 2.26),
+    ] {
+        let rect = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 50.17,
+            h: tall,
+        };
+        let line = RotatedLine::slanted(rect, w, 10.47, 2.95, deg, h, v, 0.0, leaning);
+        let at = line.baseline_start();
+        let off = (at.0 - x, tall - at.1 - y);
+        assert!(
+            off.0.abs() < 1.3 && off.1.abs() < 0.5,
+            "{deg} {h:?} {v:?} {leaning}: {off:?}"
+        );
+    }
+}

@@ -697,23 +697,6 @@ fn columns(_ctx: &mut Ctx, args: &[Value]) -> R {
     }
 }
 
-fn quote_sheet(name: &str) -> String {
-    // An external-book prefix `[Book1]` does not by itself require quotes.
-    let bare = match name.strip_prefix('[').and_then(|r| r.split_once(']')) {
-        Some((book, sheet)) if !book.is_empty() && !sheet.is_empty() => sheet,
-        _ => name,
-    };
-    if bare
-        .chars()
-        .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-        && !bare.starts_with(|c: char| c.is_ascii_digit())
-    {
-        name.to_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "''"))
-    }
-}
-
 fn address(ctx: &mut Ctx, args: &[Value]) -> R {
     let r = ctx.num(&args[0])?.trunc();
     let c = ctx.num(&args[1])?.trunc();
@@ -737,7 +720,7 @@ fn address(ctx: &mut Ctx, args: &[Value]) -> R {
     if let Some(v) = args.get(4) {
         if !matches!(v, Value::Empty) {
             let sheet = ctx.text(v)?;
-            out.push_str(&quote_sheet(&sheet));
+            out.push_str(&crate::quote_sheet(&sheet));
             out.push('!');
         }
     }

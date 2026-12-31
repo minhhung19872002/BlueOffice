@@ -155,10 +155,19 @@ fn columns_and_rows_fit_text_in_several_fonts() {
 
 fn drawn(wb: &Workbook, paper: bool) -> Vec<(String, f32, f32, Rgba, u32)> {
     let mut fonts = fonts();
-    let geom =
-        SheetGeometry::for_display(&wb.sheets[0], &wb.styles, &mut fonts, PPP, paper, &|c| {
-            c.value.as_text().unwrap_or_default()
-        });
+    let geom = SheetGeometry::for_display(
+        &wb.sheets[0],
+        &wb.styles,
+        &mut fonts,
+        PPP,
+        &|c| c.value.as_text().unwrap_or_default(),
+        &mut crate::geometry::RowFits::default(),
+    );
+    let geom = if paper {
+        geom.for_print(&wb.sheets[0], &wb.styles, &mut fonts)
+    } else {
+        geom
+    };
     let view = Viewport::new(400.0, 200.0);
     let opts = RenderOptions {
         paper,
@@ -219,5 +228,43 @@ fn italic_text_gets_room_for_its_lean() {
         let font = wb.styles.xf(style).unwrap().font_id as usize;
         wb.styles.fonts[font].italic = true;
         assert_eq!(fitted(&wb, 100.0).0, px, "{size} pt");
+    }
+}
+
+/// Turned text takes all its parts, as high as the largest (measured black-box, in points; ours
+/// fits turned text on the fractional widths of the fonts, up to two points off).
+// source: ECMA-376 Part 1, §18.8.1 textRotation, §18.4.4 r
+#[test]
+fn turned_text_in_several_fonts_is_fitted_in_them() {
+    let small: [(&str, &str); 3] = [("Small", "b"), (" and ", ""), ("large", "")];
+    let large: [(&str, &str); 3] = [("Small", "b"), (" and ", ""), ("large", "20")];
+    for (runs, turn, want) in [
+        (&small, 45, (63.0, 60.6)),
+        (&large, 45, (85.2, 82.2)),
+        (&small, 90, (19.2, 73.2)),
+        (&large, 90, (30.6, 93.0)),
+        (&small, 180, (19.2, 73.2)),
+        (&small, 30, (71.4, 49.2)),
+        (&large, 30, (94.2, 68.4)),
+    ] {
+        let mut wb = book(11.0, false, runs);
+        let old = wb.sheets[0].cells[&(0, 0)].style;
+        let font_id = wb.styles.xf(old).unwrap().font_id;
+        let style = wb.styles.add_xf(CellXf {
+            font_id,
+            alignment: Some(CellAlignment {
+                text_rotation: Some(turn),
+                ..CellAlignment::default()
+            }),
+            ..CellXf::default()
+        });
+        wb.sheets[0].cells.get_mut(&(0, 0)).unwrap().style = style;
+        let (w, h) = fitted(&wb, 100.0);
+        let got = (w / PPP, h / PPP);
+        assert!(
+            (got.0 - want.0).abs() < 2.5 && (got.1 - want.1).abs() < 2.5,
+            "{turn} {}: {got:?} for {want:?}",
+            runs[2].1
+        );
     }
 }

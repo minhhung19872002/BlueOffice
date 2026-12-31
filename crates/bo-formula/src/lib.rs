@@ -44,6 +44,7 @@ pub mod provider;
 mod rangeindex;
 pub mod reference;
 mod relocate;
+mod sheet_name;
 mod shift;
 mod simple;
 pub mod stat;
@@ -78,6 +79,7 @@ pub use provider::{
 };
 pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
 pub use relocate::{adjust_for_move, adjust_moved_formula, transpose_refs, MovedBlock, Transposed};
+pub use sheet_name::{needs_quotes, quote_sheet, quote_sheets};
 pub use shift::{
     adjust_for_band_change, adjust_for_change, adjust_for_row_set, offset_relative, RowSet,
     StructuralChange,

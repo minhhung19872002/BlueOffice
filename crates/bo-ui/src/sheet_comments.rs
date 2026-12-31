@@ -137,18 +137,21 @@ impl SheetWindow {
             let Some([cx, cy, cw, _]) = self.view.cell_rect(card.cell.0, card.cell.1) else {
                 continue;
             };
-            let corner = (cx + cw, cy);
-            let (x, y) = (
-                (corner.0 + 15.0 * k).round(),
-                (corner.1 - 8.0 * k).round().max(fy),
-            );
+            let rtl = self.view.rtl();
+            let corner = (if rtl { cx } else { cx + cw }, cy);
+            let y = (corner.1 - 8.0 * k).round().max(fy);
             let n = card.lines.len() + usize::from(!card.author.is_empty());
             let w = (193.0 * k).round();
+            let x = if rtl {
+                (corner.0 - 15.0 * k).round() - w
+            } else {
+                (corner.0 + 15.0 * k).round()
+            };
             let h = ((n as f32 * line + 12.0 * k).max(119.0 * k)).round();
             p.path(
                 &[
                     PathSeg::M(corner.0 - 1.0, corner.1 + 1.0),
-                    PathSeg::L(x, y + 6.0 * k),
+                    PathSeg::L(if rtl { x + w } else { x }, y + 6.0 * k),
                 ],
                 None,
                 Some((CARD_EDGE, 1.0)),

@@ -204,6 +204,43 @@ pub fn group_shapes(xml: &[u8], part: &str, (w, h): (i64, i64)) -> Option<Vec<Sh
     }))])
 }
 
+/// The text of a grouped shape in a document keeps its insets (§21.1.2.1.1 bodyPr) from the inner
+/// edge of the outline, as that of a shape of its own does: half the line width more on each side
+/// (measured, layout round 20).
+pub fn inside_outlines(nodes: &mut [ShapeNode], theme: Option<&bo_model::slide::Theme>) {
+    use bo_model::slide::Fill;
+    for node in nodes {
+        match node {
+            ShapeNode::Group(g) => inside_outlines(&mut g.children, theme),
+            ShapeNode::Shape(s) => {
+                let own = s.props.line.as_ref();
+                // §20.1.4.2.19 lnRef: the line of the theme where the shape has none of its own.
+                let styled = s
+                    .style
+                    .as_ref()
+                    .and_then(|st| (st.ln_ref.idx as usize).checked_sub(1))
+                    .and_then(|i| theme?.formats.line_styles.get(i));
+                let fill = own.and_then(|l| l.fill.as_ref());
+                let drawn = fill.map_or(styled.is_some(), |f| *f != Fill::None);
+                let width = own.and_then(|l| l.w).or(styled.and_then(|l| l.w));
+                let half = if drawn {
+                    width.unwrap_or(9_525).max(0) / 2
+                } else {
+                    0
+                };
+                if let Some(t) = s.text.as_mut().filter(|_| half > 0) {
+                    let b = &mut t.body_pr;
+                    b.l_ins = Some(b.l_ins.unwrap_or(91_440) + half);
+                    b.r_ins = Some(b.r_ins.unwrap_or(91_440) + half);
+                    b.t_ins = Some(b.t_ins.unwrap_or(45_720) + half);
+                    b.b_ins = Some(b.b_ins.unwrap_or(45_720) + half);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Whether a shape turned by `rot` (60 000ths of a degree) stands more than it lies: the anchor
 /// of such an object is the box it has turned by a right angle.
 #[must_use]

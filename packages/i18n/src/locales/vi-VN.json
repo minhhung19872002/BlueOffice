@@ -1174,6 +1174,7 @@
       "fromText": "Đổi văn bản thành bảng…",
       "draw": "Vẽ bảng",
       "textDirection": "Xoay chữ",
+      "textDirectionDialog": "Hướng chữ…",
       "wrap": "Cho chữ bao quanh bảng",
       "modifyStyle": "Sửa kiểu bảng",
       "newStyle": "Kiểu bảng mới",
@@ -8039,7 +8040,7 @@
     "short": "Trích dẫn rút gọn",
     "category": "Nhóm:",
     "toaTitle": "Bảng trích dẫn pháp lý",
-    "allCategories": "Tất cả các nhóm",
+    "allCategories": "Tất cả",
     "passim": "Ghi “passim” khi có từ năm trang trở lên",
     "categoryHeadings": "Tiêu đề nhóm",
     "convertTitle": "Chuyển đổi chú thích",
@@ -8075,7 +8076,20 @@
       "sub1": "đối chiếu",
       "sub2": "thu hồi",
       "third": "Cước phí"
-    }
+    },
+    "keepFormat": "Giữ định dạng gốc",
+    "type": "Kiểu:",
+    "tables": "Các bảng",
+    "tabs": {
+      "index": "Chỉ mục",
+      "toc": "Mục lục",
+      "figures": "Mục lục hình/bảng",
+      "toa": "Bảng trích dẫn pháp lý"
+    },
+    "figuresOptions": "Tùy chọn mục lục hình/bảng",
+    "figuresFrom": "Lập mục lục hình/bảng từ:",
+    "fromStyle": "Kiểu:",
+    "styleName": "Kiểu"
   },
   "tableDesign": {
     "tab": "Thiết kế bảng",
@@ -10899,7 +10913,6 @@
     "references_goToNote": "Đi tới cước chú",
     "references_goToEndnote": "Đi tới chú thích cuối",
     "insert_dropCap": "Chữ hoa đầu đoạn…",
-    "table_textDirection": "Hướng chữ",
     "format_bordersDialog": "Viền và tô nền…",
     "review_reopenComment": "Mở lại chú thích",
     "menu_tableSelect": "Chọn",
@@ -20247,6 +20260,16 @@
     "oddPage": "Trang lẻ",
     "oddPageHint": "Bắt đầu section mới ở trang lẻ kế tiếp."
   },
+  "cellDirection": {
+    "title": "Hướng chữ - Ô của bảng",
+    "orientation": "Hướng",
+    "preview": "Xem trước",
+    "text": "Chữ",
+    "across": "Nằm ngang",
+    "btLr": "Từ dưới lên",
+    "tbRl": "Từ trên xuống",
+    "sample": "Dòng chữ này cho thấy hướng của chữ trong ô."
+  },
   "zoomDialog": {
     "title": "Thu phóng",
     "zoomTo": "Thu phóng tới",
@@ -20255,7 +20278,6 @@
     "percent": "Phần trăm:",
     "textWidth": "Vừa bề rộng &chữ",
     "manyPages": "&Nhiều trang:",
-    "preview": "Xem trước",
     "pagesOf": "{{down}} × {{across}} trang"
   },
   "dateTimeDialog": {
@@ -24286,7 +24308,8 @@
     "updateAll": "Toàn &bộ mục lục",
     "entryTitle": "Đánh dấu mục cho mục lục",
     "entry": "&Mục:",
-    "mark": "Đánh &dấu"
+    "mark": "Đánh &dấu",
+    "identifier": "Mã bảng:"
   },
   "noteDialog": {
     "title": "Chú thích và chú thích cuối",

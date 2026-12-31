@@ -1903,6 +1903,9 @@ pub struct Presentation {
     /// document's own, not as that of slides.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub document: bool,
+    /// A shape group of a document: text that does not fit its shape is cut off at it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_text: bool,
 }
 
 impl Presentation {

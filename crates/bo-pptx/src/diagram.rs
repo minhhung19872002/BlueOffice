@@ -924,6 +924,46 @@ Two</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
         );
     }
 
+    /// Text of a shape group of a document is cut off at its shape (measured, 17 shapes).
+    #[test]
+    fn text_of_a_group_is_cut_off_at_its_shape() {
+        use bo_render::Command;
+        let cut = |body: &str, on: bool| {
+            // A box of 60 x 36 pt.
+            let xml = format!(
+                r#"<dsp:drawing xmlns:dsp="d" xmlns:a="a"><dsp:spTree><dsp:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="762000" cy="457200"/><a:chOff x="0" y="0"/><a:chExt cx="762000" cy="457200"/></a:xfrm></dsp:grpSpPr><dsp:sp modelId="1"><dsp:nvSpPr><dsp:cNvPr id="1" name="b"/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="762000" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></dsp:spPr><dsp:txBody><a:bodyPr lIns="38100" rIns="38100" tIns="50800" bIns="50800" {body}</a:bodyPr><a:p><a:r><a:rPr sz="1400"/><a:t>one two three four five six</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>"#
+            );
+            let size = (762_000, 457_200);
+            let shapes = group_shapes(xml.as_bytes(), "/g.xml", size).unwrap();
+            let assets = DiagramAssets {
+                theme: None,
+                image: None,
+            };
+            let mut pres = shapes_presentation(shapes, &assets, size);
+            pres.document = true;
+            pres.cut_text = on;
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+            let mut fonts = bo_text::FontManager::new();
+            assert!(fonts.add_fonts_from_dir(&dir) > 0, "bundled fonts missing");
+            let page =
+                crate::render_slide(&pres, 0, &mut fonts, &mut std::collections::BTreeMap::new())
+                    .unwrap();
+            // The page itself has a clip as well.
+            let all = page.commands.iter().filter_map(|c| match *c {
+                Command::PushClip { x, y, w, h } if (w, h) != (60.0, 36.0) => Some([x, y, w, h]),
+                _ => None,
+            });
+            all.collect::<Vec<_>>()
+        };
+        assert!(cut(">", false).is_empty());
+        assert_eq!(cut(">", true), [[0.0, 4.0, 60.0, 28.0]]);
+        // Turned text: 3 pt before the first line and after the last, 4 - 3 pt at the ends.
+        assert_eq!(cut(r#"vert="vert270">"#, true), [[1.0, 3.0, 34.0, 54.0]]);
+        let [_, y, w, h] = cut(r#"wrap="none">"#, true)[0];
+        assert!((y, h) == (4.0, 28.0) && w > 10_000.0);
+        assert!(cut("><a:spAutoFit/>", true).is_empty());
+    }
+
     #[test]
     fn an_anchor_turns_with_its_object_from_45_degrees() {
         for (deg, upright) in [

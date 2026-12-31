@@ -555,7 +555,7 @@ fn stacked_area_slabs_stand_where_measured() {
     }
 }
 
-/// The largest bubble of a chart is a quarter of the plot's shorter side across, the others by area;
+/// The largest bubble of a chart is a quarter of the plot's shorter side or a little more across, the others by area;
 /// the axes make room for them (values −2 – 12, x 0 – 3.5).
 #[test]
 fn bubbles_have_the_measured_size_and_room() {
@@ -1444,6 +1444,57 @@ fn a_data_table_stands_where_measured() {
         _ => None,
     });
     near(&turned.unwrap(), &[19.5, 59.9], 1.5);
+}
+
+/// Charts of a slide, 640 × 426.67 pt with a legend below: the largest bubble goes by the area with the
+/// titles of the axes, not by the plot, and the room for the labels of a pie by its radius, not by
+/// their size (both read in the reference app).
+#[test]
+fn bubbles_and_labelled_pies_of_a_slide_have_the_measured_size() {
+    let across = |c: &Chart| {
+        let mut out = Vec::new();
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            c,
+            640.0,
+            426.67,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |_, _, _, _, _, _| {},
+            &mut out,
+        );
+        shapes(&out, default_color(None, 0))
+            .into_iter()
+            .map(|b| b[3] - b[1])
+            .fold(0.0, f64::max)
+    };
+    let mut c = chart("bubble", &["1", "2", "3"], &[&[120.0, 90.0, 150.0]]);
+    c.legend = Some("b".into());
+    c.format.font_size = Some(1197);
+    c.format.title_size = Some(1862);
+    c.plots[0].series[0].sizes = vec![Some(44.0), Some(48.0), Some(52.0)];
+    (c.x_title, c.y_title) = (Some("X".into()), Some("Y".into()));
+    (c.axes.cat.title_size, c.axes.val.title_size) = (Some(1197), Some(1197));
+    for (scale, want) in [(50, 46.8), (100, 82.7), (200, 134.4)] {
+        c.plots[0].bubble_scale = Some(scale);
+        near(&[across(&c)], &[want], 0.6);
+    }
+    // One slice, so that the height is the diameter.
+    let mut c = chart("pie", &["A"], &[&[1.0]]);
+    c.legend = Some("b".into());
+    c.format.title_size = Some(1862);
+    c.format.font_size = Some(1197);
+    near(&[across(&c)], &[362.1], 0.6);
+    for (size, want) in [(900, 317.2), (1197, 314.0), (1800, 307.3)] {
+        c.format.font_size = Some(size);
+        c.format.data_labels = Some(bo_model::chart_style::DataLabels {
+            value: true,
+            ..bo_model::chart_style::DataLabels::default()
+        });
+        near(&[across(&c)], &[want], 0.6);
+    }
 }
 
 /// Bubbles are as large as their cells say when the file remembers none of the sizes: the radii go

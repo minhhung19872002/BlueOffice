@@ -1551,7 +1551,7 @@ fn draw_pie(
         .chain(&tops)
         .flat_map(|s| s.faces.iter().flat_map(|f| f.pts.iter().copied()))
         .collect();
-    let room = super::pie_room(s, false, look, font);
+    let room = super::pie_room(s, false, look, (r - l).min(b - t));
     let area = [
         l + 6.4 + room,
         t + 2.0 + room,

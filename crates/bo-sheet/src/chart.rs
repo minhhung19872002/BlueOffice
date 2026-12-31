@@ -2631,6 +2631,9 @@ fn draw_body(
     // Each with its place across the plot, along which it is centred.
     let mut titles: Vec<(&str, f64, AxisTitle)> = Vec::new();
     let mut left = left0;
+    let bubble_side = look
+        .page
+        .then(|| (right - left0).min(bottom - top) + 2.0 * auto_layout::EDGE);
     if let Some(t) = chart.x_title.as_deref().filter(|t| !t.is_empty()) {
         let (size, th) = axis_title(under);
         titles.push((t, size, AxisTitle::Under(bottom - th, bottom)));
@@ -2691,6 +2694,7 @@ fn draw_body(
     });
     let mut under = chart.axes.clone();
     let mut tabled = look.clone();
+    tabled.bubble_side = bubble_side;
     let mut plot_bottom = bottom;
     if let Some(t) = &table {
         plot_bottom = t.plot_bottom;
@@ -4407,15 +4411,17 @@ fn draw_xy_plain(
                 }
             }
             // §21.2.2.20 bubbleChart: circles whose area (§21.2.2.193 sizeRepresents `w`: width)
-            // follows the size; the largest is 1.054 s / (10/3 + s) of the plot's smaller side across
-            // at the scale s (measured: .1376 at 50 %, .2434 at 100 %, .3956 at 200 %).
+            // follows the size; the largest is s / (10/3 + s) of the side it goes by across at the
+            // scale s: on a page [`Look::bubble_side`], else a little more than the plot's smaller one
+            // (measured: 46.8 pt at 50 %, 82.7 at 100 % and 134.4 at 200 % of 358.5 pt).
             ChartKind::Bubble => {
                 let max = ss
                     .iter()
                     .flat_map(|s| s.sizes.iter().flatten())
                     .fold(0.0_f64, |m, v| m.max(*v));
                 let k = f64::from(p.bubble_scale.unwrap_or(100).min(300)) / 100.0;
-                let rmax = pw.min(ph) * 0.527 * k / (10.0 / 3.0 + k);
+                let side = look.bubble_side.unwrap_or(1.054 * pw.min(ph));
+                let rmax = side * 0.5 * k / (10.0 / 3.0 + k);
                 for s in ss {
                     let xs = xs_of(s);
                     for (i, x) in xs.iter().enumerate() {
@@ -5334,9 +5340,9 @@ fn draw_pie(
     };
     // §21.2.2.65 explosion: slices pushed out by a share of the radius (the pie shrinks to fit).
     let ex = f64::from(s.explosion.min(400)) / 100.0;
-    let room = rings
-        .iter()
-        .fold(0.0_f64, |r, s| r.max(pie_room(s, hole > 0.0, look, font)));
+    let room = rings.iter().fold(0.0_f64, |m, s| {
+        m.max(pie_room(s, hole > 0.0, look, (r - l).min(b - t)))
+    });
     let inside =
         (0..s.vals.len()).any(|i| elements::labels_at(look.labels.as_ref(), s, i).is_some());
     let (rad, cy) = if look.classic && room == 0.0 {
@@ -5374,16 +5380,18 @@ fn draw_pie(
     out.append(&mut tags);
 }
 
-/// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut are
-/// (15.1 pt at 9 pt, 17.8 at 12 measured).
-fn pie_room(s: &Ser, hole: bool, look: &Look, font: f64) -> f64 {
+/// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut
+/// are: an eighth of the radius without them and 1.4 pt, whatever their size and what they say
+/// (measured: 94.6 pt are left of 109.7 and 157.0 of 181.05; 153.65 and 158.6 where our layout
+/// gives 177.2 and 182.95 without labels; letters of 9, 12, 18 and 9 pt). `across` is the smaller side of the room for the pie.
+fn pie_room(s: &Ser, hole: bool, look: &Look, across: f64) -> f64 {
     let labelled =
         |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());
     let outside = (0..s.vals.len()).filter_map(labelled).any(|pos| {
         pos == Some("outEnd") || !look.classic && (hole || matches!(pos, None | Some("bestFit")))
     });
     if outside {
-        0.9 * font + 7.0
+        across / 16.0 + 1.4
     } else {
         0.0
     }

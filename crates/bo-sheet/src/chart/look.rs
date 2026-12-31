@@ -98,6 +98,10 @@ pub(crate) struct Look {
     pub slide: bool,
     /// The plot starts no further left (beside the names of a data table).
     pub plot_left: f64,
+    /// What the bubbles of a chart on a page go by: the smaller side of the area between the title and
+    /// the legend, with the titles of the axes and 6 pt more all around (measured: 358.5 pt in a
+    /// chart of 640 × 426.6, 178.1 in one of 401.3 × 217.8, 231.4 in one of 501.6 × 290.4).
+    pub bubble_side: Option<f64>,
     /// The places of a date axis (§21.2.2.39).
     pub dates: Option<super::date_axis::Dates>,
 }
@@ -153,6 +157,7 @@ impl Look {
             page: false,
             slide: false,
             plot_left: 0.0,
+            bubble_side: None,
             dates: None,
         }
     }

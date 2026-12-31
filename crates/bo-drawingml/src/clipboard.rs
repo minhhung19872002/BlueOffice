@@ -427,12 +427,15 @@ fn areas(formula: &str) -> Option<Vec<Area>> {
         .into_iter()
         .map(|a| {
             let (sheet, range) = a.trim().rsplit_once('!')?;
-            let sheet = match sheet.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
-                Some(s) => s.replace("''", "'"),
-                None => sheet.to_owned(),
-            };
+            let quoted = sheet.strip_prefix('\'').and_then(|s| s.strip_suffix('\''));
+            let name = quoted.map_or_else(|| sheet.to_owned(), |s| s.replace("''", "'"));
             // §18.17.2.3: `path\[file]sheet`.
-            let sheet = sheet.rsplit(']').next().unwrap_or_default().to_owned();
+            let sheet = name.rsplit(']').next().unwrap_or_default().to_owned();
+            // A name with anything else is quoted (§18.17.2.2): this is more than a name.
+            let plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+            if quoted.is_none() && !sheet.chars().all(plain) {
+                return None;
+            }
             let bad = |c| matches!(c, '[' | '\\' | '/' | ':' | '*' | '?');
             if sheet.is_empty() || sheet.chars().count() > 31 || sheet.contains(bad) {
                 return None;

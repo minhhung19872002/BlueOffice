@@ -425,6 +425,119 @@ fn pictures_of_a_sheet() {
     }
 }
 
+/// Check for Issues names what the file has unused and removes it with the next save.
+#[test]
+fn unused_parts_are_listed_and_removed() {
+    for name in [
+        "doc/images-02-anchored-wrap.docx",
+        "slide/slide-images-shapes.pptx",
+        "sheet/drawing-objects-1.xlsx",
+    ] {
+        let mut p = package(&corpus(name));
+        let first = |p: &Package| p.parts().iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        let had = first(&p);
+        p.add_part("/other/data.bin", "application/octet-stream", WORD.into())
+            .unwrap();
+        // One that a relationship leads to, which nothing names.
+        let owner = had.iter().find(|n| {
+            [
+                "/word/document.xml",
+                "/ppt/slides/slide1.xml",
+                "/xl/drawings/drawing1.xml",
+            ]
+            .contains(&n.as_str())
+        });
+        let owner = owner.unwrap();
+        let dir = &owner[..=owner[1..].find('/').unwrap()];
+        let never = format!("{dir}/media/never.png");
+        p.add_part(&never, "image/png", WORD.into()).unwrap();
+        let mut rels = p.relationships(owner).unwrap();
+        rels.push(Relationship {
+            id: "rIdNever".into(),
+            rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+                .into(),
+            target: never.clone(),
+            mode: TargetMode::Internal,
+        });
+        p.set_relationships(owner, &rels);
+        let bytes = p.write().unwrap();
+        let sheet = std::path::Path::new(name).extension().unwrap() == "xlsx";
+        let deck = std::path::Path::new(name).extension().unwrap() == "pptx";
+        let mut book = SheetEngine::new();
+        let mut e = Engine::with_bundled_fonts();
+        if sheet {
+            book.open(&bytes, "a.xlsx").unwrap();
+        } else {
+            e.open(&bytes, name).unwrap();
+        }
+        let run = |book: &mut SheetEngine, e: &mut Engine, c: &str| -> Value {
+            let r = if sheet {
+                book.exec_json(c).unwrap()
+            } else if deck {
+                e.slide_command_json(c).unwrap()
+            } else {
+                e.command_json(c).unwrap()
+            };
+            let r: Value = serde_json::from_str(&r).unwrap();
+            let report = [&r["inspection"], &r["result"], &r]
+                .into_iter()
+                .find(|r| r["inspector"].is_array())
+                .unwrap_or_else(|| panic!("{name}: {r}"));
+            let all = report["inspector"].as_array().unwrap();
+            let f = all.iter().find(|f| f["category"] == "unusedParts");
+            f.unwrap().clone()
+        };
+        let save = |book: &mut SheetEngine, e: &mut Engine| {
+            if sheet {
+                book.save("xlsx", 0).unwrap()
+            } else if deck {
+                e.save_pptx().unwrap()
+            } else {
+                e.save_docx().unwrap()
+            }
+        };
+        let f = run(&mut book, &mut e, r#"{"cmd":"inspect"}"#);
+        assert_eq!(f["count"], 2, "{name}: {f}");
+        assert_eq!(
+            f["details"],
+            json!(["other/data.bin", never[1..]]),
+            "{name}"
+        );
+        assert_eq!(found(&save(&mut book, &mut e)).len(), 2, "{name}");
+        let c = r#"{"cmd":"inspectRemove","categories":["unusedParts"]}"#;
+        assert_eq!(run(&mut book, &mut e, c)["pending"], true, "{name}");
+        let saved = save(&mut book, &mut e);
+        sound(name, &saved);
+        assert_eq!(found(&saved), Vec::<String>::new(), "{name}");
+        // Everything else is still there.
+        let left = first(&package(&saved));
+        for n in had.iter().filter(|n| n.contains("/media/") || *n == owner) {
+            assert!(left.contains(n), "{name}: {n}");
+        }
+    }
+}
+
+/// None of the samples has a part that would be taken for unused by mistake.
+#[test]
+fn samples_have_nothing_unused() {
+    let mut all = Vec::new();
+    for dir in ["doc", "sheet", "slide", "macro"] {
+        let root = format!("{}/../../tests/corpus/{dir}", env!("CARGO_MANIFEST_DIR"));
+        for f in std::fs::read_dir(root).unwrap() {
+            let path = f.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            if let Ok(p) = Package::read(&bytes, &bo_opc::Limits::default()) {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let unused = bo_opc::links::as_read(&p).unused;
+                all.extend(unused.into_iter().map(|n| format!("{name}: {n}")));
+            }
+        }
+    }
+    // Its workbook does not name the cache.
+    all.retain(|n| !n.starts_with("timeline-1.xlsx"));
+    assert_eq!(all, Vec::<String>::new());
+}
+
 #[test]
 fn what_was_unused_when_opened_stays() {
     for (name, dir) in [

@@ -25,6 +25,8 @@ pub struct Copied {
     html: Option<String>,
     rtf: Option<String>,
     png: Option<String>,
+    drawing: Option<String>,
+    slides: Option<String>,
     own: Vec<Own>,
 }
 
@@ -43,6 +45,10 @@ pub struct Found {
     xml: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     document: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drawing: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slides: Option<String>,
     own: Vec<Own>,
 }
 
@@ -92,6 +98,8 @@ pub fn clipboard_write(content: Copied) -> Result<(), String> {
         picture,
         xml: None,
         document: None,
+        drawing: bytes(content.drawing)?,
+        slides: bytes(content.slides)?,
         own: content.own.into_iter().map(|o| (o.mime, o.data)).collect(),
     })
     .map_err(|e| e.to_string())
@@ -116,6 +124,8 @@ pub fn clipboard_read(own: Vec<String>) -> Result<Found, String> {
         png: picture.map(|b| STANDARD.encode(b)),
         xml: f.xml.map(|b| STANDARD.encode(b)),
         document: f.document.map(|b| STANDARD.encode(b)),
+        drawing: f.drawing.map(|b| STANDARD.encode(b)),
+        slides: f.slides.map(|b| STANDARD.encode(b)),
         own: f
             .own
             .into_iter()

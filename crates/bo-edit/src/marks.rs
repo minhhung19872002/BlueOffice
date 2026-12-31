@@ -266,8 +266,38 @@ impl Spans {
     }
 }
 
+/// Take these comments and bookmarks out of the paragraphs `ids`.
+fn take_marks(
+    tx: &mut crate::Tx<'_>,
+    ids: std::ops::RangeInclusive<usize>,
+    comments: &BTreeSet<i32>,
+    bookmarks: &BTreeSet<String>,
+) -> Result<()> {
+    for id in ids {
+        let (path, p, mut atoms) = tx.atoms(id)?;
+        let n = atoms.len();
+        atoms.retain(|(_, m)| match (comment(m), bookmark(m)) {
+            (Some(id), _) => !comments.contains(&id),
+            (_, Some((id, _))) => !bookmarks.contains(id),
+            _ => true,
+        });
+        if atoms.len() != n {
+            tx.replace_para(&path, crate::para::with_atoms(&p, atoms))?;
+        }
+    }
+    if !comments.is_empty() {
+        let old = tx.doc.comments.clone();
+        let new = (old.iter())
+            .filter(|c| !comments.contains(&c.id))
+            .cloned()
+            .collect();
+        tx.push(Op::Comments { old, new })?;
+    }
+    Ok(())
+}
+
 /// Comments with their replies and bookmarks go when the last of the text they were around
-/// (`before`) went with an accepted deletion; around part of it they stay.
+/// (`before`) went with an accepted deletion or a rejected insertion; around part of it they stay.
 pub(crate) fn drop_emptied(tx: &mut crate::Tx<'_>, before: &Spans) -> Result<()> {
     let now = Spans::of(tx.doc);
     let mut gone: BTreeSet<i32> = (before.comments.iter())
@@ -467,6 +497,7 @@ impl Session {
         }
         let depth = self.undo.len();
         if self.track {
+            self.drop_marks_of_own_text()?;
             self.drop_unseen_objects()?;
             return Ok(self.undo.len() > depth);
         }
@@ -536,25 +567,59 @@ impl Session {
         }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
+            take_marks(tx, a.para..=b.para, &comments, &bookmarks)?;
+            Ok(sel)
+        })?;
+        Ok(())
+    }
+
+    /// In track-changes mode text the author inserted is really removed (§17.13.5.18 ins); the
+    /// comments and bookmarks around nothing else go with it.
+    fn drop_marks_of_own_text(&mut self) -> Result<()> {
+        let (a, b) = self.selection.ordered();
+        self.edit(|tx, sel| {
+            // Per mark that starts in the selection: the text up to here, and all of it own.
+            let mut open: BTreeMap<String, (usize, bool)> = BTreeMap::new();
+            let mut comments = BTreeSet::new();
+            let mut bookmarks = BTreeSet::new();
             for id in a.para..=b.para {
-                let (path, p, mut atoms) = tx.atoms(id)?;
-                let n = atoms.len();
-                atoms.retain(|(_, m)| match (comment(m), bookmark(m)) {
-                    (Some(id), _) => !comments.contains(&id),
-                    (_, Some((id, _))) => !bookmarks.contains(id),
-                    _ => true,
-                });
-                if atoms.len() != n {
-                    tx.replace_para(&path, crate::para::with_atoms(&p, atoms))?;
+                let (_, _, atoms) = tx.atoms(id)?;
+                let mut at = 0;
+                for (p, c) in &atoms {
+                    let from = at;
+                    at += crate::para::atom_len(c);
+                    if (id == a.para && from < a.offset) || (id == b.para && at > b.offset) {
+                        continue;
+                    }
+                    let own = tx.track.as_ref().is_some_and(|t| t.owns(p));
+                    for (n, all) in open.values_mut().filter(|_| at > from) {
+                        *n += at - from;
+                        *all &= own;
+                    }
+                    let whole = |x: Option<(usize, bool)>| x.is_some_and(|(n, own)| n > 0 && own);
+                    match (c, bookmark(c)) {
+                        (RunContent::CommentStart(id), _) => {
+                            open.insert(format!("c{id}"), (0, true));
+                        }
+                        (RunContent::CommentEnd(id), _)
+                            if whole(open.remove(&format!("c{id}"))) =>
+                        {
+                            comments.insert(*id);
+                        }
+                        (_, Some((id, Some(_)))) => {
+                            open.insert(format!("b{id}"), (0, true));
+                        }
+                        (_, Some((id, None))) if whole(open.remove(&format!("b{id}"))) => {
+                            bookmarks.insert(id.to_owned());
+                        }
+                        _ => {}
+                    }
                 }
+                // The paragraph mark is not looked at: what goes on after it stays.
+                open.clear();
             }
-            if !comments.is_empty() {
-                let old = tx.doc.comments.clone();
-                let new = (old.iter())
-                    .filter(|c| !comments.contains(&c.id))
-                    .cloned()
-                    .collect();
-                tx.push(Op::Comments { old, new })?;
+            if !comments.is_empty() || !bookmarks.is_empty() {
+                take_marks(tx, a.para..=b.para, &comments, &bookmarks)?;
             }
             Ok(sel)
         })?;

@@ -1,7 +1,12 @@
 //! Pictures of objects that other programs cannot draw (charts, diagrams, shapes, cropped
-//! pictures), for the web page and the RTF of a copy. The host draws them.
+//! pictures), for the web page and the RTF of a copy. The host draws them. Charts and diagrams go
+//! along as the package office programs take, so that they stay what they are there.
 
-use bo_model::{Block, Document, Emu, Image, RunContent};
+use crate::parts::Source;
+use bo_drawingml::clipboard;
+use bo_drawingml::dom::El;
+use bo_model::slide::XmlNode;
+use bo_model::{chart_part, diagram, Block, Document, Emu, Image, RunContent};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,7 +22,12 @@ pub struct DrawnObject {
     pub width: Emu,
     /// Height it is shown with.
     pub height: Emu,
+    /// The chart or diagram itself ([`clipboard::Object::package`]).
+    pub package: Option<Arc<Vec<u8>>>,
 }
+
+/// Most bytes of the packages of one copy.
+const MAX_PACKED: usize = 32 << 20;
 
 /// Pictures by the fingerprint of the object ([`bo_model::fingerprint`]).
 pub type Drawn = HashMap<u64, DrawnObject>;
@@ -77,6 +87,40 @@ pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
     list
 }
 
+/// Give the pictures of the charts and diagrams among `objects` of `doc` their packages.
+pub(crate) fn pack(source: &Source<'_>, doc: &Document, objects: &[Image], drawn: &mut Drawn) {
+    let from = clipboard::Source {
+        bytes: &|n| source.bytes(n).map(|b| b.to_vec()),
+        rels: &|n| source.rels(n),
+    };
+    let mut theme = None;
+    let mut left = MAX_PACKED;
+    for i in objects {
+        let Some(d) = drawn.get_mut(&bo_model::fingerprint(i)) else {
+            continue;
+        };
+        let object = if chart_part::is_chart_name(&i.media) {
+            clipboard::Object::chart(&i.media, &from)
+        } else if diagram::split_name(&i.media).is_some() {
+            (source.diagram(i)).and_then(|p| clipboard::Object::diagram(&p, &from))
+        } else {
+            None
+        };
+        let Some(mut o) = object else { continue };
+        (o.width, o.height) = (i.width.0, i.height.0);
+        o.description.clone_from(&i.description);
+        if let Some(l) = &i.label {
+            o.name.clone_from(&l.name);
+        }
+        let theme = theme.get_or_insert_with(|| source.theme());
+        let package = o.package(theme.as_deref(), &doc.design.color_map);
+        if let Some(p) = package.filter(|p| p.len() <= left) {
+            left -= p.len();
+            d.package = Some(Arc::new(p));
+        }
+    }
+}
+
 /// Put the pictures in the place of their objects in `blocks`.
 pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
     if drawn.is_empty() {
@@ -87,6 +131,9 @@ pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
         if let Some(d) = drawn.get(&key) {
             let name = format!("/drawn/{key:x}.png");
             doc.media.insert(name.clone(), d.png.clone());
+            if let Some(p) = &d.package {
+                doc.media.insert(bo_rtf::package_name(&name), p.clone());
+            }
             i.media = name;
             (i.width, i.height) = (d.width, d.height);
             (i.shape, i.crop, i.format, i.ole) = (None, None, None, None);
@@ -94,6 +141,141 @@ pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
         }
         true
     });
+}
+
+/// The objects of a copy that has nothing else.
+fn only_objects(blocks: &[Block]) -> Option<Vec<&Image>> {
+    let mut out = Vec::new();
+    for b in blocks {
+        let Block::Paragraph(p) = b else {
+            return None;
+        };
+        for c in p.runs.iter().flat_map(|r| &r.content) {
+            match c {
+                RunContent::Image(i) => out.push(&**i),
+                RunContent::Text(t) if t.is_empty() => {}
+                _ => return None,
+            }
+        }
+    }
+    (1..=MAX).contains(&out.len()).then_some(out)
+}
+
+/// §20.1.2.2.30 pic with the picture `id`.
+fn picture(i: &Image, id: &str, n: usize) -> bo_model::slide::XmlElement {
+    let el = El::new;
+    let label = i.label.as_ref().map(|l| l.name.clone());
+    let name = label.filter(|l| !l.is_empty());
+    let name = name.unwrap_or_else(|| format!("Picture {n}"));
+    let mut about = el("a:cNvPr").a("id", n + 1).a("name", name);
+    if !i.description.is_empty() {
+        about = about.a("descr", &i.description);
+    }
+    let shape = el("a:prstGeom").a("prst", "rect");
+    el("a:pic")
+        .child(
+            el("a:nvPicPr")
+                .child(about.done())
+                .child(el("a:cNvPicPr").done())
+                .done(),
+        )
+        .child(
+            el("a:blipFill")
+                .child(el("a:blip").a("r:embed", id).done())
+                .child(el("a:stretch").child(el("a:fillRect").done()).done())
+                .done(),
+        )
+        .child(
+            el("a:spPr")
+                .child(
+                    el("a:xfrm")
+                        .child(el("a:off").a("x", 0).a("y", 0).done())
+                        .child(el("a:ext").a("cx", i.width.0).a("cy", i.height.0).done())
+                        .done(),
+                )
+                .child(shape.child(el("a:avLst").done()).done())
+                .done(),
+        )
+        .done()
+}
+
+/// Put a shape with its first corner `y` below the top.
+fn lower(el: &mut bo_model::slide::XmlElement, y: i64) {
+    for c in &mut el.children {
+        let XmlNode::Element(e) = c else { continue };
+        if e.name == "a:off" {
+            e.attrs = vec![("x".into(), "0".into()), ("y".into(), y.to_string())];
+            return;
+        }
+        if matches!(e.name.as_str(), "a:spPr" | "a:grpSpPr" | "a:xfrm") {
+            lower(e, y);
+        }
+    }
+}
+
+/// A copy ([`crate::Clip::internal`]) that is only pictures, charts and diagrams as the drawing
+/// office programs share; `None` for any other. `draw` makes pictures of the objects that have
+/// no other form there.
+pub fn drawing_of_clip(
+    json: &str,
+    draw: &mut dyn FnMut(&Document, &[Image]) -> Drawn,
+) -> Option<Vec<u8>> {
+    const OWNER: &str = "/clipboard/drawings/drawing1.xml";
+    let clip = crate::paste::parse_clip(json).ok()?;
+    let doc = clip.document()?;
+    let objects = only_objects(&clip.blocks)?;
+    let source = Source::new(&doc, None);
+    let to_draw = to_draw(&doc, &clip.blocks);
+    let mut drawn = Drawn::new();
+    if !to_draw.is_empty() {
+        drawn = draw(&doc, &to_draw);
+        pack(&source, &doc, &to_draw, &mut drawn);
+    }
+    let mut canvas = clipboard::Canvas::default();
+    let (mut wide, mut y) = (0, 0);
+    for (n, i) in objects.into_iter().enumerate() {
+        let d = drawn.get(&bo_model::fingerprint(i));
+        let from = d.and_then(|d| clipboard::read_canvas(d.package.as_ref()?));
+        let (w, h) = d.map_or((i.width.0, i.height.0), |d| (d.width.0, d.height.0));
+        if let Some(from) = from {
+            let source = clipboard::Source {
+                bytes: &|n| from.files.get(n).map(|f| f.data.clone()),
+                rels: &|n| {
+                    if n == OWNER {
+                        return from.rels.clone();
+                    }
+                    from.files
+                        .get(n)
+                        .map(|f| f.rels.clone())
+                        .unwrap_or_default()
+                },
+            };
+            for mut el in from.items.iter().cloned() {
+                lower(&mut el, y);
+                if !canvas.add(el, OWNER, &source, true) {
+                    return None;
+                }
+            }
+        } else {
+            let data = match d {
+                Some(d) => d.png.to_vec(),
+                None => doc.media.get(&i.media)?.to_vec(),
+            };
+            let id = canvas.picture("", web_kind(&data)?, data)?;
+            let shown = Image {
+                width: Emu(w),
+                height: Emu(h),
+                ..i.clone()
+            };
+            let mut el = picture(&shown, &id, n + 1);
+            lower(&mut el, y);
+            canvas.items.push(el);
+        }
+        wide = wide.max(w);
+        y += h;
+    }
+    canvas.bounds = [0, 0, wide, y];
+    canvas.package(source.theme().as_deref(), &doc.design.color_map)
 }
 
 impl crate::Session {
@@ -107,8 +289,17 @@ impl crate::Session {
         out
     }
 
-    /// Pictures of the objects of the next copies.
-    pub fn set_drawn(&mut self, drawn: Drawn) {
+    /// Pictures of `objects` for the next copies.
+    pub fn set_drawn(&mut self, objects: &[Image], mut drawn: Drawn) {
+        if !drawn.is_empty() {
+            let file = self.file.as_deref().or(self.doc.source.as_deref());
+            pack(
+                &Source::new(&self.doc, file),
+                &self.doc,
+                objects,
+                &mut drawn,
+            );
+        }
         self.drawn = drawn;
     }
 }

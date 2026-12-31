@@ -2486,7 +2486,7 @@ impl Session {
         let caret = self.selection.ordered().0;
         self.edit(|tx, _| {
             let before = media_in_body(tx.doc);
-            let spans = accept.then(|| marks::Spans::of(tx.doc));
+            let spans = marks::Spans::of(tx.doc);
             for si in 0..tx.doc.sections.len() {
                 let new = resolve(&tx.doc.sections[si].blocks);
                 tx.set_section_blocks(si, &new)?;
@@ -2527,9 +2527,7 @@ impl Session {
                     tx.push(Op::Notes { endnote, old, new })?;
                 }
             }
-            if let Some(spans) = spans {
-                marks::drop_emptied(tx, &spans)?;
-            }
+            marks::drop_emptied(tx, &spans)?;
             // Pictures removed by resolving (rejected insertions) take their media part along.
             let after = media_in_body(tx.doc);
             for name in before.difference(&after) {

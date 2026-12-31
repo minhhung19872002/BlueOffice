@@ -65,6 +65,8 @@ pub enum Category {
     InvisibleObjects,
     /// Embedded documents (OLE objects, packages).
     Embedded,
+    /// Parts of the package that nothing in the document uses (ADR-0005 keeps them).
+    UnusedParts,
 }
 
 /// How a finding is dealt with.

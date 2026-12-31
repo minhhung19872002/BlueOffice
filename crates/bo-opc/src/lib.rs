@@ -24,7 +24,7 @@ pub mod xml;
 
 pub use content_types::ContentTypes;
 pub use embedded_book::{embedded_book, EmbeddedBook};
-pub use package::{Limits, Package, Part};
+pub use package::{Limits, Package, Part, CONTENT_TYPES};
 pub use rels::{
     parse as parse_relationships, rels_part_name, resolve_target, to_xml as relationships_to_xml,
     Relationship, TargetMode,

@@ -7207,7 +7207,8 @@
       "headersFooters": "Headers and footers",
       "watermarks": "Watermarks",
       "invisibleObjects": "Invisible objects",
-      "embedded": "Embedded documents"
+      "embedded": "Embedded documents",
+      "unusedParts": "Parts of the file that nothing uses"
     },
     "rule": {
       "altText": {
@@ -17557,7 +17558,8 @@
       "watermarks": "Watermarks",
       "hiddenText": "Hidden text",
       "macros": "Macros",
-      "embedded": "Embedded documents"
+      "embedded": "Embedded documents",
+      "unusedParts": "Parts of the file that nothing uses"
     },
     "feat": {
       "contentControls": "Content controls",

@@ -630,6 +630,8 @@ export type TableEdit =
         | 'all'
         | 'none'
         | 'outside'
+        /** As `outside`, but lines that are there already stay (Border Painter). */
+        | 'paint'
         | 'inside'
         | 'top'
         | 'bottom'
@@ -1150,7 +1152,17 @@ export interface ListLevelSpec {
 export type ListNumbering = { kind: 'restart'; value: number } | { kind: 'continue' };
 
 /** What a comparison of two documents can leave alone. */
-export type CompareIgnored = 'formatting' | 'case' | 'whiteSpace' | 'tables';
+export type CompareIgnored =
+  | 'moves'
+  | 'comments'
+  | 'formatting'
+  | 'case'
+  | 'whiteSpace'
+  | 'tables'
+  | 'headers'
+  | 'notes'
+  | 'textBoxes'
+  | 'fields';
 
 /** Editing command sent to the engine (JSON bridge, ADR-0008). */
 export type EditCommand =
@@ -1402,11 +1414,20 @@ export type EditCommand =
       ignore?: CompareIgnored[];
       /** Marks changed characters instead of whole words. */
       characters?: boolean;
+      /** The other document is the later version, the open one the original. */
+      revised?: boolean;
     }
   /** A page of the text before (or, `revised`, after) all tracked changes. */
   | { cmd: 'sourceDocument'; revised: boolean; page: number }
   /** Combine with another reviewer's copy: both reviewers' changes as tracked changes. */
-  | { cmd: 'combineWith'; name: string; base64: string }
+  | {
+      cmd: 'combineWith';
+      name: string;
+      base64: string;
+      /** Author of the unmarked changes in the open document, and of those in the other copy. */
+      author?: string;
+      otherAuthor?: string;
+    }
   | { cmd: 'setTrackChanges'; on: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
@@ -1474,7 +1495,8 @@ export type EditCommand =
   /** Update the table of contents: only its page numbers (`pages`) or all of it. */
   | { cmd: 'updateToc'; pages?: boolean }
   /** Mark an entry of the table of contents after the selection (TC, §17.16.5.66). */
-  | { cmd: 'markTocEntry'; text: string; level: number }
+  /** `table`: the letter of the table it goes to (default C: the table of contents). */
+  | { cmd: 'markTocEntry'; text: string; level: number; table?: string }
   /** References › Table of Contents › Remove Table of Contents. */
   | { cmd: 'removeToc' }
   /**

@@ -67,6 +67,7 @@ describe('context menu specs (CORE-UI-003)', () => {
     expect(ids(resolveMenu(DOC_MENUS.tableRows, all))).toContain('table.deleteRow');
     expect(ids(resolveMenu(DOC_MENUS.tableColumns, all))).toContain('table.deleteColumn');
     expect(ids(resolveMenu(DOC_MENUS.wholeTable, all))).toContain('table.deleteTable');
+    expect(ids(resolveMenu(DOC_MENUS.wholeTable, all))).not.toContain('table.mergeCells');
     expect(ids(resolveMenu(DOC_MENUS.text, all))).not.toContain('edit.pasteSpecial');
     expect(ids(resolveMenu(DOC_MENUS.comment, all))).toEqual(
       expect.arrayContaining(['review.deleteComment', 'review.resolveComment']),

@@ -182,6 +182,7 @@ export interface EditorState {
     | 'manualHyphen'
     | 'pdfExport'
     | 'textDirection'
+    | 'cellDirection'
     | 'pageNumbers'
     | 'dropCap'
     | 'fontEffects'

@@ -126,6 +126,30 @@ describe('search in a menu', () => {
     window.removeEventListener('keydown', behind);
   });
 
+  it('leaves out what cannot run and shows no name twice', () => {
+    const group = (label: string, items: unknown[]) => ({ id: label, label, items });
+    const found = menuSearch(
+      [
+        {
+          id: 'references',
+          label: 'References',
+          groups: [
+            group('Contents', [entry('toc', 'Update Table'), entry('again', 'Update Table')]),
+            group('Captions', [
+              entry('figures', 'Update Table'),
+              entry('index', 'Update Index', { enabled: false }),
+            ]),
+          ],
+        },
+      ] as unknown as RibbonTab[],
+      { placeholder: '', noResults: '' },
+    ).find('update');
+    expect(found.map((e) => [e.id, e.label])).toEqual([
+      ['toc', 'Update Table (Contents)'],
+      ['figures', 'Update Table (Captions)'],
+    ]);
+  });
+
   it('says when nothing is found', () => {
     show([entry('cut', 'Cut')], { search });
     fireEvent.change(screen.getByTestId('menu-search'), { target: { value: 'zzz' } });

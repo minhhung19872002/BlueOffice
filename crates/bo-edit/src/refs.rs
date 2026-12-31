@@ -89,23 +89,38 @@ pub(crate) fn figure_label(instr: &str) -> Option<(String, bool)> {
         .map(|l| (l.trim().to_owned(), false))
 }
 
-/// The entries TC fields (§17.16.5.66) mark in a paragraph: their text and level (`\l`, 1 when
-/// absent). `\f` names the table they go to; `C`, or none, is the table of contents.
-pub(crate) fn toc_entries(atoms: &[Atom]) -> Vec<(String, u8)> {
+/// A table of figures, also one of a style or of marked entries (`\c` without a label).
+pub(crate) fn is_figures(instr: &str) -> bool {
+    figure_label(instr).is_some() || Instr::parse(instr, &["\\f", "\\t"]).has("\\c")
+}
+
+/// An entry a TC field marks.
+#[derive(Debug, Clone)]
+pub(crate) struct TocEntry {
+    pub text: String,
+    pub level: u8,
+    /// The table it goes to: `C` is the table of contents.
+    pub table: String,
+}
+
+/// The entries TC fields (§17.16.5.66) mark in a paragraph: their text, level (`\l`, 1 when
+/// absent) and table (`\f`, `C` when absent).
+pub(crate) fn toc_entries(atoms: &[Atom]) -> Vec<TocEntry> {
     fields::para_fields(atoms)
         .into_iter()
         .filter(|(i, _, _)| field_kind(i) == "TC")
         .filter_map(|(i, _, _)| {
             let sw = Instr::parse(&i, &["\\f", "\\l"]);
-            if sw.get("\\f").is_some_and(|f| !f.eq_ignore_ascii_case("c")) {
-                return None;
-            }
             let text = sw.args.first()?.trim().replace("\\\\", "\\");
             let level = sw
                 .get("\\l")
                 .and_then(|l| l.trim().parse().ok())
                 .unwrap_or(1);
-            (!text.is_empty()).then_some((text, u8::clamp(level, 1, 9)))
+            (!text.is_empty()).then(|| TocEntry {
+                text,
+                level: u8::clamp(level, 1, 9),
+                table: sw.get("\\f").unwrap_or("C").trim().to_uppercase(),
+            })
         })
         .collect()
 }
@@ -142,8 +157,8 @@ pub(crate) struct Target {
     pub number: Option<(String, String)>,
     /// Displayed paragraph text.
     pub text: String,
-    /// Text and level of its marked entries (§17.16.5.66 TC).
-    pub entries: Vec<(String, u8)>,
+    /// Its marked entries (§17.16.5.66 TC).
+    pub entries: Vec<TocEntry>,
     /// `_Toc` bookmark name.
     pub name: String,
     /// Displayed page number (0 = unknown).
@@ -155,6 +170,8 @@ pub(crate) struct Target {
 pub(crate) struct FieldMark {
     pub instr: String,
     pub pid: usize,
+    /// The long citation of a TA field with its own formatting.
+    cited: Vec<Atom>,
 }
 
 /// XE and TA fields of the body outside the paragraphs `skip` says (generated results).
@@ -167,10 +184,65 @@ pub(crate) fn collect_marks(doc: &Document, skip: &dyn Fn(&[usize]) -> bool) -> 
         let Some(p) = para_at(doc, path) else {
             continue;
         };
-        for (instr, _, _) in fields::para_fields(&para::flatten(p)) {
-            if matches!(field_kind(&instr).as_str(), "XE" | "TA") {
-                out.push(FieldMark { instr, pid });
+        let atoms = para::flatten(p);
+        for (instr, from, to) in fields::para_fields(&atoms) {
+            let kind = field_kind(&instr);
+            if !matches!(kind.as_str(), "XE" | "TA") {
+                continue;
             }
+            let long = (kind == "TA")
+                .then(|| Instr::parse(&instr, &["\\c", "\\l", "\\r", "\\s"]))
+                .and_then(|ta| ta.get("\\l").map(|l| l.trim().to_owned()))
+                .filter(|l| !l.is_empty());
+            let cited = long.map_or_else(Vec::new, |l| cited(&atoms, (from, to), &l));
+            out.push(FieldMark { instr, pid, cited });
+        }
+    }
+    out
+}
+
+/// The citation `long` of the TA field at `field` (first and last atom) with the emphasis it
+/// has in the code of the field, else in the text it marks: the text before the field, or
+/// anywhere in its paragraph.
+fn cited(atoms: &[Atom], field: (usize, usize), long: &str) -> Vec<Atom> {
+    let look = |p: &RunProps| RunProps {
+        bold: p.bold,
+        italic: p.italic,
+        underline: p.underline,
+        strike: p.strike,
+        vert_align: p.vert_align,
+        ..RunProps::default()
+    };
+    let chars = |list: &[Atom], code: bool| -> Vec<(char, RunProps)> {
+        let mut out = Vec::new();
+        for (p, c) in list.iter().filter(|a| a.0.del.is_none()) {
+            let text = match (c, fields::mark_of(c)) {
+                (RunContent::Text(t), _) if !code => t.clone(),
+                (_, Some(fields::Mark::Instr(t))) if code => t,
+                _ => continue,
+            };
+            out.extend(text.chars().map(|ch| (ch, look(p))));
+        }
+        out
+    };
+    let long: Vec<char> = long.chars().collect();
+    let is = |w: &[(char, RunProps)]| w.iter().map(|x| x.0).eq(long.iter().copied());
+    let code = chars(&atoms[field.0..=field.1], true);
+    let before = chars(&atoms[..field.0], false);
+    let after = chars(&atoms[field.1 + 1..], false);
+    let plain = RunProps::default();
+    let found = (code.windows(long.len()).find(|w| is(w)))
+        .filter(|w| w.iter().any(|x| x.1 != plain))
+        .or_else(|| before.windows(long.len()).rev().find(|w| is(w)))
+        .or_else(|| after.windows(long.len()).find(|w| is(w)));
+    let Some(found) = found else {
+        return Vec::new();
+    };
+    let mut out: Vec<Atom> = Vec::new();
+    for (ch, p) in found {
+        match out.last_mut() {
+            Some((q, RunContent::Text(t))) if q == p => t.push(*ch),
+            _ => out.push((p.clone(), RunContent::Text(ch.to_string()))),
         }
     }
     out
@@ -434,6 +506,10 @@ pub(crate) fn toc(
         let has_o = fields::field_args(instr)
             .iter()
             .any(|a| a.eq_ignore_ascii_case("\\o"));
+        // Marked entries alone, without the headings.
+        let only_marked = sw.has("\\f") && !sw.has("\\u");
+        let table = sw.get("\\f").unwrap_or("C").trim().to_uppercase();
+        let figures = is_figures(instr);
         for t in targets {
             let by_style = t
                 .styles
@@ -441,7 +517,7 @@ pub(crate) fn toc(
                 .find_map(|k| map.iter().find(|(m, _)| m == k).map(|(_, l)| *l));
             let by_outline = t
                 .level
-                .filter(|l| (has_o || map.is_empty()) && (lo..=hi).contains(l));
+                .filter(|l| (has_o || (map.is_empty() && !only_marked)) && (lo..=hi).contains(l));
             // §17.16.5.68 \f: entries marked by TC fields, beside the headings.
             let own = by_style
                 .or(by_outline)
@@ -457,9 +533,16 @@ pub(crate) fn toc(
                     };
                     (text, l, t.number.as_ref().is_some_and(|n| n.1 == "tab"))
                 });
-            let marked = t.entries.iter().map(|(text, l)| (text.clone(), *l, false));
+            let marked = (t.entries.iter())
+                .filter(|e| sw.has("\\f") && e.table == table)
+                .map(|e| (e.text.clone(), e.level, false));
             for (text, level, tab) in own.into_iter().chain(marked) {
-                let mut p = line(&format!("TOC{level}"), &text, t, !no_pages(level), styles);
+                let style = if figures {
+                    "TableofFigures".to_owned()
+                } else {
+                    format!("TOC{level}")
+                };
+                let mut p = line(&style, &text, t, !no_pages(level), styles);
                 // The text after a number starts at a tab stop of its own (measured: 1/3 inch
                 // per level).
                 if let Some(tabs) = p.props.tabs.as_mut().filter(|_| tab) {
@@ -790,7 +873,8 @@ pub const PASSIM_PAGES: usize = 5;
 /// citation, `TA \s "short"` cites it again; `\b` / `\i` bold / italic page number,
 /// `\r bookmark` page range. TOA switches: `\c n` category (0 or none: all, grouped by
 /// category), `\h` category headings, `\p` "passim" for five or more pages, `\e` / `\l`
-/// / `\g` separators, `\b bookmark` (citations inside it).
+/// / `\g` separators, `\b bookmark` (citations inside it), `\f` without the formatting the
+/// citations have in the text.
 pub(crate) fn authorities(
     instr: &str,
     marks: &[FieldMark],
@@ -871,7 +955,17 @@ pub(crate) fn authorities(
             ));
         }
         last_cat = *cat;
-        let mut a = plain(long);
+        let own = (marks.iter())
+            .find(|m| {
+                !m.cited.is_empty()
+                    && m.cited
+                        .iter()
+                        .map(|(_, c)| if let RunContent::Text(t) = c { t } else { "" })
+                        .collect::<String>()
+                        == *long
+            })
+            .filter(|_| !toa.has("\\f"));
+        let mut a = own.map_or_else(|| plain(long), |m| m.cited.clone());
         let pages = page_refs(refs);
         if !pages.is_empty() {
             a.extend(plain(entry_sep));

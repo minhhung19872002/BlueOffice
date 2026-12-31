@@ -251,3 +251,49 @@ fn a_row_may_leave_grid_columns_empty() {
     assert_eq!(f["cells"].as_array().unwrap().len(), 5);
     assert!((cell(&f, 2)[0] - cell(&f, 0)[0]).abs() < 0.01);
 }
+
+#[test]
+fn a_block_of_cells_by_the_arrows() {
+    let mut e = engine();
+    for t in [
+        "a11", "a12", "a13", "a21", "a22", "a23", "a31", "a32", "a33",
+    ] {
+        cmd(&mut e, &json!({"cmd":"insertText","text":t}));
+        if t != "a33" {
+            cmd(&mut e, &json!({"cmd":"tab"}));
+        }
+    }
+    let f = frame(&mut e);
+    let go = |e: &mut Engine, motion: &str, extend: bool| {
+        cmd(e, &json!({"cmd":"move","motion":motion,"extend":extend}))
+    };
+    // Up and down stay in the column.
+    assert_eq!(go(&mut e, "up", false)["selection"]["focus"]["p"], 6);
+    assert_eq!(go(&mut e, "up", false)["selection"]["focus"]["p"], 3);
+    assert_eq!(go(&mut e, "down", false)["selection"]["focus"]["p"], 6);
+    // The block a22, a23, a32, a33, each filled to its edges.
+    go(&mut e, "down", true);
+    let r = go(&mut e, "left", true);
+    let filled: Vec<[f64; 4]> = (r["rects"].as_array().unwrap().iter())
+        .map(|r| ["x", "y", "w", "h"].map(|k| num(&r[k])))
+        .collect();
+    assert_eq!(filled, [4, 5, 7, 8].map(|i| cell(&f, i)));
+    assert_eq!(r["format"]["table"]["multiCell"], true);
+    // A copy has the block only; the format goes to its cells only.
+    let clip = cmd(&mut e, &json!({"cmd":"copy"}))["clip"]["text"].clone();
+    let text = clip.as_str().unwrap();
+    assert!(text.contains("a22") && !text.contains("a31"), "{text}");
+    let r = cmd(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"bold"}}),
+    );
+    assert_eq!(r["format"]["bold"], true);
+    assert_eq!(r["rects"].as_array().unwrap().len(), 4);
+    go(&mut e, "left", false);
+    let r = go(&mut e, "down", false);
+    let r = (
+        r["format"]["bold"].clone(),
+        go(&mut e, "left", false)["format"]["bold"].clone(),
+    );
+    assert_eq!(r, (json!(true), json!(false)));
+}

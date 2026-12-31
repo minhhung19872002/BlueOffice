@@ -547,6 +547,9 @@ pub struct Fragment {
     /// Glyph effects (outline, shadow, glow, gradient fill, horizontal scale…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fx: Option<Arc<crate::charfx::TextFx>>,
+    /// Italic text (§17.3.2.16 i) in a face without an italic design: the glyphs are slanted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub slant: bool,
     /// Leader of a tab (§17.3.1.37): how much of the tab lies before `x` (points). Its glyphs
     /// are drawn on a grid of the page.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -273,6 +273,47 @@ fn next_page_forgets_the_object_beside_the_text() {
     assert!(lines.iter().filter(|l| l.0 == 1).all(|l| near(l.2, left)));
 }
 
+/// §17.3.2.16 i: a font without an italic design is slanted, not left upright; the text after a
+/// leader is not part of it (§17.3.1.37 tab).
+#[test]
+fn italic_text_of_an_upright_font_is_slanted() {
+    let line = |font: &str| {
+        let props = |italic| RunProps {
+            font: Some(font.into()),
+            italic: Some(italic),
+            ..RunProps::default()
+        };
+        let mut p = para("", Vec::new());
+        p.runs = vec![
+            Run::text("up", props(false)),
+            Run::text("slanted", props(true)),
+            Run {
+                props: props(false),
+                content: vec![RunContent::Tab, RunContent::Text("7".into())],
+            },
+        ];
+        p.props.tabs = Some(vec![bo_model::TabStop {
+            pos: Twips(6000),
+            align: bo_model::TabAlign::Right,
+            leader: bo_model::TabLeader::Dot,
+        }]);
+        let l = lay(vec![Block::Paragraph(p)], 15);
+        let f = l.pages[0].lines[0].fragments.iter();
+        f.map(|f| (f.text.to_string(), f.slant, f.leader.is_some()))
+            .collect::<Vec<_>>()
+    };
+    let got = line("STIX Two Math");
+    assert!(got.contains(&("slanted".into(), true, false)), "{got:?}");
+    assert!(got.contains(&("up".into(), false, false)), "{got:?}");
+    assert!(
+        got.iter().any(|f| f.2 && f.0.chars().all(|c| c == '.')),
+        "{got:?}"
+    );
+    assert_eq!(got.last().unwrap().0, "7");
+    // An italic face is drawn as it is.
+    assert!(line("Times New Roman").iter().all(|f| !f.1));
+}
+
 /// Text that comes to a page flows around an object at its top that is anchored further down,
 /// both lines that go on there and a paragraph that moves there whole (layout round 20).
 #[test]

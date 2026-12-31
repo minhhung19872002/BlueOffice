@@ -986,7 +986,8 @@ fn underline_commands(
 /// The leader `f` of a tab (§17.3.1.37 tab), `room` points of which lie before it, on the grid
 /// of the reference: its glyphs stand at whole steps from the left edge of the page, so that
 /// those of all lines are one below the other. A step is the width of the glyph in units of
-/// 1/600 inch, at the size in the same units (measured, layout round 20: 209 lines, 6 fonts).
+/// 1/600 inch, at the size in the same units (measured, layout round 20: 238 lines, 7 fonts,
+/// also in table cells; dots, hyphens and underscores).
 fn leader_on_grid(f: &Fragment, room: f32) -> Option<Fragment> {
     const UNIT: f32 = 72.0 / 600.0;
     let (first, second) = (f.glyphs.first()?, f.glyphs.get(1)?);
@@ -999,7 +1000,8 @@ fn leader_on_grid(f: &Fragment, room: f32) -> Option<Fragment> {
     {
         return None;
     }
-    let step = ((f.size / UNIT).round() * own / f.size).round() * UNIT;
+    // Halves are rounded up.
+    let step = ((f.size / UNIT).round() * own / f.size + 0.501).floor() * UNIT;
     if step <= 0.0 {
         return None;
     }
@@ -1038,6 +1040,13 @@ fn line_commands(line: &Line, fonts: &FontManager, commands: &mut Vec<Command>) 
         let color: Rgba = f.color.into();
         let fx = f.fx.as_deref();
         let inked = !f.glyphs.is_empty() && !f.text.trim().is_empty();
+        let slanted = inked && f.slant;
+        if slanted {
+            // About the baseline, a third of the height (measured on the reference's pages).
+            commands.push(Command::PushTransform {
+                m: [1.0, 0.0, -1.0 / 3.0, 1.0, f.y / 3.0, 0.0],
+            });
+        }
         if let (Some(fx), true) = (fx, inked) {
             textfx::behind(f, fx, color, fonts, commands);
         }
@@ -1070,6 +1079,9 @@ fn line_commands(line: &Line, fonts: &FontManager, commands: &mut Vec<Command>) 
             if let Some(fx) = fx {
                 textfx::front(f, fx, color, fonts, commands);
             }
+        }
+        if slanted {
+            commands.push(Command::PopTransform);
         }
         let info = fonts.info(f.face);
         let scale = f.size / f32::from(info.units_per_em);
@@ -1278,6 +1290,7 @@ mod tests {
                 glyphs: glyphs.collect(),
                 link: None,
                 fx: None,
+                slant: false,
                 leader: Some(room),
             };
             super::leader_on_grid(&f, room).unwrap()

@@ -547,6 +547,10 @@ pub struct Fragment {
     /// Glyph effects (outline, shadow, glow, gradient fill, horizontal scale…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fx: Option<Arc<crate::charfx::TextFx>>,
+    /// Leader of a tab (§17.3.1.37): how much of the tab lies before `x` (points). Its glyphs
+    /// are drawn on a grid of the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leader: Option<f32>,
 }
 
 /// A glyph relative to its fragment origin (points, y down).

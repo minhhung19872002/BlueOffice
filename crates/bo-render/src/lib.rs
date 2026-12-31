@@ -983,6 +983,44 @@ fn underline_commands(
     }
 }
 
+/// The leader `f` of a tab (§17.3.1.37 tab), `room` points of which lie before it, on the grid
+/// of the reference: its glyphs stand at whole steps from the left edge of the page, so that
+/// those of all lines are one below the other. A step is the width of the glyph in units of
+/// 1/600 inch, at the size in the same units (measured, layout round 20: 209 lines, 6 fonts).
+fn leader_on_grid(f: &Fragment, room: f32) -> Option<Fragment> {
+    const UNIT: f32 = 72.0 / 600.0;
+    let (first, second) = (f.glyphs.first()?, f.glyphs.get(1)?);
+    let own = second.x - first.x;
+    if f.size <= 0.0
+        || own <= 0.0
+        || f.fx
+            .as_deref()
+            .is_some_and(|x| (x.scale_x - 1.0).abs() > 1e-6)
+    {
+        return None;
+    }
+    let step = ((f.size / UNIT).round() * own / f.size).round() * UNIT;
+    if step <= 0.0 {
+        return None;
+    }
+    let from = ((f.x - room) / step - 0.01).ceil();
+    let to = ((f.x + f.width) / step + 0.01).floor();
+    let count = (to - from).max(0.0) as usize;
+    let sign = f.text.chars().next()?;
+    let glyphs = (0..count).map(|i| bo_layout::GlyphPos {
+        x: i as f32 * step,
+        cluster: (i * sign.len_utf8()) as u32,
+        ..*first
+    });
+    Some(Fragment {
+        x: from * step,
+        width: count as f32 * step,
+        text: sign.to_string().repeat(count).into(),
+        glyphs: glyphs.collect::<Vec<_>>().into(),
+        ..f.clone()
+    })
+}
+
 fn line_commands(line: &Line, fonts: &FontManager, commands: &mut Vec<Command>) {
     // Vertical text in a table cell (ECMA-376 Part 1, §17.4.72 textDirection).
     if let Some(r) = line.rotation.filter(|_| !line.fragments.is_empty()) {
@@ -994,6 +1032,9 @@ fn line_commands(line: &Line, fonts: &FontManager, commands: &mut Vec<Command>) 
         commands.push(Command::PushClip { x, y, w, h });
     }
     for f in &line.fragments {
+        let on_grid = f.leader.filter(|_| line.rotation.is_none());
+        let on_grid = on_grid.and_then(|room| leader_on_grid(f, room));
+        let f = on_grid.as_ref().unwrap_or(f);
         let color: Rgba = f.color.into();
         let fx = f.fx.as_deref();
         let inked = !f.glyphs.is_empty() && !f.text.trim().is_empty();
@@ -1210,6 +1251,49 @@ pub fn media_of(page: &PageList) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §17.3.1.37 tab `w:leader`: dots stand at whole steps from the left edge of the page.
+    #[test]
+    fn leader_dots_stand_on_a_grid_of_the_page() {
+        let dots = |x: f32, room: f32, n: usize| {
+            // Tahoma at 10.5 pt: 3.1787 pt wide, drawn 27/600 inch apart.
+            let own = 3.1787f32;
+            let glyphs = (0..n).map(|i| bo_layout::GlyphPos {
+                id: 7,
+                x: i as f32 * own,
+                y: 0.0,
+                cluster: i as u32,
+            });
+            let f = Fragment {
+                face: bo_text::FaceId(0),
+                size: 10.5,
+                x,
+                y: 50.0,
+                width: n as f32 * own,
+                color: bo_model::Color::BLACK,
+                underline: Underline::None,
+                strike: false,
+                double_strike: false,
+                text: ".".repeat(n).into(),
+                glyphs: glyphs.collect(),
+                link: None,
+                fx: None,
+                leader: Some(room),
+            };
+            super::leader_on_grid(&f, room).unwrap()
+        };
+        // Two lines measured: 90 dots from 191.18 to 479.59, 57 from 294.89 to 476.35 pt.
+        for (x, room, n, first, count) in [
+            (193.398, 2.84, 92, 191.16, 90),
+            (295.742, 2.38, 58, 294.84, 57),
+        ] {
+            let f = dots(x, room, n);
+            assert!((f.x - first).abs() < 0.05, "{}", f.x);
+            assert_eq!((f.glyphs.len(), f.text.len()), (count, count));
+            assert!((f.glyphs[1].x - 3.24).abs() < 0.001);
+            assert!(f.x >= x - room - 0.05 && f.x + f.width <= x + n as f32 * 3.1787 + 0.05);
+        }
+    }
 
     /// Page colour first, borders behind the text before it, watermarks wrapped in
     /// an opacity group (ECMA-376 Part 1, §17.2.1, §17.6.10).

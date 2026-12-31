@@ -33,6 +33,7 @@ struct Draft {
     glyphs: Vec<GlyphPos>,
     link: Option<String>,
     fx: Option<Arc<crate::charfx::TextFx>>,
+    leader: Option<f32>,
 }
 
 impl Draft {
@@ -51,6 +52,7 @@ impl Draft {
             glyphs: self.glyphs.into(),
             link: self.link,
             fx: self.fx,
+            leader: self.leader,
         }
     }
 }
@@ -1188,6 +1190,7 @@ fn math_object(
                 .into(),
             link: None,
             fx: None,
+            leader: None,
         })
         .collect();
     let items = b
@@ -3536,6 +3539,7 @@ fn leader_fragment(
         glyphs,
         link: None,
         fx: None,
+        leader: Some(start - x0),
     })
 }
 

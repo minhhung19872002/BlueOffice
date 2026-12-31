@@ -709,7 +709,7 @@ mod tests {
             el
         };
         let mut c = Canvas::default();
-        c.items = items.iter().map(one).collect();
+        c.items.extend(items.iter().map(one));
         c
     }
 

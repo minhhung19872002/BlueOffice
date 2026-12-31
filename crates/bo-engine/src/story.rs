@@ -768,7 +768,7 @@ impl Engine {
             let sel = hf.sub.selection();
             r.selection = sel;
             r.caret = nav::caret_rect(&hf.layout, sel.focus);
-            r.rects = nav::selection_rects(&hf.layout, sel);
+            r.rects = nav::shown_rects(&hf.layout, sel);
             let section = self
                 .session
                 .as_ref()

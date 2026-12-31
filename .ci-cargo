@@ -1,2 +1,8 @@
-web: e2e --no-deps --project=chromium ribbon-labels.spec.ts a11y-keyboard.spec.ts picture-background.spec.ts
-web: e2e --no-deps --project=clipboard doc-paste.spec.ts office-behaviour-doc.spec.ts paste.spec.ts
+linux: test -p bo-engine -p bo-ui -p bo-edit --no-fail-fast
+linux: clippy -p bo-engine --all-targets --keep-going -- -D warnings -A clippy::unused_self
+web: typecheck
+web: lint
+web: test
+web: e2e --no-deps --project=chromium doc-word-keys.spec.ts doc-menus.spec.ts doc-views.spec.ts office-feel-doc.spec.ts perf-renders.spec.ts
+web: e2e --no-deps --project=clipboard doc-paste.spec.ts office-behaviour-doc.spec.ts
+apps: wd

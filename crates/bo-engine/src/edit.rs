@@ -3802,7 +3802,7 @@ impl crate::Engine {
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
-            rects: nav::selection_rects(layout, sel),
+            rects: nav::shown_rects(layout, sel),
             text_ranges: Vec::new(),
             dirty,
             format: Box::new(s.format_state()),

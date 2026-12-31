@@ -292,6 +292,83 @@ pub fn selection_rects(layout: &LayoutDocument, sel: Selection) -> Vec<SelRect> 
     out
 }
 
+/// The highlight on the screen: as [`selection_rects`], but a table cell is filled to its edges
+/// once all of it and something beside it is selected, as on the reference.
+pub fn shown_rects(layout: &LayoutDocument, sel: Selection) -> Vec<SelRect> {
+    let text = selection_rects(layout, sel);
+    let mut cells = whole_cells(layout, sel);
+    if cells.is_empty() {
+        return text;
+    }
+    let mut out = Vec::with_capacity(text.len());
+    for r in text {
+        let inside = |c: &SelRect| {
+            (c.x - 0.5..=c.x + c.w + 0.5).contains(&r.x) && (c.y - 0.5..c.y + c.h).contains(&r.y)
+        };
+        match cells
+            .get_mut(&r.page)
+            .and_then(|on| on.iter_mut().find(|(c, _)| inside(c)))
+        {
+            Some((c, shown)) => {
+                if !std::mem::replace(shown, true) {
+                    out.push(*c);
+                }
+            }
+            None => out.push(r),
+        }
+    }
+    // A last cell without text has no piece of its own.
+    let rest = cells.into_values().flatten();
+    out.extend(rest.filter(|(_, shown)| !shown).map(|(c, _)| c));
+    out
+}
+
+/// The cells that lie in `sel` with something beside them, by page; the cells of a table inside
+/// one of them are part of it.
+fn whole_cells(
+    layout: &LayoutDocument,
+    sel: Selection,
+) -> std::collections::BTreeMap<usize, Vec<(SelRect, bool)>> {
+    let (a, b) = sel.ordered();
+    let mut found: std::collections::BTreeMap<(usize, [u32; 4]), (Pos, Pos)> =
+        std::collections::BTreeMap::new();
+    if a.para != b.para {
+        for (page, l) in body_lines(layout) {
+            let (Some(id), Some(cell), None) = (body_id(l), l.cell, &l.rotation) else {
+                continue;
+            };
+            let (from, to) = (Pos::new(id, l.start as usize), Pos::new(id, l.end as usize));
+            let e = found
+                .entry((page, cell.map(f32::to_bits)))
+                .or_insert((from, to));
+            *e = (e.0.min(from), e.1.max(to));
+        }
+    }
+    let mut out: std::collections::BTreeMap<usize, Vec<(SelRect, bool)>> =
+        std::collections::BTreeMap::new();
+    for ((page, cell), (from, to)) in found {
+        if a <= from && to <= b && (a < from || to < b) {
+            let [x, y, w, h] = cell.map(f32::from_bits);
+            out.entry(page)
+                .or_default()
+                .push((SelRect { page, x, y, w, h }, false));
+        }
+    }
+    for on in out.values_mut() {
+        let all = on.clone();
+        on.retain(|(c, _)| {
+            !all.iter().any(|(o, _)| {
+                o.w * o.h > c.w * c.h
+                    && o.x <= c.x
+                    && o.y <= c.y
+                    && c.x + c.w <= o.x + o.w
+                    && c.y + c.h <= o.y + o.h
+            })
+        });
+    }
+    out
+}
+
 /// Rectangles of a range, one per line, the line's own height only (no paragraph spacing
 /// below the last line): comment anchors are tinted this high on the reference (24 px for
 /// an 11 pt line at 125 %, where the selection also takes the space after).
@@ -799,6 +876,42 @@ mod tests {
         // No line left: the end and the start of the text.
         assert_eq!(down(Pos::new(1, 0), (1, 99.0)), Pos::new(1, 3));
         assert_eq!(up(Pos::new(0, 3), (0, 0.0)), Pos::new(0, 0));
+    }
+
+    #[test]
+    fn whole_cells_are_filled_to_their_edges() {
+        // Two cells side by side, then a paragraph below the table.
+        let mut l = layout();
+        let cell = |id, x: f32| Line {
+            cell: Some([x, 50.0, 100.0, 20.0]),
+            ..line(id, 52.0, 0, 3, x + 5.0)
+        };
+        l.pages[0].lines = vec![cell(0, 0.0), cell(1, 100.0), line(2, 80.0, 0, 3, 10.0)];
+        let sel = |a: Pos, b: Pos| {
+            let s = Selection {
+                anchor: a,
+                focus: b,
+            };
+            let r = shown_rects(&l, s);
+            r.iter().map(|r| (r.x, r.w)).collect::<Vec<_>>()
+        };
+        let cells = [(0.0, 100.0), (100.0, 100.0)];
+        assert_eq!(sel(Pos::new(0, 0), Pos::new(1, 3)), cells);
+        assert_eq!(sel(Pos::new(0, 0), Pos::new(2, 2))[..2], cells);
+        // Part of a cell, or one cell only: its text.
+        assert_eq!(sel(Pos::new(0, 1), Pos::new(1, 3))[1], cells[1]);
+        assert_ne!(sel(Pos::new(0, 1), Pos::new(1, 3))[0], cells[0]);
+        assert_ne!(sel(Pos::new(0, 0), Pos::new(0, 3)), cells[..1]);
+        // An empty last cell too.
+        l.pages[0].lines[1] = Line {
+            cell: Some([100.0, 50.0, 100.0, 20.0]),
+            ..line(1, 52.0, 0, 0, 105.0)
+        };
+        let s = Selection {
+            anchor: Pos::new(0, 0),
+            focus: Pos::new(1, 0),
+        };
+        assert_eq!(shown_rects(&l, s).len(), 2);
     }
 
     #[test]

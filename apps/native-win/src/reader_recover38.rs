@@ -29,8 +29,9 @@ struct Recovery {
     base: PathBuf,
     dir: Option<(PathBuf, File)>,
     every: Duration,
-    /// What the copy of each document holds: its edits and typed text.
-    kept: HashMap<usize, (u32, String)>,
+    /// What the copy of each document holds: its edits, typed text, and how often something had
+    /// been taken out for good.
+    kept: HashMap<usize, (u32, String, u32)>,
     job: Option<Job>,
     /// End of the last round, and what it cost the window's thread.
     last: Instant,
@@ -169,7 +170,8 @@ impl Recovery {
             return Ok(());
         }
         done?;
-        self.kept.insert(j.doc.key, (j.doc.edits, j.doc.typing));
+        self.kept
+            .insert(j.doc.key, (j.doc.edits, j.doc.typing, j.doc.purges));
         Ok(())
     }
 
@@ -180,7 +182,7 @@ impl Recovery {
             j.stop.store(true, Ordering::Relaxed);
             let key = j.doc.key;
             let _ = self.finish(true);
-            self.kept.insert(key, (0, String::new()));
+            self.kept.insert(key, (0, String::new(), 0));
         }
         let Some((dir, _)) = &self.dir else { return };
         self.kept.retain(|key, _| {
@@ -206,6 +208,18 @@ impl Recovery {
     fn tick(&mut self, window: &dyn PdfWindow) -> io::Result<()> {
         let docs = window.unsaved_docs();
         self.drop_saved(&docs);
+        // Something was redacted or removed for good: a copy from before must not keep it.
+        if let Some(j) = self.job.as_ref().filter(|j| {
+            let now = docs.iter().find(|d| d.key == j.doc.key);
+            now.is_some_and(|d| d.purges != j.doc.purges)
+        }) {
+            j.stop.store(true, Ordering::Relaxed);
+            let _ = self.finish(true);
+        }
+        let stale = docs
+            .iter()
+            .find(|d| self.kept.get(&d.key).is_some_and(|k| k.2 != d.purges))
+            .cloned();
         let done = self.finish(false);
         if done.is_err() {
             self.last = Instant::now();
@@ -215,10 +229,10 @@ impl Recovery {
         let wait = self.every.max(self.cost * 20);
         let since = self.last.elapsed();
         let paused = self.input.elapsed() >= PAUSE.min(self.every) || since >= wait * 2;
-        if self.job.is_some() || since < wait || !paused {
+        if self.job.is_some() || (stale.is_none() && (since < wait || !paused)) {
             return Ok(());
         }
-        let Some(doc) = self.next(&docs) else {
+        let Some(doc) = stale.or_else(|| self.next(&docs)) else {
             self.last = Instant::now();
             return Ok(());
         };
@@ -257,7 +271,8 @@ impl Recovery {
                 .map_err(io::Error::other)?;
             let dir = self.folder()?.join(doc.key.to_string());
             put(&dir, &doc, &parts, &AtomicBool::new(false))?;
-            self.kept.insert(doc.key, (doc.edits, doc.typing));
+            self.kept
+                .insert(doc.key, (doc.edits, doc.typing, doc.purges));
         }
         Ok(())
     }

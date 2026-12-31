@@ -9332,6 +9332,8 @@
     "bookmarksSheets": "Create bookmarks from sheet names"
   },
   "pdfPrint": {
+    "toFile": "Save as PDF file",
+    "printed": "printed",
     "title": "Print",
     "name": "Name:",
     "printer": "Printer",

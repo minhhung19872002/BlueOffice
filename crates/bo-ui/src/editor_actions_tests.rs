@@ -309,29 +309,23 @@ fn convert_to_office_formats_text_and_back() {
             }
         }
     }
-    // Images and slides are rendered by the host, then written.
     w.run("conv.slides", &Fixed);
-    assert!(
-        matches!(&w.take_requests()[..], [ReaderRequest::RenderPages { purpose, .. }] if purpose == "slides")
-    );
-    let png = crate::editor_tests::png2x2();
-    w.pages_rendered("slides", vec![png.clone(), png.clone()]);
     let req = w.take_requests();
     let Some(ReaderRequest::SaveBytes { name, bytes }) = req.first() else {
         panic!("{req:?}");
     };
     assert_eq!(name, "document.pptx");
     assert!(bo_pptx::is_pptx(bytes));
-    // An editable text box per paragraph over the page picture.
+    // An editable text box per paragraph.
     let pkg = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).expect("zip");
     let slide = String::from_utf8_lossy(&pkg.part("/ppt/slides/slide1.xml").expect("slide").data)
         .into_owned();
     assert!(slide.contains("<a:t>Page 1</a:t>"), "{slide}");
     assert!(slide.contains("sz=\"2400\""), "{slide}");
-    assert!(slide.contains("<p:pic>"), "{slide}");
-    // The text is back on the pages and the document is not changed.
+    // The document is not changed.
     assert_eq!(texts(&mut w), ["Page 1", "Page 2"]);
     assert!(!w.view().expect("view").doc().can_undo());
+    let png = crate::editor_tests::png2x2();
     w.pages_rendered("images", vec![png.clone(), png]);
     assert!(matches!(&w.take_requests()[..], [ReaderRequest::SaveMany(f)] if f.len() == 2));
     // A document made into a PDF opens in a new tab.

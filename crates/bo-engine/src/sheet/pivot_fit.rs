@@ -115,6 +115,11 @@ impl SheetEngine {
         if self.undo.len() == depth {
             return Ok(out);
         }
+        let made = self.undo.len();
+        if self.geometry.len() != self.wb()?.sheets.len() {
+            // Sheets came with the reports.
+            self.invalidate(None);
+        }
         let wb = self.wb()?;
         let cache = match which {
             Renewed::Cache { sheet, index } => (wb.sheets.get(sheet))
@@ -142,7 +147,17 @@ impl SheetEngine {
         for (sheet, area) in fit {
             self.fit_report(sheet, area)?;
         }
-        self.merge_history_since(depth);
+        // Such a step restores everything but cells as it was, the columns and what stands over
+        // them included: it needs no step of theirs beside it.
+        let whole = matches!(
+            self.undo.get(depth),
+            Some(UndoEntry::Light(_) | UndoEntry::Workbook(_))
+        );
+        if whole && made == depth + 1 {
+            self.undo.truncate(made);
+        } else {
+            self.merge_history_since(depth);
+        }
         Ok(out)
     }
 

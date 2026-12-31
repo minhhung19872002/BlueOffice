@@ -28,7 +28,9 @@ fn chart(kind: &str) -> SheetEngine {
         json!({ "cmd": "insertChart", "sheet": 0, "kind": kind,
             "range": { "r0": 0, "c0": 0, "r1": 3, "c1": 1 } }),
     );
-    e
+    // As it is in a file, where the width of the gridlines and the colours of the series, still
+    // automatic in a new chart, are written.
+    saved(&mut e).0
 }
 
 fn patch(elements: &Value) -> Value {

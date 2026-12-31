@@ -9,7 +9,7 @@ mod read;
 mod write;
 
 pub use read::{pictures, read, Picture};
-pub use write::{write, Other};
+pub use write::{write, Member, Other};
 
 /// The name in [`bo_model::Document::media`] of the drawing package of the picture `media`: the
 /// chart or diagram the picture shows, for programs that take it.

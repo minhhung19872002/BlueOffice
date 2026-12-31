@@ -14,6 +14,17 @@ use std::sync::Arc;
 /// Objects that are drawn for one copy; those after them are left out.
 const MAX: usize = 300;
 
+/// A shape of a group.
+#[derive(Debug, Clone)]
+pub struct Member {
+    /// The shape with its text, or the picture.
+    pub image: Image,
+    /// Its left and top in the group, in EMU.
+    pub at: (i64, i64),
+    /// The shapes of a group in the group.
+    pub members: Vec<Member>,
+}
+
 /// The picture of an object.
 #[derive(Debug, Clone)]
 pub struct DrawnObject {
@@ -27,6 +38,8 @@ pub struct DrawnObject {
     pub package: Option<Arc<Vec<u8>>>,
     /// The shape or group itself for the clipboard, its pictures and charts named by their part.
     pub shape: Option<XmlElement>,
+    /// The shapes of a group, the lowest first.
+    pub members: Vec<Member>,
 }
 
 /// Most bytes of the packages of one copy.
@@ -54,10 +67,37 @@ pub(crate) fn is_plain(doc: &Document, i: &Image) -> bool {
         && (doc.media.get(&i.media)).is_some_and(|b| web_kind(b).is_some())
 }
 
-/// The objects in `blocks` that need a picture, each once.
-pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
+/// The shapes of the group `i` when all of them can go as such; else none.
+pub(crate) fn members_of<'d>(doc: &Document, i: &Image, drawn: &'d Drawn) -> &'d [Member] {
+    fn can(doc: &Document, m: &Member) -> bool {
+        if m.members.is_empty() {
+            crate::live::shape_of(&m.image).is_some()
+                || (m.image.format.is_none() && m.image.ole.is_none() && is_plain(doc, &m.image))
+        } else {
+            m.members.iter().all(|m| can(doc, m))
+        }
+    }
+    if !diagram::is_group_name(&i.media) {
+        return &[];
+    }
+    let all = (drawn.get(&bo_model::fingerprint(i))).map_or(&[][..], |d| &d.members);
+    if all.iter().all(|m| can(doc, m)) {
+        all
+    } else {
+        &[]
+    }
+}
+
+/// RTF has the kind of the picture of `i`.
+pub(crate) fn rtf_kind(doc: &Document, i: &Image) -> bool {
+    (doc.media.get(&i.media)).is_some_and(|b| matches!(web_kind(b), Some("png" | "jpeg")))
+}
+
+/// The objects in `blocks` that need a picture, each once; for RTF also those of kinds it does not
+/// have.
+pub(crate) fn to_draw(doc: &Document, blocks: &[Block], rtf: bool) -> Vec<Image> {
     fn walk(
-        doc: &Document,
+        (doc, rtf): (&Document, bool),
         blocks: &[Block],
         out: &mut HashMap<u64, usize>,
         list: &mut Vec<Image>,
@@ -70,9 +110,9 @@ pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
                         // The text of a box goes as text, with what is in it.
                         let text = crate::live::shape_of(i).and_then(|s| s.text.as_ref());
                         if let Some(text) = text {
-                            walk(doc, text, out, list);
+                            walk((doc, rtf), text, out, list);
                         }
-                        if list.len() < MAX && !is_plain(doc, i) {
+                        if list.len() < MAX && !(is_plain(doc, i) && (!rtf || rtf_kind(doc, i))) {
                             let next = list.len();
                             let key = bo_model::fingerprint(&**i);
                             if *out.entry(key).or_insert(next) == next {
@@ -83,7 +123,7 @@ pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
                 }
                 Block::Table(t) => {
                     for c in t.rows.iter().flat_map(|r| &r.cells) {
-                        walk(doc, &c.blocks, out, list);
+                        walk((doc, rtf), &c.blocks, out, list);
                     }
                 }
                 Block::Opaque(_) => {}
@@ -91,7 +131,7 @@ pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
         }
     }
     let mut list = Vec::new();
-    walk(doc, blocks, &mut HashMap::new(), &mut list);
+    walk((doc, rtf), blocks, &mut HashMap::new(), &mut list);
     list
 }
 
@@ -152,10 +192,15 @@ pub(crate) fn replace(doc: &mut Document, blocks: &mut [Block], drawn: &Drawn) {
     }
 }
 
+/// The name of the picture of the object with this fingerprint.
+pub(crate) fn picture_name(key: u64) -> String {
+    format!("/drawn/{key:x}.png")
+}
+
 fn put_picture(doc: &mut Document, i: &mut Image, drawn: &Drawn) {
     let key = bo_model::fingerprint(&*i);
     let d = drawn.get(&key);
-    let name = format!("/drawn/{key:x}.png");
+    let name = picture_name(key);
     if let Some(d) = d {
         doc.media.insert(name.clone(), d.png.clone());
         if let Some(p) = &d.package {
@@ -297,7 +342,7 @@ pub fn drawing_of_clip(
     let doc = clip.document()?;
     let objects = only_objects(&clip.blocks)?;
     let source = Source::new(&doc, None);
-    let to_draw = to_draw(&doc, &clip.blocks);
+    let to_draw = to_draw(&doc, &clip.blocks, false);
     let mut drawn = Drawn::new();
     if !to_draw.is_empty() {
         drawn = draw(&doc, &to_draw);
@@ -378,9 +423,9 @@ pub fn drawing_of_clip(
 impl crate::Session {
     /// The objects of `c`, content of this document, that need a picture for other programs.
     pub fn objects_to_draw(&self, c: &crate::ClipBlocks) -> Vec<Image> {
-        let mut out = to_draw(&self.doc, &c.blocks);
+        let mut out = to_draw(&self.doc, &c.blocks, false);
         for note in c.footnotes.values().chain(c.endnotes.values()) {
-            out.extend(to_draw(&self.doc, note));
+            out.extend(to_draw(&self.doc, note, false));
         }
         out.truncate(MAX);
         out

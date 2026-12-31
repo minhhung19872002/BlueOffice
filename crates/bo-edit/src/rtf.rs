@@ -2,7 +2,7 @@
 //! the pictures of a word processor's web page, which only names files).
 
 use crate::blocks::{for_each_paragraph_mut, for_each_table_mut};
-use crate::drawn::{pack, replace, to_draw, Drawn};
+use crate::drawn::{members_of, pack, picture_name, replace, rtf_kind, to_draw, Drawn, Member};
 use crate::parcel::{each_list, plain_para, resolved};
 use crate::parts::Source;
 use crate::{effective_para, effective_run, html, paste, Session};
@@ -12,6 +12,7 @@ use bo_model::index::is_math_xml;
 use bo_model::ole::OleObject;
 use bo_model::{Block, Document, Image, Paragraph, RunContent, Twips};
 use bo_rtf::{Other, Picture};
+use std::collections::HashMap;
 
 /// The content of a copy ([`crate::Clip::internal`]) as RTF. `draw` makes pictures of the
 /// objects RTF has no other form for, `embed` the data of an embedded object from its part.
@@ -63,13 +64,24 @@ pub fn from_clip(
     if closed {
         blocks.pop();
     }
-    let mut objects = to_draw(&doc, &blocks);
+    let mut groups = HashMap::new();
+    let mut objects = to_draw(&doc, &blocks, true);
     each_aside(&mut doc.clone(), &mut |_, b| {
-        objects.extend(to_draw(&doc, b))
+        objects.extend(to_draw(&doc, b, true))
     });
     if !objects.is_empty() {
         let mut drawn = draw(&doc, &objects);
         pack(&Source::new(&doc, None), &doc, &objects, &mut drawn);
+        for i in objects
+            .iter()
+            .filter(|i| i.anchor.is_some() && i.rotation == 0)
+        {
+            let all = members_of(&doc, i, &drawn);
+            if !all.is_empty() && all.iter().all(|m| in_rtf(&doc, m)) {
+                let all: Vec<_> = all.iter().map(|m| member(&look, m)).collect();
+                groups.insert(picture_name(bo_model::fingerprint(i)), all);
+            }
+        }
         replace(&mut doc, &mut blocks, &drawn);
         each_aside(&mut doc, &mut |doc, b| replace(doc, b, &drawn));
     }
@@ -89,6 +101,9 @@ pub fn from_clip(
                 data,
             })
         }
+        RunContent::Image(i) if groups.contains_key(&i.media) => {
+            groups.get(&i.media).cloned().map(Other::Group)
+        }
         RunContent::Image(i) => {
             let s = crate::live::shape_of(i).filter(|_| i.anchor.is_some())?;
             Some(Other::Shape(crate::live::properties(i, s)))
@@ -96,6 +111,34 @@ pub fn from_clip(
         _ => None,
     };
     Some(bo_rtf::write(&doc, &blocks, closed, &other))
+}
+
+/// RTF has the kinds of all pictures of `m`.
+fn in_rtf(doc: &Document, m: &Member) -> bool {
+    (m.image.media.is_empty() || !m.members.is_empty() || rtf_kind(doc, &m.image))
+        && m.members.iter().all(|m| in_rtf(doc, m))
+}
+
+/// A shape of a group, its text with direct formatting.
+fn member(look: &Document, m: &Member) -> bo_rtf::Member {
+    let mut image = m.image.clone();
+    if let Some(text) = image.shape.as_mut().and_then(|s| s.text.as_mut()) {
+        for_each_paragraph_mut(text, &mut |p| {
+            let runs: Vec<_> = (p.runs.iter())
+                .map(|r| resolved(look, effective_run(look, p, &r.props)))
+                .collect();
+            for (r, n) in p.runs.iter_mut().zip(runs) {
+                r.props = n;
+            }
+        });
+    }
+    let shape = crate::live::shape_of(&image).map(|s| crate::live::properties(&image, s));
+    bo_rtf::Member {
+        shape,
+        at: m.at,
+        members: m.members.iter().map(|m| member(look, m)).collect(),
+        image,
+    }
 }
 
 /// `f` with every text beside the main one: the notes and the comments.

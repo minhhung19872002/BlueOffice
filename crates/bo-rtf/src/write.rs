@@ -14,6 +14,19 @@ mod comments;
 mod math;
 mod shapes;
 
+/// A shape of a group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    /// The shape with its text, or the picture.
+    pub image: Image,
+    /// Its left and top in the group, in EMU.
+    pub at: (i64, i64),
+    /// Names and values of the properties of a shape.
+    pub shape: Option<Vec<(&'static str, String)>>,
+    /// The shapes of a group in the group.
+    pub members: Vec<Member>,
+}
+
 /// What content without a form of its own is in RTF.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Other {
@@ -28,6 +41,8 @@ pub enum Other {
     },
     /// A shape or text box: names and values of its properties, those of drawing objects.
     Shape(Vec<(&'static str, String)>),
+    /// A group of shapes, the lowest first.
+    Group(Vec<Member>),
     /// An embedded object shown by the picture.
     Object {
         /// The name of its program.
@@ -481,15 +496,20 @@ impl Writer<'_> {
                 self.out.push_str("}}");
             }
             RunContent::Image(i) => {
+                let mut members = Vec::new();
                 let shape = match (self.other)(c) {
                     Some(Other::Shape(all)) => Some(all),
+                    Some(Other::Group(all)) => {
+                        members = all;
+                        None
+                    }
                     Some(Other::Object { class, data }) => return self.object(i, &class, &data),
                     _ => None,
                 };
                 // A chart stays one in the text only, and nothing floats in a note.
                 let packed = (self.doc.media).contains_key(&crate::package_name(&i.media));
                 let at = (i.anchor.as_ref()).filter(|_| !packed && !self.in_note);
-                if !at.is_some_and(|a| self.floating(i, a, shape.as_deref())) {
+                if !at.is_some_and(|a| self.floating(i, a, shape.as_deref(), &members)) {
                     self.picture(i);
                 }
             }
@@ -501,7 +521,7 @@ impl Writer<'_> {
             c => match (self.other)(c) {
                 Some(Other::Text(t)) => escape(&t, &mut self.out),
                 Some(Other::Math { xml, text }) => self.math(&xml, look, &text),
-                Some(Other::Shape(_) | Other::Object { .. }) | None => {}
+                Some(Other::Shape(_) | Other::Group(_) | Other::Object { .. }) | None => {}
             },
         }
     }

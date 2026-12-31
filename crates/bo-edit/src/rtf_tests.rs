@@ -145,6 +145,7 @@ fn copied(mut doc: Document, blocks: Vec<Block>) -> String {
                 height: i.height,
                 package: None,
                 shape: None,
+                members: Vec::new(),
             };
             (bo_model::fingerprint(i), d)
         };
@@ -334,4 +335,39 @@ fn a_text_box_is_one_in_rtf() {
             .trim_end_matches('\u{FFFC}'),
         "a"
     );
+}
+
+#[test]
+fn a_group_is_one_in_rtf() {
+    let mut inner = crate::drawn::tests::blank(50.0, 20.0);
+    inner.shape = Some(Box::new(bo_model::Shape {
+        preset: "ellipse".into(),
+        text: Some(vec![words("inside")]),
+        ..bo_model::Shape::default()
+    }));
+    let one = Member {
+        image: inner,
+        at: (635_000, 0),
+        members: Vec::new(),
+    };
+    let doc = Document::default();
+    let mut group = crate::drawn::tests::blank(100.0, 20.0);
+    group.anchor = Some(bo_model::Anchor::default());
+    let p = Block::Paragraph(Paragraph {
+        runs: vec![run(vec![RunContent::Image(Box::new(group))])],
+        ..Paragraph::default()
+    });
+    let other = |_: &RunContent| Some(Other::Group(vec![member(&doc, &one)]));
+    let rtf = String::from_utf8(bo_rtf::write(&doc, &[p], true, &other)).unwrap();
+    assert_eq!(rtf.matches('{').count(), rtf.matches('}').count(), "{rtf}");
+    for part in [
+        "{\\shpgrp{\\*\\shpinst\\shpleft0\\shptop0\\shpright2000\\shpbottom400",
+        "{\\sp{\\sn groupRight}{\\sv 2000}}",
+        "{\\shp{\\*\\shpinst\\shplid1026{\\sp{\\sn relLeft}{\\sv 1000}}",
+        "{\\sp{\\sn relRight}{\\sv 2000}}",
+        "{\\sp{\\sn shapeType}{\\sv 3}}",
+        "inside",
+    ] {
+        assert!(rtf.contains(part), "{part}: {rtf}");
+    }
 }

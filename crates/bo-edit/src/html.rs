@@ -1,7 +1,7 @@
 //! HTML clipboard format: export of copied content, and what browsers and other applications
 //! put there as content to paste (read by `bo-html`).
 
-use crate::drawn::{is_plain, web_kind, Drawn};
+use crate::drawn::{is_plain, members_of, web_kind, Drawn, Member};
 use crate::table::{span, starts};
 use crate::{effective_run, lists, live, marks, parcel, style_para_props};
 use base64::engine::general_purpose::STANDARD;
@@ -830,17 +830,76 @@ impl<'a> Page<'a> {
     /// The shape or text box `i` for word processors, with its text (ECMA-376 Part 4, §19.1.2);
     /// the name of its element.
     fn shape(&mut self, i: &Image, out: &mut String) -> Option<String> {
-        let s = live::shape_of(i).filter(|_| self.drawn.is_some() && !self.in_code)?;
-        self.floats += 1;
-        let id = format!("bo_{}", self.floats);
+        let drawn = self.drawn.filter(|_| !self.in_code)?;
+        let members = members_of(self.doc, i, drawn);
+        if members.is_empty() {
+            live::shape_of(i)?;
+        }
         let size = (i.width, i.height);
         let place = i.anchor.as_ref().map_or_else(
             || format!("width:{:.2}pt;height:{:.2}pt", pt(i.width), pt(i.height)),
             |a| float_style(a, size, size),
         );
-        let about = format!("id=\"{id}\" alt=\"{}\"", esc(&i.description));
-        let v = live::vml(i, s, &about, &place);
+        let wrap = i.anchor.as_ref().map(wrap_of).unwrap_or_default();
         out.push_str("<!--[if gte vml 1]>");
+        let id = self.element(i, members, &place, &wrap, out);
+        out.push_str("<![endif]-->");
+        Some(id)
+    }
+
+    /// The element of a shape, a picture or the group of `members`.
+    fn element(
+        &mut self,
+        i: &Image,
+        members: &[Member],
+        place: &str,
+        wrap: &str,
+        out: &mut String,
+    ) -> String {
+        self.floats += 1;
+        let id = format!("bo_{}", self.floats);
+        let about = format!("id=\"{id}\" alt=\"{}\"", esc(&i.description));
+        let units = |v: i64| live::unit(v as f64 / 12_700.0);
+        if !members.is_empty() {
+            // §19.1.2.7 group: the shapes have their places in its own units.
+            let turn = if i.rotation == 0 {
+                String::new()
+            } else {
+                format!(";rotation:{}", f64::from(i.rotation) / 60_000.0)
+            };
+            out.push_str(&format!(
+                "<v:group {about} style=\"{place}{turn}\" coordorigin=\"0,0\" coordsize=\"{},{}\">",
+                units(i.width.0).max(1),
+                units(i.height.0).max(1)
+            ));
+            for m in members {
+                let place = format!(
+                    "position:absolute;left:{};top:{};width:{};height:{}",
+                    units(m.at.0),
+                    units(m.at.1),
+                    units(m.image.width.0),
+                    units(m.image.height.0)
+                );
+                self.element(&m.image, &m.members, &place, "", out);
+            }
+            out.push_str(&format!("{wrap}</v:group>"));
+            return id;
+        }
+        let Some(s) = live::shape_of(i) else {
+            if let Some((bytes, w, h)) = self.shown(i) {
+                out.push_str(&format!(
+                    "<v:rect {about} filled=\"f\" stroked=\"f\" style=\"{place}\"><v:textbox inset=\"0,0,0,0\"><div><p style=\"margin:0;line-height:100%;font-size:1pt\"><img src=\"data:image/{};base64,{}\" width=\"{}\" height=\"{}\" style=\"width:{:.2}pt;height:{:.2}pt\"></p></div></v:textbox>{wrap}</v:rect>",
+                    web_kind(bytes).unwrap_or("png"),
+                    STANDARD.encode(bytes),
+                    (w.0 / 9525).max(1),
+                    (h.0 / 9525).max(1),
+                    pt(w),
+                    pt(h),
+                ));
+            }
+            return id;
+        };
+        let v = live::vml(i, s, &about, place);
         out.push_str(&v.open);
         if let Some(text) = &s.text {
             out.push_str(&v.text.0);
@@ -849,18 +908,17 @@ impl<'a> Page<'a> {
             let marks = std::mem::take(&mut self.in_marks);
             let heading = std::mem::take(&mut self.in_heading);
             let due = self.mark_due.take();
-            self.in_code = true;
+            let code = std::mem::replace(&mut self.in_code, true);
             self.blocks(text, out);
-            self.in_code = false;
+            self.in_code = code;
             self.mark_due = due;
             self.in_heading = heading;
             self.in_marks = marks;
             self.open = open;
             out.push_str(v.text.1);
         }
-        out.push_str(&i.anchor.as_ref().map(wrap_of).unwrap_or_default());
-        out.push_str(&format!("</{}><![endif]-->", v.name));
-        Some(id)
+        out.push_str(&format!("{wrap}</{}>", v.name));
+        id
     }
 
     /// A picture as data of the page itself, when browsers can show its kind, else the one that
@@ -1752,6 +1810,65 @@ mod tests {
             ..bo_model::shape_style::ShapeStyle::default()
         }));
         assert!(!page(i).contains("v:rect"));
+    }
+
+    #[test]
+    fn a_group_is_a_group_in_word_processors() {
+        use crate::drawn::{tests::blank, DrawnObject};
+        let words = |t: &str| {
+            Some(Box::new(bo_model::Shape {
+                preset: "rect".into(),
+                text: Some(vec![para(vec![text(t)])]),
+                insets: bo_model::Shape::INSETS,
+                ..bo_model::Shape::default()
+            }))
+        };
+        let member = |t: &str, x: i64, members| {
+            let mut image = blank(50.0, 20.0);
+            image.shape = words(t);
+            Member {
+                image,
+                at: (x, 0),
+                members,
+            }
+        };
+        let mut nested = member("", 635_000, vec![member("hai", 12_700, Vec::new())]);
+        nested.image.shape = None;
+        let members = vec![member("một", 0, Vec::new()), nested];
+        let mut i = blank(100.0, 20.0);
+        i.media = bo_model::diagram::group_name("/word", 1);
+        i.anchor = Some(Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            ..Anchor::default()
+        });
+        let png = STANDARD.decode("R0lGODlhAQABAAAAACwAAAAAAQABAAA=").unwrap();
+        let one = DrawnObject {
+            png: std::sync::Arc::new(png),
+            width: i.width,
+            height: i.height,
+            package: None,
+            shape: None,
+            members,
+        };
+        let drawn: Drawn = [(bo_model::fingerprint(&i), one)].into_iter().collect();
+        let blocks = [para(vec![
+            text("a"),
+            holds(RunContent::Image(Box::new(i.clone()))),
+        ])];
+        let h = clip_html(&Document::default(), &blocks, &[], &drawn);
+        assert_eq!(h.matches("<v:group ").count(), 2, "{h}");
+        assert_eq!(h.matches("</v:group>").count(), 2, "{h}");
+        for part in [
+            "coordorigin=\"0,0\" coordsize=\"2000,400\"><v:rect ",
+            "position:absolute;left:1000;top:0;width:1000;height:400\" coordorigin",
+            "position:absolute;left:20;top:0;width:1000;height:400",
+            "một",
+            "hai",
+            "</v:group><![endif]--><![if !vml]><img ",
+        ] {
+            assert!(h.contains(part), "{part}: {h}");
+        }
     }
 
     #[test]

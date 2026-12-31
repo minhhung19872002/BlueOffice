@@ -1,9 +1,11 @@
 //! Floating pictures, shapes and text boxes: `\shp` groups, whose properties are those of the
 //! drawing objects of office programs.
 
-use super::{escape, hex, Writer};
+use super::{escape, hex, Member, Writer};
 use bo_model::{Anchor, Image, Wrap, WrapText};
 
+/// Groups in groups that are written.
+const MAX_GROUPS: usize = 20;
 /// Largest picture that is written a second time for readers without drawing objects.
 const MAX_TWICE: usize = 4 << 20;
 
@@ -20,20 +22,26 @@ impl Writer<'_> {
         self.out.push_str("}}");
     }
 
-    /// `i` at its place `a`: a shape with the properties `shape`, else a picture; `false` when
+    /// `i` at its place `a`: a shape with the properties `shape`, the group of `members`, else a
+    /// picture; `false` when
     /// there is nothing to show.
     pub(super) fn floating(
         &mut self,
         i: &Image,
         a: &Anchor,
         shape: Option<&[(&'static str, String)]>,
+        members: &[Member],
     ) -> bool {
         let picture = self.blip(i);
-        if shape.is_none() && picture.is_none() {
+        if shape.is_none() && members.is_empty() && picture.is_none() {
             return false;
         }
         self.shapes += 1;
-        self.out.push_str("{\\shp{\\*\\shpinst");
+        self.out.push_str(if members.is_empty() {
+            "{\\shp{\\*\\shpinst"
+        } else {
+            "{\\shpgrp{\\*\\shpinst"
+        });
         let (x, y) = (twips(a.x.0), twips(a.y.0));
         self.put("shpleft", x);
         self.put("shptop", y);
@@ -78,24 +86,7 @@ impl Writer<'_> {
         self.put("shpfblwtxt", i32::from(a.behind));
         self.put("shpz", a.relative_height);
         self.put("shplid", 1024 + self.shapes);
-        match shape {
-            Some(all) => {
-                for (name, value) in all {
-                    self.property(name, value);
-                }
-            }
-            None => {
-                self.property("shapeType", 75);
-                self.property("fFlipH", 0);
-                self.property("fFlipV", 0);
-                if let Some(kind) = picture {
-                    self.out.push_str("{\\sp{\\sn pib}{\\sv ");
-                    self.pict(i, kind);
-                    self.out.push_str("}}");
-                }
-                self.property("fLine", 0);
-            }
-        }
+        self.looks(i, shape, members);
         // [MS-ODRAW] §2.3.4.19 to §2.3.4.22: the alignment, and what the place is relative to.
         let align = |v: &Option<String>, all: [&str; 5]| {
             let at = all.iter().position(|x| Some(*x) == v.as_deref())?;
@@ -125,11 +116,7 @@ impl Writer<'_> {
         }
         self.property("fBehindDocument", i32::from(a.behind));
         self.property("fLayoutInCell", 1);
-        if let Some(text) = i.shape.as_ref().and_then(|s| s.text.as_ref()) {
-            self.out.push_str("{\\shptxt ");
-            self.aside(text);
-            self.out.push_str("\\par}");
-        }
+        self.held(i, members, 0);
         self.out.push('}');
         let small = |m: &str| self.doc.media.get(m).is_some_and(|b| b.len() <= MAX_TWICE);
         if let Some(kind) = picture.filter(|_| small(&i.media)) {
@@ -139,6 +126,62 @@ impl Writer<'_> {
         }
         self.out.push('}');
         true
+    }
+
+    /// What `i` is and looks like.
+    fn looks(&mut self, i: &Image, shape: Option<&[(&'static str, String)]>, members: &[Member]) {
+        if let Some(all) = shape {
+            for (name, value) in all {
+                self.property(name, value);
+            }
+        } else if members.is_empty() {
+            self.property("shapeType", 75);
+            self.property("fFlipH", 0);
+            self.property("fFlipV", 0);
+            if let Some(kind) = self.blip(i) {
+                self.out.push_str("{\\sp{\\sn pib}{\\sv ");
+                self.pict(i, kind);
+                self.out.push_str("}}");
+            }
+            self.property("fLine", 0);
+        } else {
+            self.property("groupLeft", 0);
+            self.property("groupTop", 0);
+            self.property("groupRight", twips(i.width.0));
+            self.property("groupBottom", twips(i.height.0));
+            if i.rotation != 0 {
+                self.property("rotation", i64::from(i.rotation) * 65_536 / 60_000);
+            }
+        }
+    }
+
+    /// What is in `i`: its text or its shapes.
+    fn held(&mut self, i: &Image, members: &[Member], depth: usize) {
+        if let Some(text) = i.shape.as_ref().and_then(|s| s.text.as_ref()) {
+            self.out.push_str("{\\shptxt ");
+            self.aside(text);
+            self.out.push_str("\\par}");
+        }
+        if depth > MAX_GROUPS {
+            return;
+        }
+        for m in members {
+            self.shapes += 1;
+            self.out.push_str(if m.members.is_empty() {
+                "{\\shp{\\*\\shpinst"
+            } else {
+                "{\\shpgrp{\\*\\shpinst"
+            });
+            self.put("shplid", 1024 + self.shapes);
+            let (x, y) = (twips(m.at.0), twips(m.at.1));
+            self.property("relLeft", x);
+            self.property("relTop", y);
+            self.property("relRight", x + twips(m.image.width.0));
+            self.property("relBottom", y + twips(m.image.height.0));
+            self.looks(&m.image, m.shape.as_deref(), &m.members);
+            self.held(&m.image, &m.members, depth + 1);
+            self.out.push_str("}}");
+        }
     }
 
     /// The word for the kind of the picture of `i`, when RTF has it. One that is cropped is left

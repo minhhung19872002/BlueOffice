@@ -28,6 +28,11 @@
   min-width: 0;
 }
 
+.label label > span {
+  flex: none;
+  white-space: nowrap;
+}
+
 .actions {
   display: flex;
   justify-content: space-between;

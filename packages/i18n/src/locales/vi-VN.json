@@ -20265,6 +20265,7 @@
   "cellDirection": {
     "title": "Hướng chữ - Ô của bảng",
     "orientation": "Hướng",
+    "applyTo": "Áp dụng cho:",
     "preview": "Xem trước",
     "text": "Chữ",
     "across": "Nằm ngang",

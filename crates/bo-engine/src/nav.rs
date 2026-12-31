@@ -296,11 +296,57 @@ pub fn selection_rects(layout: &LayoutDocument, sel: Selection) -> Vec<SelRect> 
 /// once all of it and something beside it is selected, as on the reference.
 pub fn shown_rects(layout: &LayoutDocument, s: &bo_edit::Session, sel: Selection) -> Vec<SelRect> {
     let parts = s.selected_parts(sel);
-    parts
+    let mut out: Vec<SelRect> = parts
         .ranges
         .iter()
         .flat_map(|r| part_rects(layout, *r, parts.cells))
-        .collect()
+        .collect();
+    mark_whole_rows(layout, &mut out);
+    out
+}
+
+/// Width of the end mark of a row in the highlight (points), measured: 10 px at 125 %.
+const ROW_MARK_W: f32 = 6.0;
+
+/// A row that is selected from its first cell to its last shows its end mark too: the fill of
+/// the last cell goes on past the edge of the table.
+fn mark_whole_rows(layout: &LayoutDocument, fills: &mut [SelRect]) {
+    let mut pages: std::collections::BTreeMap<usize, Vec<SelRect>> =
+        fills.iter().map(|f| (f.page, Vec::new())).collect();
+    for (page, l) in body_lines(layout) {
+        if let (Some([x, y, w, h]), None, Some(cells)) = (l.cell, &l.rotation, pages.get_mut(&page))
+        {
+            let c = SelRect { page, x, y, w, h };
+            if !cells.contains(&c) {
+                cells.push(c);
+            }
+        }
+    }
+    // `b` starts where `a` ends, in one of its rows.
+    let beside = |a: &SelRect, b: &SelRect| {
+        (a.x + a.w - b.x).abs() < 1.0 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5
+    };
+    let filled = fills.to_vec();
+    for f in fills {
+        let cells = pages.get(&f.page).map_or(&[][..], Vec::as_slice);
+        if !cells.contains(f) || cells.iter().any(|c| beside(f, c)) {
+            continue;
+        }
+        // To the left up to the first cell, all of them filled.
+        let mut row = vec![*f];
+        let mut i = 0;
+        while let Some(c) = row.get(i).copied() {
+            i += 1;
+            for left in cells.iter().filter(|l| beside(l, &c)) {
+                if !row.contains(left) {
+                    row.push(*left);
+                }
+            }
+        }
+        if row.iter().all(|c| filled.contains(c)) {
+            f.w += ROW_MARK_W;
+        }
+    }
 }
 
 /// [`shown_rects`] of one stretch; `cells`: it is made of whole cells, perhaps one only.

@@ -20265,6 +20265,7 @@
   "cellDirection": {
     "title": "Text Direction - Table Cell",
     "orientation": "Orientation",
+    "applyTo": "Apply to:",
     "preview": "Preview",
     "text": "Text",
     "across": "Across the cell",

@@ -275,9 +275,13 @@ test('a menu runs by its letters, pastes by pictures and finds commands', async 
   await page.keyboard.press('k');
   await expect(menu).toHaveCount(0);
   await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await open();
-  await page.getByTestId('menu-search').click();
+  // The paste may still be drawn when the pointer comes: the menu has to be that of the shape.
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await open();
+    await expect(menu).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await menu.getByTestId('menu-search').click();
   await page.keyboard.type('select all');
   const found = menu.locator('[data-menu-command="edit.selectAll"]');
   await expect(found).toBeVisible();

@@ -59,3 +59,7 @@
 .cell [data-turned='btLr'] {
   transform: rotate(180deg);
 }
+
+.applyTo {
+  margin-top: 8px;
+}

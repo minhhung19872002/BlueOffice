@@ -10,7 +10,7 @@ import type {
   TableState,
   TextDirection,
 } from '@blueoffice/platform';
-import { Dialog, DialogButtons, DialogGroup } from '@blueoffice/ui';
+import { Dialog, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
 import { useState } from 'react';
 import styles from './Editor.module.css';
 import own from './TableToolDialogs.module.css';
@@ -130,6 +130,12 @@ export function CellDirectionDialog({
             <span data-turned={dir ?? undefined}>{t('cellDirection.sample')}</span>
           </div>
         </DialogGroup>
+      </div>
+      {/* For text boxes in the reference; the cells are the ones selected. */}
+      <div className={own.applyTo}>
+        <DialogField text={t('cellDirection.applyTo')}>
+          <select disabled data-testid="cell-direction-apply" />
+        </DialogField>
       </div>
     </Dialog>
   );

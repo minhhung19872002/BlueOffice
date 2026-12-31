@@ -698,7 +698,7 @@ fn a_number_takes_the_look_of_the_paragraph_mark() {
         let f = lines(&l, 0)[0].fragments[0].clone();
         (f.width, f.size, f.underline)
     };
-    let look = |size: i32, kern: bool| RunProps {
+    let look = |size: u32, kern: bool| RunProps {
         size: Some(HalfPoints(size)),
         kern: kern.then_some(HalfPoints(2)),
         underline: Some(Underline::Single),

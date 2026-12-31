@@ -1545,6 +1545,14 @@ pub(crate) fn cell_highlight(p: &bo_model::CellProps, marks: &crate::MarkFilter)
     Some(marks.cell_colors[kind].unwrap_or(CELL_HIGHLIGHT[kind]))
 }
 
+/// Whether the object of anchor `a` in a table cell is placed on the page.
+fn out_of_cell(a: &bo_model::Anchor, doc: &Document) -> bool {
+    !doc.modern_layout()
+        && a.flags.out_of_cell
+        && a.v_align.is_none()
+        && matches!(a.v_relative.as_str(), "paragraph" | "line")
+}
+
 /// A laid-out row.
 #[derive(Debug, Clone)]
 pub(crate) struct RowBox {
@@ -1573,6 +1581,20 @@ pub(crate) struct RowBox {
     pub changed: Option<Color>,
     /// Table with cell spacing (§17.4.44 tblCellSpacing): the table's own border frame.
     pub frame: Option<Box<SpacedFrame>>,
+    /// Objects anchored in its cells that lie outside the table.
+    pub outer: Vec<OuterObject>,
+}
+
+/// An object anchored in a table cell that is placed on the page instead (§20.4.2.3 anchor
+/// `layoutInCell` off, before compatibility mode 15).
+#[derive(Debug, Clone)]
+pub(crate) struct OuterObject {
+    pub anchor: Box<bo_model::Anchor>,
+    pub size: (f32, f32),
+    /// Top from that of the row.
+    pub y: f32,
+    /// Its picture or drawing from (0, 0).
+    pub band: Band,
 }
 
 /// Border frame of a table with cell spacing around one row's band: side lines at
@@ -2326,7 +2348,9 @@ pub(crate) fn layout_table(
     let mut rows: Vec<RowBox> = Vec::with_capacity(nrows);
     let mut tall: Vec<(usize, usize, f32)> = Vec::new(); // (first row, span, needed height)
     for (ri, row) in t.rows.iter().enumerate() {
-        let mut cells = Vec::with_capacity(row.cells.len());
+        let mut cells: Vec<CellBox> = Vec::with_capacity(row.cells.len());
+        // With the cell each is in.
+        let mut outer_objects: Vec<(usize, OuterObject)> = Vec::new();
         let mut h = 0.0f32;
         let mut row_top_border = 0.0f32;
         let mut row_bottom_border = 0.0f32;
@@ -2428,15 +2452,45 @@ pub(crate) fn layout_table(
             // Floating pictures inside cells are positioned relative to the cell (approximation).
             for (top, f) in stack.floats {
                 let img = &f.img;
-                let (ix, iy) = img.anchor.as_ref().map_or((0.0, 0.0), |a| {
-                    (room(w).object_x(a, img.width.to_pt()), a.y.to_pt())
+                let anchor = img.anchor.as_ref();
+                let on_page = anchor.filter(|a| {
+                    body && !nested
+                        && rot == 0
+                        && t.props.float.is_none()
+                        && out_of_cell(a, ctx.doc)
                 });
+                let (ix, iy) = anchor.map_or((0.0, 0.0), |a| {
+                    // From compatibility mode 15 on an object text flows around stays below
+                    // the top of the cell (measured, 24 of 24 cells).
+                    let inside = ctx.doc.modern_layout()
+                        && a.wrap != bo_model::Wrap::None
+                        && a.v_relative == "paragraph"
+                        && a.v_align.is_none();
+                    let y = a.y.to_pt();
+                    (
+                        room(w).object_x(a, img.width.to_pt()),
+                        if inside { y.max(-top) } else { y },
+                    )
+                });
+                let ix = if on_page.is_some() { 0.0 } else { ix };
                 let mut band = Band::empty(0.0);
+                let mut place = |band: Band| match on_page {
+                    Some(a) => outer_objects.push((
+                        cells.len(),
+                        OuterObject {
+                            anchor: Box::new(a.clone()),
+                            size: (img.width.to_pt(), img.height.to_pt()),
+                            y: top + iy,
+                            band,
+                        },
+                    )),
+                    None => content.push((top + iy, band)),
+                };
                 if let Some(d) = &f.drawing {
                     let (items, lines) = d.placed(ix, 0.0, f.para);
                     band.items.extend(items);
                     band.lines.extend(lines);
-                    content.push((top + iy, band));
+                    place(band);
                     continue;
                 }
                 band.items.extend(crate::picstyle::picture_items(
@@ -2453,7 +2507,7 @@ pub(crate) fn layout_table(
                     1.0,
                     0,
                 ));
-                content.push((top + iy, band));
+                place(band);
             }
             let mut content_h = stack.h;
             let mut v_align = cell.props.v_align.unwrap_or(CellVAlign::Top);
@@ -2700,7 +2754,16 @@ pub(crate) fn layout_table(
         };
         // §17.4.78: only the rows from the first one on are headings.
         let header = header && rows.iter().all(|r| r.header);
+        let outer = outer_objects
+            .into_iter()
+            .filter(|_| !hidden)
+            .map(|(cell, o)| OuterObject {
+                y: o.y + cells.get(cell).map_or(0.0, |c| c.margins[2]),
+                ..o
+            })
+            .collect();
         rows.push(RowBox {
+            outer,
             h: if hidden { 0.0 } else { h.max(1.0) },
             own_h: if hidden { 0.0 } else { h.max(1.0) },
             borders: match row.props.height {

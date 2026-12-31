@@ -3,7 +3,7 @@
 // Integration tests may unwrap.
 #![allow(clippy::unwrap_used)]
 
-use bo_layout::{layout_document, LayoutCache, LayoutDocument};
+use bo_layout::{layout_document, LayoutCache, LayoutDocument, LineSource, PageItem};
 use bo_model::{
     Alignment, Anchor, Block, Border, Borders, Cell, CellProps, Document, Emu, HalfPoints,
     Hyphenation, Image, LineSpacing, ParaProps, Paragraph, Row, RowProps, Run, RunContent,
@@ -1345,6 +1345,61 @@ fn a_kept_paragraph_leaves_the_lines_it_can() {
     }
 }
 
+/// §17.3.1.14 keepNext on a paragraph with a footnote (§17.11.14) on its last line: with the
+/// note it fits, the next paragraph does not. Its last two lines go there with their note;
+/// before compatibility mode 15 all of it. One line more and the note itself does not fit:
+/// both modes split the paragraph.
+#[test]
+fn a_kept_paragraph_counts_its_footnotes() {
+    let kept = |compat: u16, room: usize, lines: bool| -> (usize, usize) {
+        let mut blocks: Vec<Block> = (0..35 - room).map(|_| lines_of("f", 1, false)).collect();
+        let mut para = lines_of("p", 4, true);
+        if let Block::Paragraph(p) = &mut para {
+            p.runs[0].content.push(RunContent::FootnoteRef(1));
+            p.props.keep_lines = lines.then_some(true);
+            p.props.keep_next = (!lines).then_some(true);
+        }
+        blocks.push(para);
+        blocks.push(lines_of("q", 1, false));
+        let mut sec = Section::new(blocks);
+        page_35_lines(&mut sec);
+        let mut doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(compat),
+            ..Document::default()
+        };
+        doc.footnotes.insert(1, vec![lines_of("n", 1, false)]);
+        let l = lay(&doc);
+        let body = l.pages[0]
+            .lines
+            .iter()
+            .filter(|l| matches!(l.source, LineSource::Body(_)));
+        let texts: Vec<String> = body.map(line_text).collect();
+        let next = usize::from(texts.last().is_some_and(|t| t.starts_with('q')));
+        (texts.len() - (35 - room) - next, next)
+    };
+    let first = |compat, room| kept(compat, room, false);
+    for (room, modern, legacy) in [
+        (4, (2, 0), (0, 0)),
+        (5, (2, 0), (2, 0)),
+        (6, (2, 0), (0, 0)),
+        (7, (4, 1), (4, 1)),
+    ] {
+        assert_eq!(first(15, room), modern, "15: {room}");
+        assert_eq!(first(14, room), legacy, "14: {room}");
+    }
+    // §17.3.1.15 keepLines: the paragraph with its note, or nothing of it.
+    for compat in [14, 15] {
+        for (room, lines) in [(5, (0, 0)), (6, (4, 0)), (7, (4, 1))] {
+            assert_eq!(
+                kept(compat, room, true),
+                lines,
+                "{compat}: {room} lines kept"
+            );
+        }
+    }
+}
+
 /// §17.3.1.33 line: of the last line of kept paragraphs (§17.3.1.14 keepNext, §17.3.1.15
 /// keepLines) only the text must fit on the page, not the extra spacing below it (10 pt here).
 #[test]
@@ -1393,4 +1448,58 @@ fn kept_paragraphs_may_leave_their_last_line_spacing_out() {
             );
         }
     }
+}
+
+/// §20.4.2.3 anchor `layoutInCell` off: before compatibility mode 15 the object counts from the
+/// column and the rows that meet it go below it, the ones above its own too. From mode 15 on
+/// it is in the cell whatever the attribute says, not above its top (measured, 112 tables per
+/// mode). A line of 20 pt stands above the table, its rows are 20 pt high.
+#[test]
+fn an_object_outside_its_cell_pushes_the_rows() {
+    let tops = |compat: u16, at: usize, y: i64| -> (Vec<f32>, (f32, f32)) {
+        let mut rows = vec![
+            row("a", [&[false], &[false]]),
+            row("b", [&[false], &[false]]),
+        ];
+        let mut object = picture(20, 60);
+        if let RunContent::Image(i) = &mut object {
+            let a = i.anchor.as_mut().unwrap();
+            a.y = Emu(y * 12_700);
+            a.dist = [Emu(0); 4];
+            a.flags.out_of_cell = true;
+        }
+        let Block::Paragraph(p) = &mut rows[at].cells[1].blocks[0] else {
+            unreachable!()
+        };
+        p.runs[0].content.insert(0, object);
+        let table = Table {
+            rows,
+            grid: vec![Twips(4000), Twips(4000)],
+            ..Table::default()
+        };
+        let mut sec = Section::new(vec![lines_of("t", 1, false), Block::Table(table)]);
+        page_35_lines(&mut sec);
+        let l = lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(compat),
+            ..Document::default()
+        });
+        let first = l.pages[0].lines[0].top;
+        let mut out: Vec<f32> = Vec::new();
+        for line in &l.pages[0].lines[1..] {
+            let top = (line.top - first).round();
+            if !line_text(line).trim().is_empty() && !out.contains(&top) {
+                out.push(top);
+            }
+        }
+        let object = l.pages[0].items.iter().find_map(|i| match i {
+            PageItem::Image { x, y, .. } => Some(((x - 72.0).round(), (y - first).round())),
+            _ => None,
+        });
+        (out, object.unwrap())
+    };
+    assert_eq!(tops(14, 0, 0), (vec![60.0, 80.0], (20.0, 20.0)));
+    assert_eq!(tops(14, 1, -10), (vec![70.0, 90.0], (20.0, 30.0)));
+    assert_eq!(tops(14, 0, 50), (vec![20.0, 40.0], (20.0, 70.0)));
+    assert_eq!(tops(15, 1, -10).1 .1, 40.0);
 }

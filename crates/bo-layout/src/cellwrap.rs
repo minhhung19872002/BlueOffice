@@ -109,7 +109,11 @@ impl CellWrap {
                 continue;
             };
             let size = (f.img.width.to_pt(), f.img.height.to_pt());
-            let at = (self.room.object_x(a, size.0), from + a.y.to_pt());
+            let mut at = (self.room.object_x(a, size.0), from + a.y.to_pt());
+            // In a cell it stays below the top (measured, 24 of 24 cells).
+            if self.modern && !self.room.page {
+                at.1 = at.1.max(0.0);
+            }
             let Some(area) = wrap_area(a, at, size, self.modern) else {
                 continue;
             };

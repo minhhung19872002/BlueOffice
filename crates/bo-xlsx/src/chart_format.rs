@@ -713,8 +713,15 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
             } else {
                 SeriesFill::Solid
             };
-            if let Some((c, w)) = ln_of(sp) {
-                if f.series_fill != SeriesFill::Outline {
+            // The border of the first series is that of the chart where the others have one too;
+            // else it is its own (`Series::line`).
+            let outlined = f.series_fill == SeriesFill::Outline;
+            let shared = || {
+                let mut others = g.children.iter().filter(|c| c.name == "ser").skip(1);
+                others.all(|s| s.child("spPr").and_then(ln_of).is_some())
+            };
+            if let Some((c, w)) = ln_of(sp).filter(|_| outlined || shared()) {
+                if !outlined {
                     f.outline = Some(c);
                 }
                 f.outline_w = w.unwrap_or(0);

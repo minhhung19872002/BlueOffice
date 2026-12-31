@@ -90,14 +90,14 @@ transform [1.000 0.000 0.000 1.000 72.0 100.8]
   text 12.0pt 671.1,386.3 #000000ff "IV"
   rect 60.1,237.2 40.3x130.1 #2e75b6ff
   rect 100.4,215.5 40.3x151.8 #ed7d31ff
-  rect 140.7,193.8 40.3x173.5 #70ad47ff
+  path n=5 [140.7 193.8 181.0 367.3] fill=#70ad47ff stroke=#70ad47ff w2.25
   rect 241.5,199.2 40.3x168.0 #2e75b6ff
   rect 281.8,182.9 40.3x184.3 #ed7d31ff
-  rect 322.1,155.8 40.3x211.4 #70ad47ff
+  path n=5 [322.1 155.8 362.4 367.3] fill=#70ad47ff stroke=#70ad47ff w2.25
   rect 422.9,215.5 40.3x151.8 #2e75b6ff
   rect 463.2,188.4 40.3x178.9 #ed7d31ff
-  rect 503.5,150.4 40.3x216.8 #70ad47ff
+  path n=5 [503.5 150.4 543.8 367.3] fill=#70ad47ff stroke=#70ad47ff w2.25
   rect 604.2,172.1 40.3x195.1 #2e75b6ff
   rect 644.5,139.6 40.3x227.7 #ed7d31ff
-  rect 684.8,107.1 40.3x260.2 #70ad47ff
+  path n=5 [684.8 107.1 725.2 367.3] fill=#70ad47ff stroke=#70ad47ff w2.25
 pop transform

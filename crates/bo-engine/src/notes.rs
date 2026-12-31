@@ -261,7 +261,7 @@ impl Engine {
             r.selection = sel;
             nav::with_story(ne.story(), || {
                 r.caret = nav::caret_rect(layout, sel.focus);
-                r.rects = nav::shown_rects(layout, sel);
+                r.rects = nav::shown_rects(layout, &ne.sub, sel);
             });
             let section = r.format.section;
             *r.format = ne.sub.format_state();

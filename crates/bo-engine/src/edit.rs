@@ -6,6 +6,7 @@
 
 use crate::nav::{self, CaretRect, Motion, SelRect};
 use crate::review::ReviewState;
+use bo_edit::cells::CellStep;
 use bo_edit::section::NoteInfo;
 use bo_edit::{
     CharFormat, FindOptions, FormatState, Match, PageSetupSpec, ParaFormat, PasteMode, Pos,
@@ -2921,8 +2922,12 @@ impl crate::Engine {
                     Command::Move { motion, extend } => {
                         let from = sel.focus;
                         let to = match motion {
-                            Motion::Left if !extend && !sel.is_collapsed() => sel.ordered().0,
-                            Motion::Right if !extend && !sel.is_collapsed() => sel.ordered().1,
+                            Motion::Left if !extend && !sel.is_collapsed() => {
+                                s.block_edge(sel, false).unwrap_or(sel.ordered().0)
+                            }
+                            Motion::Right if !extend && !sel.is_collapsed() => {
+                                s.block_edge(sel, true).unwrap_or(sel.ordered().1)
+                            }
                             Motion::Left => s.char_step(from, false),
                             Motion::Right => s.char_step(from, true),
                             Motion::WordLeft => s.word_boundary(from, false),
@@ -2954,9 +2959,16 @@ impl crate::Engine {
                             },
                         };
                         s.set_selection(if extend {
+                            let step = match motion {
+                                Motion::Left | Motion::WordLeft => Some(CellStep::Left),
+                                Motion::Right | Motion::WordRight => Some(CellStep::Right),
+                                Motion::Up => Some(CellStep::Up),
+                                Motion::Down => Some(CellStep::Down),
+                                _ => None,
+                            };
                             Selection {
                                 anchor: sel.anchor,
-                                focus: to,
+                                focus: step.map_or(to, |step| s.extended_to(sel, step, to)),
                             }
                         } else {
                             Selection::caret(to)
@@ -3802,7 +3814,7 @@ impl crate::Engine {
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
-            rects: nav::shown_rects(layout, sel),
+            rects: nav::shown_rects(layout, s, sel),
             text_ranges: Vec::new(),
             dirty,
             format: Box::new(s.format_state()),

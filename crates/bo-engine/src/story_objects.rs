@@ -283,7 +283,7 @@ impl Engine {
         r.selection = sel;
         nav::with_story(be.story(), || {
             r.caret = nav::caret_rect(&hf.layout, sel.focus);
-            r.rects = nav::shown_rects(&hf.layout, sel);
+            r.rects = nav::shown_rects(&hf.layout, &be.sub, sel);
         });
         let shape = std::mem::replace(&mut *r.format, be.sub.format_state());
         // Shape Format stays while the text of the shape is edited.

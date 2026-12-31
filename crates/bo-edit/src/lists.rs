@@ -331,8 +331,7 @@ impl Session {
         let mut new_styles = old_styles.clone();
         link_styles(&mut new_styles, &links, num_id)?;
         let ids: Vec<usize> = if apply {
-            let (a, b) = self.selection.ordered();
-            (a.para..=b.para).collect()
+            self.selected_ids(self.selection)
         } else {
             Vec::new()
         };

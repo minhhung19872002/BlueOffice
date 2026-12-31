@@ -16,6 +16,7 @@ pub mod blocks;
 pub mod bookmarks17;
 pub mod captions;
 mod cell_borders;
+pub mod cells;
 pub mod charfx;
 pub mod cite;
 mod clip;
@@ -1244,9 +1245,11 @@ impl Tx<'_> {
         Ok((path, p, a))
     }
 
-    /// Delete `a..b` (document order). Returns where new content goes: `a`, or the
+    /// Delete `a..b` (document order) for what takes its place; of a block of cells only the
+    /// first is emptied, as on the reference. Returns where new content goes: `a`, or the
     /// end of the (kept) deleted text in track-changes mode.
     fn delete_range(&mut self, a: Pos, b: Pos) -> Result<Pos> {
+        let (a, b) = Session::first_cell(self.doc, a, b);
         Ok(self.delete_span(a, b)?.1)
     }
 
@@ -1256,6 +1259,18 @@ impl Tx<'_> {
         if a >= b {
             let p = a.min(b);
             return Ok((p, p));
+        }
+        // A block of cells: each is emptied, the caret goes to the first.
+        if let Some(cells) = cells::block_cells(self.doc, a.para, b.para) {
+            let mut at = (a, a);
+            for c in cells.iter().rev() {
+                at = if c.is_collapsed() {
+                    (c.anchor, c.anchor)
+                } else {
+                    self.delete_span(c.anchor, c.focus)?
+                };
+            }
+            return Ok(at);
         }
         if self.track.is_some() {
             return self.tracked_delete(a, b);
@@ -2659,22 +2674,16 @@ impl Session {
     /// between field braces.
     #[must_use]
     pub fn selected_text(&self) -> String {
-        let (a, b) = self.selection.ordered();
-        let mut parts = Vec::new();
-        for id in a.para..=b.para {
-            let t = self.para_text(id).unwrap_or_default();
-            let from = if id == a.para {
-                a.offset.min(t.len())
-            } else {
-                0
-            };
-            let to = if id == b.para {
-                b.offset.min(t.len())
-            } else {
-                t.len()
-            };
-            parts.push(t.get(from..to.max(from)).unwrap_or_default().to_owned());
-        }
+        let ranges = self.selected_ranges(self.selection);
+        let parts: Vec<String> = ranges
+            .into_iter()
+            .map(|(id, s, e)| {
+                let t = self.para_text(id).unwrap_or_default();
+                t.get(s.min(t.len())..e.min(t.len()))
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
         parts.join(" ")
     }
 
@@ -3862,6 +3871,12 @@ impl Session {
         }
         let pending = self.pending.take();
         let depth = self.undo.len();
+        // Text typed over a block of cells takes the place of what is in the first.
+        let (a, b) = self.selection.ordered();
+        let (anchor, focus) = Self::first_cell(&self.doc, a, b);
+        if (anchor, focus) != (a, b) {
+            self.selection = Selection { anchor, focus };
+        }
         if self.drop_deleted_marks()? {
             self.pending = pending;
             let sel = self.insert_text(text)?;
@@ -4101,15 +4116,17 @@ impl Session {
     // -------------------------------------------------------------- formatting
 
     fn selected_ranges(&self, sel: Selection) -> Vec<(usize, usize, usize)> {
-        let (a, b) = sel.ordered();
-        (a.para..=b.para)
-            .map(|id| {
+        let mut out = Vec::new();
+        for r in self.selected_parts(sel).ranges {
+            let (a, b) = (r.anchor, r.focus);
+            out.extend((a.para..=b.para).map(|id| {
                 let len = self.para_text(id).map_or(0, |t| t.len());
                 let s = if id == a.para { a.offset } else { 0 };
                 let e = if id == b.para { b.offset } else { len };
                 (id, s, e)
-            })
-            .collect()
+            }));
+        }
+        out
     }
 
     fn atoms_in_selection(&self) -> Vec<(Paragraph, RunProps)> {
@@ -4350,9 +4367,8 @@ impl Session {
 
     /// Apply a paragraph format to every paragraph touched by the selection.
     pub fn format_paragraphs(&mut self, f: &ParaFormat) -> Result<Selection> {
-        let (a, b) = self.selection.ordered();
-        let ids: Vec<usize> = (a.para..=b.para).collect();
-        let first = self.para_props(a.para);
+        let ids = self.selected_ids(self.selection);
+        let first = self.para_props(ids.first().copied().unwrap_or_default());
         let list_kind = |bullet: bool, doc: &Document, props: &ParaProps| {
             props.num.is_some_and(|n| {
                 doc.numbering
@@ -4619,10 +4635,7 @@ impl Session {
             }
             new.styles.push(builtin);
             let sid = id.to_owned();
-            let ids: Vec<usize> = {
-                let (a, b) = self.selection.ordered();
-                (a.para..=b.para).collect()
-            };
+            let ids = self.selected_ids(self.selection);
             return self.edit(move |tx, sel| {
                 tx.push(Op::Styles {
                     old: Box::new(old),
@@ -5559,20 +5572,11 @@ impl Session {
             self.set_selection(w);
         }
         let (a, b) = self.selection.ordered();
+        let ranges = self.selected_ranges(self.selection);
         let mut text = String::new();
-        for id in a.para..=b.para {
+        for &(id, s, e) in &ranges {
             let t = self.para_text(id).unwrap_or_default();
-            let s = if id == a.para {
-                a.offset.min(t.len())
-            } else {
-                0
-            };
-            let e = if id == b.para {
-                b.offset.min(t.len())
-            } else {
-                t.len()
-            };
-            text.push_str(t.get(s..e).unwrap_or_default());
+            text.push_str(t.get(s.min(t.len())..e.min(t.len())).unwrap_or_default());
             text.push('\n');
         }
         let mode = match mode {
@@ -5594,14 +5598,13 @@ impl Session {
             let mut end = b;
             // Word / sentence starts carry over paragraph by paragraph.
             let (mut word_start, mut sentence_start) = (true, true);
-            for id in a.para..=b.para {
+            for &(id, s, e) in &ranges {
                 let paths = tx.paths();
                 let path = path_of(tx.doc, &paths, id)?;
                 let p = para_clone(tx.doc, &path)?;
                 let mut atoms = para::flatten(&p);
                 let len = para::len(&atoms);
-                let s = if id == a.para { a.offset.min(len) } else { 0 };
-                let e = if id == b.para { b.offset.min(len) } else { len };
+                let (s, e) = (s.min(len), e.min(len));
                 let i = para::split_at(&mut atoms, s);
                 let j = para::split_at(&mut atoms, e);
                 let mut grew = 0isize;

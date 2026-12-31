@@ -2240,6 +2240,13 @@ impl Session {
     /// adds a row. Returns `None` outside tables.
     pub fn next_cell(&mut self, back: bool) -> Result<Option<Selection>> {
         let focus = self.selection.focus;
+        // From a block of cells to the text of its first one.
+        let (a, b) = self.selection.ordered();
+        let cells = crate::cells::block_cells(&self.doc, a.para, b.para);
+        if let Some(first) = cells.and_then(|c| c.first().copied()) {
+            self.set_selection(first);
+            return Ok(Some(first));
+        }
         let Some(at) = cell_at(&self.doc, focus.para) else {
             return Ok(None);
         };

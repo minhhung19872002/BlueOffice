@@ -1710,6 +1710,7 @@ function EditorInner({
       (e) => fail('errors.edit', e),
     );
     controller.current.onEquationDialog = () => equationDialog.current();
+    controller.current.onDeleteCells = () => store.setState({ dialog: 'deleteCells' });
     controller.current.picked = () => store.getState().pickedObjects;
     controller.current.snap = (page, box, others) => {
       const s = store.getState();

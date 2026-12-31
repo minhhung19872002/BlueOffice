@@ -72,7 +72,7 @@ impl Rows {
 }
 
 /// Depth of the innermost block list that holds both ends (`table, row, cell` a step).
-fn common_depth(pa: &[usize], pb: &[usize]) -> usize {
+pub(crate) fn common_depth(pa: &[usize], pb: &[usize]) -> usize {
     let mut d = 1;
     while pa.len() > d + 3 && pb.len() > d + 3 && pa[..d + 3] == pb[..d + 3] {
         d += 3;

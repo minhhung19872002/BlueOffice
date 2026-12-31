@@ -3867,7 +3867,9 @@ fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
     if n < 1.0 {
         return 0.0;
     }
-    room.min(C * last * n / (kept.max(0.0) + C * n))
+    // A line at the second limit stays (measured, layout round 20: Calibri 11 pt, 21 spaces,
+    // between 0.0005 and 0.003 pt over it; c above has that much room).
+    room.min(C * last * n / (kept.max(0.0) + C * n) + 0.0025)
 }
 
 /// Width of the sign at the end of `pieces` that may stand past the end of the line.

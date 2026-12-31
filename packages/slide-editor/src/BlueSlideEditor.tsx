@@ -5192,8 +5192,13 @@ function SlideEditorInner({
         return;
       }
       // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
-      // that opens with the format of the moment (Ctrl+T right after an undo).
-      if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
+      // that opens with the format of the moment (Ctrl+T right after an undo), or Delete right after
+      // Ctrl+A: nothing is selected as far as this state knows.
+      if (
+        id === 'format.fontDialog' ||
+        (id === 'edit.delete' && !state.hasSelection) ||
+        !registry.isEnabled(id, state)
+      ) {
         void ctrl.waitFor(id).then(() => setWaitingSeq((n) => n + 1));
         return;
       }

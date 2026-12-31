@@ -50,6 +50,7 @@ fn object(e: &mut SheetEngine, index: usize) -> Value {
         .clone()
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn link(e: &mut SheetEngine, index: usize, to: Value) {
     let mut cmd = json!({ "cmd": "setShapeLink", "sheet": 0, "indexes": [index] });
     for (k, v) in to.as_object().unwrap() {

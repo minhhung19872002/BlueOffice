@@ -858,6 +858,84 @@ pub fn group_shapes(
     (n > 0).then(|| drawing_xml(&group_xfrm((0, 0), size, size), &body).into_bytes())
 }
 
+/// The shape, text box or group `img` as the clipboard of office programs has it (ECMA-376 Part 1,
+/// §A.4.1 `CT_GvmlShape`, `CT_GvmlGroupShape`), pictures and charts in it named by their part.
+/// `None` as for [`group_shapes`]; the text has the look its runs have of their own.
+#[must_use]
+pub fn canvas_shape(img: &Image, media: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<XmlElement> {
+    let size = (img.width.0, img.height.0);
+    let tree = group_shapes(&[(img.clone(), (0, 0))], size, media)?;
+    let root = bo_drawingml::dom::parse(&tree, "/shape.xml").ok()?;
+    let node = kid(&root, "spTree")?.elements().find(|c| is_node(c))?;
+    canvas_node(node)
+}
+
+fn canvas_node(el: &XmlElement) -> Option<XmlElement> {
+    let named = |e: &XmlElement| {
+        let mut e = e.clone();
+        e.name = format!("a:{}", e.local());
+        e
+    };
+    let mut out = XmlElement::new(&format!("a:{}", el.local()));
+    let mut add = |e: XmlElement| out.children.push(XmlNode::Element(e));
+    match el.local() {
+        "grpSp" => {
+            for c in el.elements() {
+                match c.local() {
+                    "nvGrpSpPr" => add(about(c)),
+                    "grpSpPr" => add(named(c)),
+                    _ if is_node(c) => add(canvas_node(c)?),
+                    _ => {}
+                }
+            }
+        }
+        "sp" => {
+            add(about(kid(el, "nvSpPr")?));
+            add(named(kid(el, "spPr")?));
+            if let Some(t) = kid(el, "txBody") {
+                // §20.1.2.2.41 txSp: the text in the box of the shape itself.
+                let mut text = XmlElement::new("a:txSp");
+                text.children = vec![
+                    XmlNode::Element(named(t)),
+                    XmlNode::Element(XmlElement::new("a:useSpRect")),
+                ];
+                add(text);
+            }
+            if let Some(s) = kid(el, "style") {
+                add(named(s));
+            }
+        }
+        "pic" => {
+            add(about(kid(el, "nvPicPr")?));
+            add(named(kid(el, "blipFill")?));
+            add(named(kid(el, "spPr")?));
+        }
+        "graphicFrame" => {
+            add(about(kid(el, "nvGraphicFramePr")?));
+            add(named(kid(el, "graphic")?));
+            add(named(kid(el, "xfrm")?));
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// `nvSpPr` and the like with what is in it. A name is needed there.
+fn about(el: &XmlElement) -> XmlElement {
+    let mut out = XmlElement::new(&format!("a:{}", el.local()));
+    for c in el.elements() {
+        let mut c = c.clone();
+        c.name = format!("a:{}", c.local());
+        if c.local() == "cNvPr" && c.attr("name").is_none_or(str::is_empty) {
+            let id = c.attr("id").unwrap_or("1").to_owned();
+            c.attrs.retain(|(k, _)| k != "name");
+            c.attrs.push(("name".into(), format!("Shape {id}")));
+        }
+        out.children.push(XmlNode::Element(c));
+    }
+    out
+}
+
 /// The picture `img` as a node of a shape tree, its image named by part. Its artistic effect is
 /// kept as drawn, and a removed background stays removed; neither can be changed afterwards.
 fn picture_node(img: &Image, at: (i64, i64), n: u32) -> Option<String> {
@@ -1110,6 +1188,35 @@ mod tests {
     // source: [MS-ODRAWXML] wordprocessingGroup (wgp: cNvGrpSpPr, grpSpPr, wsp…) and
     // wordprocessingShape (wsp: cNvPr, cNvSpPr, spPr, style, txbx, bodyPr); ECMA-376 Part 1,
     // §17.17.1 txbxContent, §17.3.2 run properties (sz in half-points).
+    #[test]
+    fn a_group_goes_to_the_clipboard_with_its_text() {
+        let mut img = Image {
+            media: bo_model::diagram::group_name("/word", 1),
+            width: Emu(8000),
+            height: Emu(4000),
+            anchor: None,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            label: None,
+            src: None,
+        };
+        let media = |_: &str| Some(DRAWING.as_bytes().to_vec());
+        let x = xml_of(&canvas_shape(&img, &media).unwrap());
+        assert!(x.starts_with("<a:grpSp><a:nvGrpSpPr><a:cNvPr "), "{x}");
+        assert!(!x.contains("dsp:") && !x.contains("name=\"\""), "{x}");
+        assert!(x.contains("<a:txSp><a:txBody><a:bodyPr "), "{x}");
+        assert!(x.contains("Bước &amp; 1") && x.contains("</a:txBody><a:useSpRect/></a:txSp>"));
+        assert!(x.contains("r:embed=\"/word/media/image7.png\""), "{x}");
+        // Nothing to show.
+        img.media = "/word/media/none.bin".into();
+        img.ole = Some(Box::default());
+        assert!(canvas_shape(&img, &media).is_none());
+    }
+
     #[test]
     fn spacing_of_grouped_text_is_read_and_written_back() {
         for (spacing, inner) in [

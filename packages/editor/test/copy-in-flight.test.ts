@@ -197,6 +197,44 @@ describe('a copy of another window', () => {
     expect(desktop.commands.at(-1)).toMatchObject({ html: '<html><p>a</p></html>' });
   });
 
+  it('an embedded object alone leaves without a page, which has only its picture', async () => {
+    for (const object of [true, false]) {
+      const written: ClipboardItems[] = [];
+      const engine = {
+        command: async (c: EditCommand) => {
+          const clip = { text: '', html: '<img>', internal: '[{"o":1}]', png: 'cG5n' };
+          if (c.cmd === 'copy') return result({ clip });
+          return result({
+            clip: { text: '', html: '', internal: '', rtf: 'e1xydGYxfQ==', object },
+          });
+        },
+      } as unknown as EngineHost;
+      const clipboard = {
+        direct: true,
+        readText: async () => '',
+        writeText: async () => {},
+        writeHtml: async () => {},
+        writeItems: async (i: ClipboardItems) => void written.push(i),
+      } as unknown as ClipboardAccess;
+      const c = new DocController(
+        engine,
+        { refresh: () => {}, setSelection: () => {} },
+        clipboard,
+        () => {},
+        (e) => {
+          throw e;
+        },
+      );
+      c.history = new ClipboardHistory(memoryStorage());
+      await c.copy();
+      expect(written).toHaveLength(1);
+      expect(!!written[0]?.html).toBe(!object);
+      expect(written[0]?.png).toBeDefined();
+      expect(written[0]?.rtf).toBeDefined();
+      expect(written[0]?.own?.[0]?.data).toBe('[{"o":1}]');
+    }
+  });
+
   it('RTF is read when there is no page, and for the pictures a page only names', async () => {
     const rtf = new TextEncoder().encode('{\\rtf1 a}');
     const page = '<p>a<img src="file:///C:/T/1.png"></p>';

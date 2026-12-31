@@ -1920,6 +1920,9 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 15. **Dấu dẫn của tab** (§17.3.1.37 leader, 238 dòng, 5 phông, cả trong ô bảng; chấm, gạch, gạch dưới): dấu đứng ở bội của một bước tính từ mép trái
    trang, bước là bề rộng dấu làm tròn tới 1/600 inch ở cỡ chữ cũng làm tròn như vậy, nên các dòng thẳng cột nhau. Chưa có: `middleDot` (đang vẽ như dấu chấm).
 16. **Chữ nghiêng của phông không có bản nghiêng** (Tahoma, phần lớn phông Đông Á): nghiêng 1/3 quanh đường chân chữ, bề rộng không đổi.
+17. **Độ cao của chỉ số trên, dưới** (25 phông × 12/24/36 pt): 0,34 em và 0,085 em, nhưng không quá độ dời phông tự ghi (`OS/2`): Cambria, Georgia,
+   Century, Book Antiqua, Palatino Linotype chỉ nâng 0,25–0,28 em. Chưa khớp: Garamond (bản đối chiếu nâng 0,35 dù phông ghi 0,23), Segoe UI và
+   Ebrima (0,38–0,41), cỡ chữ nhỏ của Garamond, Palatino, Sylfaen, Impact (0,53–0,60 thay vì 0,65).
 
 Bộ mới thứ tám chưa từng dùng để sửa (16 tệp do chính bản đối chiếu ghi, kiểu thông báo hành chính, 4.162 dòng): 97,07 % dòng khớp cả chữ lẫn trang,
 16/16 tệp đúng số trang trước khi sửa mục 13–16.

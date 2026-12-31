@@ -196,6 +196,20 @@ pub fn run_props(doc: &Document, base: &RunProps, direct: &RunProps) -> RunProps
     direct.inherit(&r)
 }
 
+/// How far a superscript is raised and a subscript lowered, in em: 0.34 and 0.085, but no more
+/// than the font says for the first, and nothing where it says so for the second (OpenType `OS/2.ySuperscriptYOffset`, `ySubscriptYOffset`; measured, layout
+/// round 20, 25 fonts: Cambria, Georgia, Century, Palatino Linotype… 0.25–0.28 em, the others
+/// 0.32–0.41).
+fn script_offsets(info: &bo_text::FaceInfo) -> (f32, f32) {
+    let (up, down) = info.script_offsets;
+    if up == 0 || i16::try_from(up).is_err() {
+        return (0.34, 0.085);
+    }
+    let em = f32::from(info.units_per_em.max(1));
+    let down = if down == 0 { 0.0 } else { 0.085 };
+    ((f32::from(up) / em).min(0.34), down)
+}
+
 /// Size of a superscript / subscript run of base size `size` (points): 0.65 × the size
 /// rounded to the nearest half point, at least half a point.
 fn script_size(size: f32) -> f32 {
@@ -243,12 +257,12 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
         // 0.085 em of the base size (measured black-box, docs/ui/REPORT.md "Dàn trang
         // vòng 3", cal-30: Times New Roman / Calibri / Arial 8–24 pt).
         Some(VertAlign::Superscript) => {
-            shift = -size * 0.34;
+            shift = -size * script_offsets(fonts.info(face)).0;
             script = Some((size, shift));
             size = script_size(size);
         }
         Some(VertAlign::Subscript) => {
-            shift = size * 0.085;
+            shift = size * script_offsets(fonts.info(face)).1;
             script = Some((size, shift));
             size = script_size(size);
         }
@@ -844,5 +858,32 @@ mod list_counter_tests {
         d.numbering.abstracts[0].levels[1].format = NumFormat::DecimalZero;
         d.numbering.abstracts[0].levels[1].is_lgl = true;
         assert_eq!(labels(&d, &[(id, 0), (id, 1)]), ["I.", "1.01."]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// §17.3.2.42 vertAlign: the font's own offsets bound the measured ones.
+    #[test]
+    fn letters_are_raised_no_more_than_their_font_says() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let mut fonts = bo_text::FontManager::new();
+        fonts.add_fonts_from_dir(&dir);
+        let face = fonts.resolve("Times New Roman", false, false).unwrap();
+        let mut info = fonts.info(face).clone();
+        info.units_per_em = 2048;
+        for (own, up, down) in [
+            ((928, 292), 0.34, 0.085),   // Times New Roman
+            ((503, 155), 0.2456, 0.085), // Cambria
+            ((559, 0), 0.273, 0.0),      // Palatino Linotype
+            ((0, 0), 0.34, 0.085),       // no table
+        ] {
+            info.script_offsets = own;
+            let got = super::script_offsets(&info);
+            assert!(
+                (got.0 - up).abs() < 0.001 && (got.1 - down).abs() < 1e-6,
+                "{own:?} {got:?}"
+            );
+        }
     }
 }

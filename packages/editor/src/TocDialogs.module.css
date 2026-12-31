@@ -142,7 +142,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 60%;
+  width: 45%;
 }
 
 .beside {
@@ -174,7 +174,7 @@
   gap: 3px;
 }
 
-/* Paper with the text in its real size. */
+/* Paper with the text somewhat larger than its size, as measured. */
 .sheet {
   box-sizing: border-box;
   height: 128px;
@@ -183,6 +183,10 @@
   border: 1px solid var(--bo-gray-9);
   background: #fff;
   color: #1b1b1b;
+}
+
+.sheet > * {
+  zoom: 1.25;
 }
 
 .sheet [data-link] {

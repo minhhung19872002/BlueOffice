@@ -934,12 +934,20 @@
   font-weight: 600;
 }
 
-/* Layout › Breaks: a name and a one-line description per break. */
+/* Layout › Breaks: a picture, a name and what the break does. */
 [data-break] {
   display: flex;
+  align-items: center;
+  gap: 12px;
+}
+[data-break] svg {
+  flex: none;
+}
+[data-break] > span {
+  display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 1px;
+  max-width: 240px;
 }
 
 .menu button[aria-checked='true'] {

@@ -199,6 +199,21 @@
   color: #8c8c8c;
 }
 
+/* Columns › Width and spacing: number, width, gap after it. */
+.columnTable {
+  display: grid;
+  grid-template-columns: 36px 1fr 1fr;
+  gap: 4px 10px;
+  align-items: center;
+  max-height: 104px;
+  overflow-y: auto;
+}
+
+.shortSpin {
+  display: flex;
+  width: 60px;
+}
+
 /* The picture of a border: a press on a side puts the line there or takes it away. */
 .edges {
   position: relative;

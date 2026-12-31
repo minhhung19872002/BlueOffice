@@ -17,13 +17,28 @@ import type {
   PageLayoutState,
   PageNumberFormat,
 } from '@blueoffice/platform';
-import { Dialog, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
+import {
+  Dialog,
+  DialogButton,
+  DialogButtons,
+  DialogCheck,
+  DialogField,
+  DialogGroup,
+  DialogPicks,
+  lengthUnit,
+  Spin,
+  type SpinUnit,
+} from '@blueoffice/ui';
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
+import own from './dialogControls.module.css';
 import { Length } from './DocDialogs';
 import styles from './Editor.module.css';
+import { ColumnsPicture } from './LayoutPictures';
 import { noteNumber } from './noteFormats';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
+
+const COUNT: SpinUnit = { suffix: '', per: 1, step: 1 };
 
 /** Column layout presets. */
 export const COLUMN_PRESETS = ['one', 'two', 'three', 'left', 'right'] as const;
@@ -192,7 +207,7 @@ export function ColumnsPreview({ spec, textWidth }: { spec: ColumnsSpec; textWid
       height={H}
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label={t('layout.columns.preview')}
+      aria-label={t('dlg.preview')}
       data-testid="columns-preview"
     >
       <rect x={0} y={0} width={W} height={H} fill="#ffffff" stroke="#c8c8c8" />
@@ -201,7 +216,7 @@ export function ColumnsPreview({ spec, textWidth }: { spec: ColumnsSpec; textWid
   );
 }
 
-/** Text columns: presets, number, widths and gaps, separator line, where they apply. */
+/** The columns of the Width and spacing table and their picture; more than three scroll. */
 export function ColumnsDialog({
   run,
   language,
@@ -216,18 +231,31 @@ export function ColumnsDialog({
   const [equal, setEqual] = useState(true);
   const [scope, setScope] = useState<'section' | 'document' | 'forward'>('section');
   const state = useLayout(run, (s) => {
-    setSpec(s.columns);
-    setEqual(isEqual(s.columns));
+    const same = isEqual(s.columns);
+    // Equal columns come without a list of widths.
+    setSpec(
+      same
+        ? equalColumns(s.columns.count, s.columns.space, s.textWidth, s.columns.separator)
+        : s.columns,
+    );
+    setEqual(same);
   });
   if (!state || !spec) return null;
   const tw = state.textWidth;
-  const preset = presetOf(spec, tw);
-  const setCount = (n: number) => setSpec(equalColumns(n, spec.space, tw, spec.separator));
-  const setWidth = (i: number, patch: { width?: number; space?: number }) =>
-    setSpec({
-      ...spec,
-      widths: spec.widths.map((w, j) => (j === i ? { ...w, ...patch } : w)),
-    });
+  const unit = lengthUnit(language);
+  const n = spec.count;
+  const setSpace = (space: number) => setSpec(equalColumns(n, space, tw, spec.separator));
+  const setWidth = (i: number, patch: { width?: number; space?: number }) => {
+    if (!equal)
+      return setSpec({
+        ...spec,
+        widths: spec.widths.map((w, j) => (j === i ? { ...w, ...patch } : w)),
+      });
+    if (patch.space !== undefined) return setSpace(patch.space);
+    // Equal columns fill the text: a width leaves the rest to the gaps.
+    if (patch.width !== undefined && n > 1)
+      setSpace(Math.max(0, Math.round((tw - patch.width * n) / (n - 1))));
+  };
   const apply = () => {
     onClose();
     const columns = equal ? { ...spec, widths: [] } : spec;
@@ -237,109 +265,122 @@ export function ColumnsDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('layout.columns.title')}
-      width={600}
+      title={t('dlg.columns.title')}
+      width={455}
+      dense
       testId="columns-dialog"
-      footer={<Footer onClose={onClose} onApply={apply} testId="columns" />}
+      footer={
+        <DialogButtons
+          testId="columns-ok"
+          ok={t('dlg.ok')}
+          cancel={t('dlg.cancel')}
+          onCancel={onClose}
+          onOk={apply}
+        />
+      }
     >
-      <div className={styles.formGrid}>
-        <fieldset className={styles.fieldset}>
-          <legend>{t('layout.columns.presets')}</legend>
-          {COLUMN_PRESETS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              aria-pressed={preset === p}
-              data-testid={`columns-preset-${p}`}
-              className={preset === p ? styles.dialogPrimary : styles.dialogButton}
-              onClick={() => {
-                const q = columnsPreset(p, tw, spec.space, spec.separator);
-                setSpec(q);
-                setEqual(p !== 'left' && p !== 'right');
+      <DialogGroup title={t('dlg.columns.presets')}>
+        <DialogPicks
+          label={t('dlg.columns.presets')}
+          testId="columns-preset"
+          value={presetOf(spec, tw)}
+          onChange={(p) => {
+            setSpec(columnsPreset(p, tw, spec.space, spec.separator));
+            setEqual(p !== 'left' && p !== 'right');
+          }}
+          options={COLUMN_PRESETS.map((p) => ({
+            id: p,
+            label: t(`dlg.columns.${p}`),
+            picture: <ColumnsPicture columns={columnsPreset(p, 9360).widths} />,
+          }))}
+        />
+      </DialogGroup>
+      <div className={own.columns}>
+        <DialogField text={t('dlg.columns.count')}>
+          <span className={own.shortSpin}>
+            <Spin
+              value={n}
+              unit={COUNT}
+              min={1}
+              max={45}
+              testId="columns-count"
+              onChange={(v) => {
+                setSpec(equalColumns(v, spec.space, tw, spec.separator));
+                setEqual(true);
               }}
-            >
-              {t(`layout.columns.${p}`)}
-            </button>
-          ))}
-        </fieldset>
-        <ColumnsPreview spec={spec} textWidth={tw} />
-        <label className={styles.field}>
-          <span>{t('layout.columns.count')}</span>
-          <input
-            type="number"
-            min="1"
-            max="45"
-            data-testid="columns-count"
-            value={spec.count}
-            onChange={(e) => setCount(clampInt(e.target.value, 1, 45))}
-          />
-        </label>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="columns-equal"
-            checked={equal}
-            onChange={(e) => {
-              setEqual(e.target.checked);
-              if (e.target.checked)
-                setSpec(equalColumns(spec.count, spec.space, tw, spec.separator));
-            }}
-          />
-          <span>{t('layout.columns.equal')}</span>
-        </label>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="columns-separator"
+            />
+          </span>
+        </DialogField>
+        <span className={own.right}>
+          <DialogCheck
+            text={t('dlg.columns.separator')}
+            testId="columns-separator"
             checked={spec.separator}
-            disabled={spec.count < 2}
-            onChange={(e) => setSpec({ ...spec, separator: e.target.checked })}
+            disabled={n < 2}
+            onChange={(separator) => setSpec({ ...spec, separator })}
           />
-          <span>{t('layout.columns.separator')}</span>
-        </label>
-        {equal ? (
-          <Length
-            label={t('layout.columns.gap')}
-            twips={spec.space}
-            language={language}
-            testId="columns-gap"
-            onChange={(space) => setSpec(equalColumns(spec.count, space, tw, spec.separator))}
-          />
-        ) : (
-          spec.widths.map((w, i) => (
-            <fieldset key={i} className={styles.fieldset} data-testid={`columns-col-${i}`}>
-              <legend>{t('layout.columns.column', { n: i + 1 })}</legend>
-              <Length
-                label={t('layout.columns.width')}
-                twips={w.width}
-                language={language}
-                testId={`columns-width-${i}`}
-                onChange={(width) => setWidth(i, { width })}
-              />
-              {i + 1 < spec.widths.length && (
-                <Length
-                  label={t('layout.columns.space')}
-                  twips={w.space}
-                  language={language}
-                  onChange={(space) => setWidth(i, { space })}
-                />
-              )}
-            </fieldset>
-          ))
-        )}
-        <label className={styles.field}>
-          <span>{t('layout.applyTo')}</span>
-          <select
-            data-testid="columns-scope"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as typeof scope)}
-          >
-            <option value="section">{t('layout.thisSection')}</option>
-            <option value="document">{t('layout.wholeDocument')}</option>
-            <option value="forward">{t('layout.forward')}</option>
-          </select>
-        </label>
+        </span>
       </div>
+      <div className={own.columns}>
+        <div className={own.grow}>
+          <DialogGroup title={t('dlg.columns.widths')}>
+            <div className={own.columnTable} tabIndex={n > 3 ? 0 : undefined}>
+              <span>{t('dlg.columns.number')}</span>
+              <span>{t('dlg.columns.width')}</span>
+              <span>{t('dlg.columns.spacing')}</span>
+              {Array.from({ length: Math.max(3, n) }, (_, i) => {
+                const w = spec.widths[i];
+                const off = !w || (equal && i > 0);
+                return (
+                  <Fragment key={i}>
+                    <span data-testid={w && `columns-col-${i}`}>{w ? `${i + 1}:` : ''}</span>
+                    <Spin
+                      value={w ? w.width : null}
+                      unit={unit}
+                      min={144}
+                      label={t('dlg.columns.widthOf', { n: i + 1 })}
+                      testId={`columns-width-${i}`}
+                      disabled={off || (equal && n < 2)}
+                      onChange={(width) => setWidth(i, { width })}
+                    />
+                    <Spin
+                      value={w && i + 1 < n ? w.space : null}
+                      unit={unit}
+                      label={t('dlg.columns.spacingOf', { n: i + 1 })}
+                      testId={`columns-space-${i}`}
+                      disabled={off || i + 1 >= n}
+                      onChange={(space) => setWidth(i, { space })}
+                    />
+                  </Fragment>
+                );
+              })}
+            </div>
+            <DialogCheck
+              text={t('dlg.columns.equal')}
+              testId="columns-equal"
+              checked={equal}
+              onChange={(on) => {
+                setEqual(on);
+                if (on) setSpace(spec.space);
+              }}
+            />
+          </DialogGroup>
+        </div>
+        <DialogGroup title={t('dlg.preview')}>
+          <ColumnsPreview spec={spec} textWidth={tw} />
+        </DialogGroup>
+      </div>
+      <DialogField text={t('dlg.applyTo')}>
+        <select
+          data-testid="columns-scope"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as typeof scope)}
+        >
+          <option value="section">{t('layout.thisSection')}</option>
+          <option value="forward">{t('layout.forward')}</option>
+          <option value="document">{t('layout.wholeDocument')}</option>
+        </select>
+      </DialogField>
     </Dialog>
   );
 }
@@ -385,11 +426,9 @@ export function LineNumbersDialog({
   const [first, setFirst] = useState(1);
   const [countBy, setCountBy] = useState(1);
   const [distance, setDistance] = useState<number | null>(null);
-  const [suppress, setSuppress] = useState(false);
   const [scope, setScope] = useState<'section' | 'document'>('section');
   const state = useLayout(run, (s) => {
     const ln = s.lineNumbers;
-    setSuppress(s.suppressLineNumbers);
     if (!ln) return;
     setMode(ln.restart);
     setFirst(ln.start + 1);
@@ -397,104 +436,94 @@ export function LineNumbersDialog({
     setDistance(ln.distance);
   });
   if (!state) return null;
-  const apply = async () => {
+  const apply = () => {
     onClose();
-    await run(lineNumberingCommand(mode, first, countBy, distance, scope));
-    if (suppress !== state.suppressLineNumbers) {
-      await run({
-        cmd: 'formatParagraph',
-        format: { kind: 'suppressLineNumbers', on: suppress },
-      });
-    }
+    void run(lineNumberingCommand(mode, first, countBy, distance, scope));
   };
   const off = mode === 'none';
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('layout.lineNumbers.title')}
-      width={480}
+      title={t('dlg.lineNumbers.title')}
+      width={300}
+      dense
       testId="line-numbers-dialog"
-      footer={<Footer onClose={onClose} onApply={() => void apply()} testId="line-numbers" />}
+      footer={
+        <DialogButtons
+          testId="line-numbers-ok"
+          ok={t('dlg.ok')}
+          cancel={t('dlg.cancel')}
+          onCancel={onClose}
+          onOk={apply}
+        />
+      }
     >
-      <div className={styles.formGrid}>
-        <label className={styles.field}>
-          <span>{t('layout.lineNumbers.mode')}</span>
-          <select
-            data-testid="line-numbers-mode"
-            value={mode}
-            onChange={(e) => setMode(e.target.value as NumberMode)}
-          >
-            {(['none', 'continuous', 'newPage', 'newSection'] as const).map((m) => (
-              <option key={m} value={m}>
-                {t(`layout.lineNumbers.${m}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>{t('layout.lineNumbers.start')}</span>
-          <input
-            type="number"
-            min="1"
-            disabled={off}
-            data-testid="line-numbers-start"
-            value={first}
-            onChange={(e) => setFirst(clampInt(e.target.value, 1, 32_767))}
-          />
-        </label>
-        <label className={styles.field}>
-          <span>{t('layout.lineNumbers.countBy')}</span>
-          <input
-            type="number"
-            min="1"
-            max="100"
-            disabled={off}
-            data-testid="line-numbers-count-by"
-            value={countBy}
-            onChange={(e) => setCountBy(clampInt(e.target.value, 1, 100))}
-          />
-        </label>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            disabled={off}
-            data-testid="line-numbers-auto-distance"
-            checked={distance === null}
-            onChange={(e) => setDistance(e.target.checked ? null : 360)}
-          />
-          <span>{t('layout.lineNumbers.auto')}</span>
-        </label>
-        {distance !== null && (
-          <Length
-            label={t('layout.lineNumbers.distance')}
-            twips={distance}
-            language={language}
-            testId="line-numbers-distance"
-            onChange={setDistance}
-          />
-        )}
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="line-numbers-suppress"
-            checked={suppress}
-            onChange={(e) => setSuppress(e.target.checked)}
-          />
-          <span>{t('layout.lineNumbers.suppress')}</span>
-        </label>
-        <label className={styles.field}>
-          <span>{t('layout.applyTo')}</span>
-          <select
-            data-testid="line-numbers-scope"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as typeof scope)}
-          >
-            <option value="section">{t('layout.thisSection')}</option>
-            <option value="document">{t('layout.wholeDocument')}</option>
-          </select>
-        </label>
-      </div>
+      <DialogCheck
+        text={t('dlg.lineNumbers.add')}
+        testId="line-numbers-on"
+        checked={!off}
+        onChange={(on) => setMode(on ? 'newPage' : 'none')}
+      />
+      <DialogField text={t('dlg.lineNumbers.start')} width={90}>
+        <Spin
+          value={first}
+          unit={COUNT}
+          min={1}
+          max={32_767}
+          disabled={off}
+          testId="line-numbers-start"
+          onChange={setFirst}
+        />
+      </DialogField>
+      <DialogField text={t('dlg.lineNumbers.fromText')} width={90}>
+        <Spin
+          value={distance}
+          unit={lengthUnit(language)}
+          placeholder={t('dlg.lineNumbers.auto')}
+          disabled={off}
+          testId="line-numbers-distance"
+          // No distance is the automatic one.
+          onChange={(v) => setDistance(v || null)}
+        />
+      </DialogField>
+      <DialogField text={t('dlg.lineNumbers.countBy')} width={90}>
+        <Spin
+          value={countBy}
+          unit={COUNT}
+          min={1}
+          max={100}
+          disabled={off}
+          testId="line-numbers-count-by"
+          onChange={setCountBy}
+        />
+      </DialogField>
+      <DialogGroup title={t('dlg.lineNumbers.numbering')}>
+        <div className={own.stack} role="radiogroup" aria-label={t('dlg.lineNumbers.numbering')}>
+          {(['newPage', 'newSection', 'continuous'] as const).map((m) => (
+            <DialogField key={m} text={t(`dlg.lineNumbers.${m}`)} reverse>
+              <input
+                type="radio"
+                name="line-numbers-mode"
+                data-testid={`line-numbers-${m}`}
+                checked={mode === m}
+                disabled={off}
+                onChange={() => setMode(m)}
+              />
+            </DialogField>
+          ))}
+        </div>
+      </DialogGroup>
+      <DialogField text={t('dlg.applyTo')}>
+        <select
+          data-testid="line-numbers-scope"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as typeof scope)}
+        >
+          <option value="section">{t('layout.thisSection')}</option>
+          <option value="document">{t('layout.wholeDocument')}</option>
+        </select>
+      </DialogField>
     </Dialog>
   );
 }
@@ -632,14 +661,17 @@ export function ManualHyphenDialog({
   );
 }
 
-/** Automatic hyphenation: on/off, capitals, zone, consecutive limit, this paragraph. */
+/** Automatic hyphenation: on/off, words in capitals, zone, consecutive limit; Manual asks. */
 export function HyphenationDialog({
   run,
   language,
+  onManual,
   onClose,
 }: {
   run: Run;
   language: string;
+  /** Goes on to {@link ManualHyphenDialog}. */
+  onManual: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -649,86 +681,67 @@ export function HyphenationDialog({
     consecutiveLimit: null,
     noCaps: false,
   });
-  const [suppress, setSuppress] = useState(false);
-  const state = useLayout(run, (s) => {
-    setH(s.hyphenation);
-    setSuppress(s.suppressAutoHyphens);
-  });
+  const state = useLayout(run, (s) => setH(s.hyphenation));
   if (!state) return null;
-  const apply = async () => {
-    onClose();
-    await run({ cmd: 'setHyphenation', hyphenation: h });
-    if (suppress !== state.suppressAutoHyphens) {
-      await run({
-        cmd: 'formatParagraph',
-        format: { kind: 'suppressAutoHyphens', on: suppress },
-      });
-    }
-  };
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('layout.hyphenation.title')}
-      width={500}
+      title={t('dlg.hyphenation.title')}
+      width={345}
+      dense
       testId="hyphenation-dialog"
-      footer={<Footer onClose={onClose} onApply={() => void apply()} testId="hyphenation" />}
+      footer={
+        <DialogButtons
+          testId="hyphenation-ok"
+          ok={t('dlg.ok')}
+          cancel={t('dlg.cancel')}
+          onCancel={onClose}
+          onOk={() => {
+            onClose();
+            void run({ cmd: 'setHyphenation', hyphenation: h });
+          }}
+        >
+          <DialogButton
+            text={t('dlg.hyphenation.manual')}
+            testId="hyphenation-manual"
+            onClick={onManual}
+          />
+        </DialogButtons>
+      }
     >
-      <div className={styles.formGrid}>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="hyphenation-auto"
-            checked={h.auto}
-            onChange={(e) => setH({ ...h, auto: e.target.checked })}
-          />
-          <span>{t('layout.hyphenation.auto')}</span>
-        </label>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="hyphenation-caps"
-            checked={h.noCaps}
-            onChange={(e) => setH({ ...h, noCaps: e.target.checked })}
-          />
-          <span>{t('layout.hyphenation.noCaps')}</span>
-        </label>
-        <Length
-          label={t('layout.hyphenation.zone')}
-          twips={h.zone ?? 360}
-          language={language}
+      <DialogCheck
+        text={t('dlg.hyphenation.auto')}
+        testId="hyphenation-auto"
+        checked={h.auto}
+        onChange={(auto) => setH({ ...h, auto })}
+      />
+      <DialogCheck
+        text={t('dlg.hyphenation.caps')}
+        testId="hyphenation-caps"
+        checked={!h.noCaps}
+        onChange={(caps) => setH({ ...h, noCaps: !caps })}
+      />
+      <DialogField text={t('dlg.hyphenation.zone')} width={200}>
+        <Spin
+          // §17.15.1.53 hyphenationZone: a quarter of an inch when absent.
+          value={h.zone ?? 360}
+          unit={lengthUnit(language)}
+          min={1}
           testId="hyphenation-zone"
           onChange={(zone) => setH({ ...h, zone })}
         />
-        <label className={styles.field}>
-          <span>{t('layout.hyphenation.limit')}</span>
-          <select
-            data-testid="hyphenation-limit"
-            value={h.consecutiveLimit ?? 0}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              setH({ ...h, consecutiveLimit: n > 0 ? n : null });
-            }}
-          >
-            <option value={0}>{t('layout.hyphenation.noLimit')}</option>
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="hyphenation-suppress"
-            checked={suppress}
-            onChange={(e) => setSuppress(e.target.checked)}
-          />
-          <span>{t('layout.hyphenation.suppress')}</span>
-        </label>
-        <div className={styles.hint}>{t('layout.hyphenation.note')}</div>
-      </div>
+      </DialogField>
+      <DialogField text={t('dlg.hyphenation.limit')} width={200}>
+        <Spin
+          value={h.consecutiveLimit}
+          unit={COUNT}
+          max={32_767}
+          placeholder={t('dlg.hyphenation.noLimit')}
+          testId="hyphenation-limit"
+          onChange={(v) => setH({ ...h, consecutiveLimit: v || null })}
+        />
+      </DialogField>
     </Dialog>
   );
 }

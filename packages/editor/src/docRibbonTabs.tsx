@@ -1,4 +1,9 @@
-import type { BlockGalleryGroup, EditCommand, EditResult } from '@blueoffice/platform';
+import type {
+  BlockGalleryGroup,
+  EditCommand,
+  EditResult,
+  SectionState,
+} from '@blueoffice/platform';
 import {
   Icon,
   type PicturePanels,
@@ -30,8 +35,9 @@ import { TocGallery } from './TocDialogs';
 import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
 import { PictureBorderPanel, PictureEffectsPanel, QuickStylesStrip } from './PictureStyles';
 import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
+import { ColumnsPicture, MarginsPicture, PaperPicture } from './LayoutPictures';
 import { loadLastMargins } from './pageDefaults';
-import { lengthText } from './print/PrintTile';
+import { lengthText, paperMeasures } from './print/PrintTile';
 import { setupOf } from './Ruler';
 import type { BorderMenuCommand } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -393,6 +399,19 @@ export function designTab(c: DocRibbonContext): RibbonTab {
   };
 }
 
+/** A name without the measures in it: those have lines of their own. */
+export const plainName = (name: string) => name.replace(/\s*\([^()]*(in|cm|mm)\b[^()]*\)$/, '');
+
+/** The preset of Columns that a section has now, if any. */
+export function columnsOf(
+  s: Pick<SectionState, 'columns' | 'columnWidths'>,
+): (typeof COLUMN_PRESETS)[number] | null {
+  const [a, b] = s.columnWidths ?? [0, 0];
+  if (Math.abs(a - b) < 30)
+    return (['one', 'two', 'three'] as const)[s.columns - 1] ?? null;
+  return s.columns !== 2 ? null : a < b ? 'left' : 'right';
+}
+
 /** Layout › Page Setup: margins, orientation, size and columns from a menu, breaks… */
 function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
   const { t, state, exec, runFocus } = c;
@@ -406,10 +425,19 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
       void runFocus({ cmd: 'setPageSetup', setup: { ...setup, ...patch }, scope: 'section' });
     }
   };
+  const inPoints = (tw: number) => lengthText(tw / 20, state.language);
+  /** The measures of the margins in two lines: inside and outside when pages face each other. */
+  const measures = (top: number, bottom: number, left: number, right: number, facing: boolean) =>
+    t(facing ? 'docRibbon.marginsFacing' : 'docRibbon.marginsHint', {
+      top: inPoints(top),
+      bottom: inPoints(bottom),
+      left: inPoints(left),
+      right: inPoints(right),
+    });
   const margins = Object.entries(MARGINS).map(([k, [top, bottom, left, right]]) =>
     choice(
       `layout.margins.${k}`,
-      t(`pageSetup.presets.${k}`),
+      plainName(t(`pageSetup.presets.${k}`)),
       () =>
         apply({
           marginTop: top,
@@ -418,31 +446,45 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
           marginRight: right,
           mirrorMargins: k === 'mirrored',
         }),
-      { checked: !!setup && marginsOf(setup) === k },
+      {
+        checked: !!setup && marginsOf(setup) === k,
+        description: measures(top, bottom, left, right, k === 'mirrored'),
+        picture: <MarginsPicture margins={MARGINS[k]!} facing={k === 'mirrored'} />,
+      },
     ),
   );
   // The margins last typed in Page Setup come first.
   const last = loadLastMargins();
   const lastMargins = last
     ? [
-        choice(
-          'layout.margins.last',
-          t('pageSetup.presets.last', {
-            top: lengthText(last.marginTop / 20, state.language),
-            bottom: lengthText(last.marginBottom / 20, state.language),
-            left: lengthText(last.marginLeft / 20, state.language),
-            right: lengthText(last.marginRight / 20, state.language),
-          }),
-          () => apply(last),
-        ),
+        choice('layout.margins.last', t('docRibbon.lastMargins'), () => apply(last), {
+          description: measures(
+            last.marginTop,
+            last.marginBottom,
+            last.marginLeft,
+            last.marginRight,
+            !!last.mirrorMargins,
+          ),
+          picture: (
+            <MarginsPicture
+              margins={[last.marginTop, last.marginBottom, last.marginLeft, last.marginRight]}
+              facing={last.mirrorMargins}
+              star
+            />
+          ),
+        }),
       ]
     : [];
   const papers = Object.entries(PAPER).map(([k, [w, h]]) =>
     choice(
       `layout.size.${k}`,
-      t(`pageSetup.papers.${k}`),
+      plainName(t(`pageSetup.papers.${k}`)),
       () => apply(landscape ? { width: h, height: w } : { width: w, height: h }),
-      { checked: !!setup && paperOf(setup.width, setup.height) === k },
+      {
+        checked: !!setup && paperOf(setup.width, setup.height) === k,
+        description: paperMeasures(w / 20, h / 20, state.language),
+        picture: <PaperPicture width={w} height={h} />,
+      },
     ),
   );
   const orientation = (['portrait', 'landscape'] as const).map((k) =>
@@ -456,26 +498,40 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
       { checked: !!setup && landscape === (k === 'landscape') },
     ),
   );
+  const columnsNow = section && columnsOf(section);
   const columns = COLUMN_PRESETS.map((p) =>
-    choice(`layout.columns.${p}`, t(`docRibbon.columns.${p}`), () => {
-      if (!setup) return;
-      const spec = columnsPreset(p, setup.width - setup.marginLeft - setup.marginRight);
-      const equal = p === 'one' || p === 'two' || p === 'three';
-      void runFocus({
-        cmd: 'setColumns',
-        columns: equal ? { ...spec, widths: [] } : spec,
-        scope: 'section',
-      });
-    }),
+    choice(
+      `layout.columns.${p}`,
+      t(`docRibbon.columns.${p}`),
+      () => {
+        if (!setup) return;
+        const spec = columnsPreset(p, setup.width - setup.marginLeft - setup.marginRight);
+        const equal = p === 'one' || p === 'two' || p === 'three';
+        void runFocus({
+          cmd: 'setColumns',
+          columns: equal ? { ...spec, widths: [] } : spec,
+          scope: 'section',
+        });
+      },
+      {
+        checked: columnsNow === p,
+        picture: <ColumnsPicture columns={columnsPreset(p, 9360).widths} />,
+      },
+    ),
   );
   const lineNumbers = (['none', 'continuous', 'newPage', 'newSection'] as const).map((k) =>
-    choice(`layout.lineNumbers.${k}`, t(`docRibbon.lineNumbers.${k}`), () => {
-      void runFocus({
-        cmd: 'setLineNumbering',
-        numbering: k === 'none' ? null : { countBy: 1, start: 0, distance: null, restart: k },
-        scope: 'section',
-      });
-    }),
+    choice(
+      `layout.lineNumbers.${k}`,
+      t(`docRibbon.lineNumbers.${k}`),
+      () => {
+        void runFocus({
+          cmd: 'setLineNumbering',
+          numbering: k === 'none' ? null : { countBy: 1, start: 0, distance: null, restart: k },
+          scope: 'section',
+        });
+      },
+      { checked: !!section && (section.lineNumbers ?? 'none') === k },
+    ),
   );
   // Line Numbers › Suppress for Current Paragraph (§17.3.1.35): the same choice again undoes it.
   const suppress = choice(
@@ -500,6 +556,7 @@ function pageSetupGroup(c: DocRibbonContext): RibbonGroup {
           const now = (await c.run({ cmd: 'pageLayout' }))?.pageLayout?.hyphenation;
           if (now) await runFocus({ cmd: 'setHyphenation', hyphenation: { ...now, auto } });
         })(),
+      { checked: !!section && !!section.autoHyphenation === auto },
     ),
   );
   return {
@@ -1282,7 +1339,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
 /** The View tab. */
 export function viewTab(c: DocRibbonContext): RibbonTab {
   const { t, windows } = c;
-  const { big, named, tiny, entry, choice, split, drop, check } = kit(c);
+  const { big, named, entry, choice, split, drop, check } = kit(c);
   const untitled = t('windows.untitled');
   const open = [
     choice('window.self', `1 ${windows.title || untitled}`, none, { checked: true, enabled: true }),
@@ -1362,12 +1419,12 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
         collapseBelow: 900,
         label: t('ribbon.groups.window'),
         items: [
-          named('window.new', 'commands.window.new', 'slide.windowNew'),
-          named('window.arrangeAll', 'commands.window.arrangeAll', 'slide.windowArrange'),
-          named('window.split', 'commands.window.split', 'doc.split'),
-          tiny('window.sideBySide', 'commands.window.sideBySide', 'slide.windowSide'),
-          tiny('window.syncScroll', 'commands.window.syncScroll', 'slide.windowSync'),
-          tiny('window.resetPosition', 'commands.window.resetPosition', 'doc.windowReset'),
+          big('window.new', 'commands.window.new', 'slide.windowNew'),
+          big('window.arrangeAll', 'commands.window.arrangeAll', 'slide.windowArrange'),
+          big('window.split', 'commands.window.split', 'doc.split'),
+          named('window.sideBySide', 'commands.window.sideBySide', 'slide.windowSide'),
+          named('window.syncScroll', 'commands.window.syncScroll', 'slide.windowSync'),
+          named('window.resetPosition', 'commands.window.resetPosition', 'doc.windowReset'),
           drop('window.switch', 'docRibbon.switchWindows', 'doc.windowSwitch', open, {
             enabled: true,
             menuContent: (close) => (

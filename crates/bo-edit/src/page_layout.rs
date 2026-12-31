@@ -984,5 +984,10 @@ mod tests {
         assert!(!s.doc().hyphenation.auto);
         assert!(s.redo());
         assert!(s.doc().hyphenation.auto);
+        // The menus of the Layout tab mark what is in force.
+        let now = s.section_state();
+        assert!(now.auto_hyphenation);
+        assert_eq!(now.line_numbers, Some(bo_model::LineNumberRestart::NewPage));
+        assert!(now.column_widths.is_none());
     }
 }

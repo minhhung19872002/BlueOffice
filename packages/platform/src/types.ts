@@ -396,6 +396,11 @@ export interface SectionState {
   footer: number;
   columns: number;
   columnSpace: number;
+  /** Widths of the first two columns when each has its own. */
+  columnWidths?: [number, number];
+  /** How lines are numbered (absent: they are not) and automatic hyphenation. */
+  lineNumbers?: LineNumbering['restart'];
+  autoHyphenation?: boolean;
   titlePage: boolean;
   evenAndOdd: boolean;
   /** §17.11.19 numRestart / §17.11.21 pos of the section's footnotes. */
@@ -404,7 +409,16 @@ export interface SectionState {
 }
 
 /** Page setup sent with `setPageSetup` (twips). */
-export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' | 'evenAndOdd'> & {
+export type PageSetupSpec = Omit<
+  SectionState,
+  | 'index'
+  | 'count'
+  | 'titlePage'
+  | 'evenAndOdd'
+  | 'columnWidths'
+  | 'lineNumbers'
+  | 'autoHyphenation'
+> & {
   /** §17.6.11 pgMar @w:gutter (unset = unchanged; round 13). */
   gutter?: number;
   /** §17.6.23 vAlign. */
@@ -1941,6 +1955,8 @@ export interface ClipPayload {
   /** The drawing office programs share, base64 (`clipForms`): of a copy that is only pictures,
    * charts and diagrams. */
   drawing?: string;
+  /** The copy is one embedded object, and the RTF has it as such (`clipForms`). */
+  object?: boolean;
 }
 
 /**

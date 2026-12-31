@@ -432,6 +432,12 @@ impl Session {
             footer: p.footer.0,
             columns: s.columns.count,
             column_space: s.columns.space.0,
+            column_widths: match &s.columns.cols[..] {
+                [a, b, ..] => Some([a.width.0, b.width.0]),
+                _ => None,
+            },
+            line_numbers: s.line_numbers.map(|n| n.restart),
+            auto_hyphenation: self.doc.hyphenation.auto,
             title_page: s.title_page,
             even_and_odd: self.doc.even_and_odd_headers,
             footnote_restart: self.doc.footnote_props(si).restart,

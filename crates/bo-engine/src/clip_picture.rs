@@ -4,7 +4,7 @@
 
 use crate::doc_preview::alone;
 use crate::{nav, Engine};
-use bo_edit::drawn::{Drawn, DrawnObject};
+use bo_edit::drawn::{Drawn, DrawnObject, Member};
 use bo_model::{Document, Image};
 
 /// Pixels per point of the copied picture.
@@ -27,6 +27,40 @@ fn frame(doc: &Document, objects: &[Image]) -> Document {
     out.design = doc.design.clone();
     out.source.clone_from(&doc.source);
     out
+}
+
+/// The shapes of the group `i`, the lowest first; none when it is no group or cannot be read.
+fn members(doc: &Document, i: &Image) -> Vec<Member> {
+    fn of(
+        tree: &[u8],
+        i: &Image,
+        theme: &bo_model::slide::Theme,
+        depth: usize,
+    ) -> Option<Vec<Member>> {
+        if depth > 20 {
+            return None;
+        }
+        let size = (i.width.0, i.height.0);
+        (bo_docx::ungroup_shapes(tree, size, Some(theme))?.into_iter())
+            .map(|u| {
+                let members = match &u.group {
+                    Some(tree) => of(tree, &u.image, theme, depth + 1)?,
+                    None => Vec::new(),
+                };
+                Some(Member {
+                    image: u.image,
+                    at: u.at,
+                    members,
+                })
+            })
+            .collect()
+    }
+    let tree = (doc.media.get(&i.media))
+        .filter(|_| bo_model::diagram::is_group_name(&i.media))
+        // A drawing canvas has a ground and lines of its own.
+        .filter(|t| !bo_docx::is_canvas(t));
+    tree.and_then(|t| of(t, i, &crate::doc_chart::drawing_theme(doc), 0))
+        .unwrap_or_default()
 }
 
 impl Engine {
@@ -175,12 +209,20 @@ impl Engine {
                         bo_raster::render_layer(page, &lone.fonts, scale, &images).ok()
                     })
                     .and_then(|layer| layer.encode_png().ok());
+                // Shapes and groups of them have a form of their own there too.
+                let own = i.shape.is_some() || bo_model::diagram::is_group_name(&i.media);
+                let shape = own.then(|| {
+                    let media = |n: &str| doc.media.get(n).map(|b| b.to_vec());
+                    bo_docx::canvas_shape(&crate::doc_group::plain_text(doc, i), &media)
+                });
                 if let Some(png) = png {
                     let d = DrawnObject {
                         png: std::sync::Arc::new(png),
                         width: bo_model::Emu::from_pt(w),
                         height: bo_model::Emu::from_pt(h),
                         package: None,
+                        shape: shape.flatten(),
+                        members: members(doc, i),
                     };
                     out.insert(bo_model::fingerprint(*i), d);
                 }
@@ -256,6 +298,12 @@ mod tests {
             assert_eq!(pictures(&rtf), n, "{name}");
             let blobs = String::from_utf8_lossy(&rtf).matches("metroBlob").count();
             assert_eq!(blobs, packed, "{name}");
+            // An embedded workbook is an object there.
+            let objects = String::from_utf8_lossy(&rtf)
+                .matches("{\\object\\objemb")
+                .count();
+            assert_eq!(objects, usize::from(name.contains("-ole-")), "{name}");
+            assert!(!r.object || objects == 1, "{name}");
         }
     }
 
@@ -297,6 +345,8 @@ mod tests {
     }
 
     fn pictures(rtf: &[u8]) -> usize {
-        String::from_utf8_lossy(rtf).matches("{\\pict").count()
+        // A floating one is there twice: as itself, and for readers without drawing objects.
+        let rtf = String::from_utf8_lossy(rtf);
+        rtf.matches("{\\pict").count() - rtf.matches("{\\sn pib}").count()
     }
 }

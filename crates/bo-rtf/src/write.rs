@@ -1,22 +1,69 @@
 //! Document → RTF.
 
 use bo_model::field_marks::{field_steps, mark_of, FieldStep};
+use bo_model::slide::XmlElement;
 use bo_model::{
     Alignment, Block, Border, Borders, Cell, CellVAlign, Color, Document, HeightRule, Image,
     LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, Row, Run, RunContent, RunProps, TabAlign,
     TabLeader, Table, Twips, Underline, VMerge, VertAlign,
 };
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
-/// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` gives the text of
-/// content RTF has no form for here. The mark of the last paragraph comes along when `closed`.
+mod comments;
+mod math;
+mod shapes;
+
+/// A shape of a group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    /// The shape with its text, or the picture.
+    pub image: Image,
+    /// Its left and top in the group, in EMU.
+    pub at: (i64, i64),
+    /// Names and values of the properties of a shape.
+    pub shape: Option<Vec<(&'static str, String)>>,
+    /// The shapes of a group in the group.
+    pub members: Vec<Member>,
+}
+
+/// What content without a form of its own is in RTF.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Other {
+    /// Only text.
+    Text(String),
+    /// An equation.
+    Math {
+        /// `m:oMath` or `m:oMathPara` (ECMA-376 Part 1, §22.1.2.77, §22.1.2.78).
+        xml: XmlElement,
+        /// Its text, for readers that know no equations.
+        text: String,
+    },
+    /// A shape or text box: names and values of its properties, those of drawing objects.
+    Shape(Vec<(&'static str, String)>),
+    /// A group of shapes, the lowest first.
+    Group(Vec<Member>),
+    /// An embedded object shown by the picture.
+    Object {
+        /// The name of its program.
+        class: String,
+        /// The object with its header.
+        data: Vec<u8>,
+    },
+}
+
+/// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` says what
+/// content without a form here is. The comments are those of `doc`. The mark of the last paragraph comes along when `closed`.
 pub fn write(
     doc: &Document,
     blocks: &[Block],
     closed: bool,
-    other: &dyn Fn(&RunContent) -> Option<String>,
+    other: &dyn Fn(&RunContent) -> Option<Other>,
 ) -> Vec<u8> {
+    let mut marked = BTreeSet::new();
+    if !doc.comments.is_empty() {
+        comments::ranged(blocks, &mut marked);
+    }
     let mut w = Writer {
         doc,
         other,
@@ -25,6 +72,11 @@ pub fn write(
         lists: Vec::new(),
         steps: VecDeque::new(),
         para: String::new(),
+        marked,
+        started: BTreeSet::new(),
+        in_note: false,
+        lead: "",
+        shapes: 0,
         out: String::new(),
     };
     w.blocks(blocks, 0, closed);
@@ -56,7 +108,7 @@ pub fn write(
 
 struct Writer<'a> {
     doc: &'a Document,
-    other: &'a dyn Fn(&RunContent) -> Option<String>,
+    other: &'a dyn Fn(&RunContent) -> Option<Other>,
     fonts: Vec<String>,
     colors: Vec<Color>,
     /// Lists in use (`numId`); `\ls` is the place here, from 1.
@@ -65,6 +117,16 @@ struct Writer<'a> {
     steps: VecDeque<FieldStep>,
     /// The properties of the paragraph being written.
     para: String,
+    /// Comments with marks of their own in the text.
+    marked: BTreeSet<i32>,
+    /// Comments whose range has begun.
+    started: BTreeSet<i32>,
+    /// In a note or a comment.
+    in_note: bool,
+    /// What the next paragraph starts with.
+    lead: &'static str,
+    /// Shapes written so far.
+    shapes: usize,
     out: String,
 }
 
@@ -151,6 +213,7 @@ impl Writer<'_> {
         self.para_props(&p.props);
         self.out.push(' ');
         self.para = self.out[start..].to_owned();
+        self.out.push_str(std::mem::take(&mut self.lead));
         for r in &p.runs {
             self.run(r);
         }
@@ -398,7 +461,7 @@ impl Writer<'_> {
         self.char_props(look);
         self.out.push(' ');
         for c in content {
-            self.content(c);
+            self.content(c, look);
         }
         self.out.push('}');
         if link.is_some() {
@@ -406,7 +469,7 @@ impl Writer<'_> {
         }
     }
 
-    fn content(&mut self, c: &RunContent) {
+    fn content(&mut self, c: &RunContent, look: &RunProps) {
         match c {
             RunContent::Text(t) => escape(t, &mut self.out),
             RunContent::Tab => self.out.push_str("\\tab "),
@@ -432,54 +495,71 @@ impl Writer<'_> {
                 escape(cached, &mut self.out);
                 self.out.push_str("}}");
             }
-            RunContent::Image(i) => self.picture(i),
-            RunContent::FootnoteRef(id) => self.note(self.doc.footnotes.get(id), false),
-            RunContent::EndnoteRef(id) => self.note(self.doc.endnotes.get(id), true),
-            c => {
-                if let Some(t) = (self.other)(c) {
-                    escape(&t, &mut self.out);
+            RunContent::Image(i) => {
+                let mut members = Vec::new();
+                let shape = match (self.other)(c) {
+                    Some(Other::Shape(all)) => Some(all),
+                    Some(Other::Group(all)) => {
+                        members = all;
+                        None
+                    }
+                    Some(Other::Object { class, data }) => return self.object(i, &class, &data),
+                    _ => None,
+                };
+                // A chart stays one in the text only, and nothing floats in a note.
+                let packed = (self.doc.media).contains_key(&crate::package_name(&i.media));
+                let at = (i.anchor.as_ref()).filter(|_| !packed && !self.in_note);
+                if !at.is_some_and(|a| self.floating(i, a, shape.as_deref(), &members)) {
+                    self.picture(i);
                 }
             }
+            RunContent::FootnoteRef(id) => self.note(self.doc.footnotes.get(id), false),
+            RunContent::EndnoteRef(id) => self.note(self.doc.endnotes.get(id), true),
+            RunContent::CommentStart(id) => self.comment_edge(*id, true),
+            RunContent::CommentEnd(id) => self.comment_edge(*id, false),
+            RunContent::CommentRef(id) => self.comment(*id),
+            c => match (self.other)(c) {
+                Some(Other::Text(t)) => escape(&t, &mut self.out),
+                Some(Other::Math { xml, text }) => self.math(&xml, look, &text),
+                Some(Other::Shape(_) | Other::Group(_) | Other::Object { .. }) | None => {}
+            },
         }
     }
 
     fn note(&mut self, blocks: Option<&Vec<Block>>, endnote: bool) {
-        let Some(blocks) = blocks else { return };
+        let Some(blocks) = blocks.filter(|_| !self.in_note) else {
+            return;
+        };
         self.out.push_str("\\chftn {\\footnote");
         if endnote {
             self.out.push_str("\\ftnalt");
         }
         self.out.push(' ');
-        self.blocks(blocks, 0, false);
+        self.aside(blocks);
         self.out.push('}');
     }
 
-    /// A picture whose kind RTF has. One that is cropped is left out: the text would hand out
-    /// what was cut off.
-    fn picture(&mut self, i: &Image) {
-        let Some(bytes) = self.doc.media.get(&i.media).filter(|_| i.crop.is_none()) else {
-            return;
-        };
-        let kind = match bytes.as_slice() {
-            [0x89, b'P', b'N', b'G', ..] => "\\pngblip",
-            [0xFF, 0xD8, ..] => "\\jpegblip",
-            [1, 0, 0, 0, ..] if i.media.to_ascii_lowercase().ends_with(".emf") => "\\emfblip",
-            _ => return,
-        };
-        self.out.push_str("{\\*\\shppict{\\pict");
-        if let Some(p) = self.doc.media.get(&crate::package_name(&i.media)) {
-            // The drawing itself, as a property of the picture frame (shape type 75).
-            self.out.push_str(
-                "{\\*\\picprop{\\sp{\\sn shapeType}{\\sv 75}}{\\sp{\\sn metroBlob}{\\sv {\\*\\svb",
-            );
-            hex(p, &mut self.out);
-            self.out.push_str("}}}}");
-        }
-        self.out.push_str(kind);
-        self.put("picwgoal", (i.width.0 / 635).clamp(1, 31_680));
-        self.put("pichgoal", (i.height.0 / 635).clamp(1, 31_680));
-        hex(bytes, &mut self.out);
+    /// An embedded object with its picture, for the program `class`.
+    fn object(&mut self, i: &Image, class: &str, data: &[u8]) {
+        self.out.push_str("{\\object\\objemb");
+        self.put("objw", (i.width.0 / 635).clamp(1, 31_680));
+        self.put("objh", (i.height.0 / 635).clamp(1, 31_680));
+        self.out.push_str("{\\*\\objclass ");
+        escape(class, &mut self.out);
+        self.out.push_str("}{\\*\\objdata ");
+        hex(data, &mut self.out);
+        self.out.push_str("}{\\result ");
+        self.picture(i);
         self.out.push_str("}}");
+    }
+
+    /// A picture whose kind RTF has, in the text.
+    fn picture(&mut self, i: &Image) {
+        if let Some(kind) = self.blip(i) {
+            self.out.push_str("{\\*\\shppict");
+            self.pict(i, kind);
+            self.out.push('}');
+        }
     }
 
     // -------------------------------------------------------------- tables

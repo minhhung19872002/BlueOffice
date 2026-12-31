@@ -1,6 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand } from '@blueoffice/platform';
 import styles from './Editor.module.css';
+import { BreakPicture } from './LayoutPictures';
 
 /** Layout › Breaks entries: page / text wrapping breaks (§17.3.3.1 br) and section breaks (§17.18.77). */
 const BREAKS: { id: string; group: 'page' | 'section'; cmd: EditCommand }[] = [
@@ -41,8 +42,11 @@ export function BreaksPanel({
                 run(b.cmd);
               }}
             >
-              <strong>{t(`breaks.${b.id}`)}</strong>
-              <span className={styles.hint}>{t(`breaks.${b.id}Hint`)}</span>
+              <BreakPicture kind={b.id} />
+              <span>
+                <strong>{t(`breaks.${b.id}`)}</strong>
+                <span className={styles.hint}>{t(`breaks.${b.id}Hint`)}</span>
+              </span>
             </button>
           ))}
         </div>

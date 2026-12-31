@@ -2,11 +2,10 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, PageSetupSpec } from '@blueoffice/platform';
 import { MARGINS, marginsOf, PAPER, paperOf } from '../DocDialogs';
+import { plainName } from '../docRibbonTabs';
 import { PageTiles } from './PageTiles';
 
 const pt = (twips: number) => twips / 20;
-/** A name without the measures in it: those have a line of their own. */
-const plain = (name: string) => name.replace(/\s*\([^()]*(in|cm|mm)\b[^()]*\)$/, '');
 
 export function DocPrintLayout({
   setup,
@@ -33,7 +32,7 @@ export function DocPrintLayout({
       onLandscape={onTurn}
       papers={Object.entries(PAPER).map(([id, [w, h]]) => ({
         id,
-        label: plain(t(`pageSetup.papers.${id}`)),
+        label: plainName(t(`pageSetup.papers.${id}`)),
         size: [pt(w), pt(h)],
       }))}
       paper={
@@ -50,7 +49,7 @@ export function DocPrintLayout({
       }}
       margins={Object.entries(MARGINS).map(([id, [top, bottom, left, right]]) => ({
         id,
-        label: plain(t(`pageSetup.presets.${id}`)),
+        label: plainName(t(`pageSetup.presets.${id}`)),
         margins: [pt(top), pt(bottom), pt(left), pt(right)],
       }))}
       margin={

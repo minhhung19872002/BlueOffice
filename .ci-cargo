@@ -3,6 +3,6 @@ linux: clippy -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings 
 web: typecheck
 web: lint
 web: test
-web: e2e --no-deps --project=chromium doc-cell-block.spec.ts doc-table-frame.spec.ts doc-menus.spec.ts office-feel-doc.spec.ts doc-building-blocks.spec.ts doc-word-feel.spec.ts perf-renders.spec.ts ribbon-labels.spec.ts slide-menus-keys.spec.ts doc-features.spec.ts review.spec.ts a11y.spec.ts
+web: e2e --no-deps --project=chromium doc-cell-block.spec.ts doc-table-frame.spec.ts doc-menus.spec.ts office-feel-doc.spec.ts doc-building-blocks.spec.ts doc-word-feel.spec.ts perf-renders.spec.ts ribbon-labels.spec.ts slide-menus-keys.spec.ts doc-features.spec.ts review.spec.ts a11y.spec.ts doc-keys26.spec.ts ribbon-responsive.spec.ts ui-windows.spec.ts
 apps: wd
 web: e2e --no-deps --project=clipboard doc-paste.spec.ts office-behaviour-doc.spec.ts

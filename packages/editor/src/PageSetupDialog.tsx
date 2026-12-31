@@ -70,8 +70,7 @@ function PagePreview({ s, x }: { s: PageSetupSpec; x: Setup }) {
   };
   return (
     <div
-      className={own.preview}
-      style={{ height: 118, padding: '3px 26px' }}
+      style={{ height: 118, padding: '3px 26px', overflow: 'hidden' }}
       data-testid="page-preview"
       aria-hidden="true"
     >

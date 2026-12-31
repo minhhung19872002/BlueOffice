@@ -96,8 +96,10 @@ export interface RibbonItem {
   menuContent?: (close: () => void) => ReactNode;
   /** Title above this command in its menu (e.g. Order objects). */
   menuHeading?: string;
-  /** A second line under the name in a menu: what the command does, or its measures. */
+  /** More under the name in a menu: what the command does, or its measures (lines, tabs). */
   description?: string;
+  /** A picture of the choice in a menu, in place of the small icon. */
+  picture?: ReactNode;
   /** A line above this command in its menu: a new group starts. */
   menuSeparator?: boolean;
   /** Icon of the set to draw instead of the command's own (`Icon` name). */
@@ -416,7 +418,11 @@ function RibbonButton({
         onDone?.();
       }}
     >
-      {icon && <span className={styles.icon}>{icon}</span>}
+      {mode === 'menu' && item.picture ? (
+        <span className={styles.menuPicture}>{item.picture}</span>
+      ) : (
+        icon && <span className={styles.icon}>{icon}</span>
+      )}
       {large ? (
         <LargeName label={item.label} arrow={item.opensPanel} />
       ) : (

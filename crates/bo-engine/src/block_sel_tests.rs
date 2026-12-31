@@ -223,3 +223,31 @@ fn a_block_inside_a_table_cell_stays_in_that_cell_and_leaving_it_selects_on() {
     assert_eq!(sel.anchor, Pos::new(p, 1));
     assert!(sel.focus.para > p + 2);
 }
+
+#[test]
+fn a_whole_row_of_cells_shows_its_end_mark() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").expect("new");
+    e.command(Command::InsertTable { rows: 2, cols: 2 })
+        .expect("table");
+    let p = e.session.as_ref().expect("session").selection().focus.para;
+    let mut widths = |to: usize| -> Vec<f32> {
+        let selection = Selection {
+            anchor: Pos::new(p, 0),
+            focus: Pos::new(to, 0),
+        };
+        let r = e
+            .command(Command::SetSelection { selection })
+            .expect("select");
+        r.rects.iter().map(|r| r.w).collect()
+    };
+    // Both cells of both rows: the fill goes past the right edge of the table.
+    let all = widths(p + 3);
+    assert_eq!(all.len(), 4);
+    assert!((all[1] - all[0] - 6.0).abs() < 0.5, "{all:?}");
+    assert!((all[3] - all[2] - 6.0).abs() < 0.5, "{all:?}");
+    // The first column only: not one whole row.
+    let column = widths(p + 2);
+    assert_eq!(column.len(), 2);
+    assert!((column[0] - all[0]).abs() < 0.01, "{column:?}");
+}

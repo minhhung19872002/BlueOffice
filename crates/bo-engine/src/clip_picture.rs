@@ -303,6 +303,7 @@ mod tests {
                 .matches("{\\object\\objemb")
                 .count();
             assert_eq!(objects, usize::from(name.contains("-ole-")), "{name}");
+            assert!(!r.object || objects == 1, "{name}");
         }
     }
 

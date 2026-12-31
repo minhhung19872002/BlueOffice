@@ -14,6 +14,25 @@ use bo_model::{Block, Document, Image, Paragraph, RunContent, Twips};
 use bo_rtf::{Other, Picture};
 use std::collections::HashMap;
 
+/// A copy ([`crate::Clip::internal`]) is one embedded object and nothing else.
+pub fn is_object(json: &str) -> bool {
+    let Ok(clip) = paste::parse_clip(json) else {
+        return false;
+    };
+    let mut objects = 0;
+    let only = clip.blocks.iter().all(|b| match b {
+        Block::Paragraph(p) => p.runs.iter().flat_map(|r| &r.content).all(|c| match c {
+            RunContent::Image(i) => {
+                objects += 1;
+                i.ole.as_ref().is_some_and(|o| o.link.is_none())
+            }
+            _ => false,
+        }),
+        _ => false,
+    });
+    only && objects == 1
+}
+
 /// The content of a copy ([`crate::Clip::internal`]) as RTF. `draw` makes pictures of the
 /// objects RTF has no other form for, `embed` the data of an embedded object from its part.
 pub fn from_clip(

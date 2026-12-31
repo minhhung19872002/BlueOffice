@@ -1583,10 +1583,11 @@ export class DocController {
             this.clipboard.direct && internal
               ? await ask.query({ cmd: 'clipForms', internal })
               : null;
-          const { rtf, drawing } = forms?.clip ?? {};
+          const { rtf, drawing, object } = forms?.clip ?? {};
           await this.clipboard.writeItems({
             text,
-            html,
+            // Word processors take the page before the RTF, and a page has only its picture.
+            html: object && png ? undefined : html,
             rtf: rtf ? fromBase64(rtf) : undefined,
             drawing: drawing ? fromBase64(drawing) : undefined,
             // What has no text is a picture for other programs.

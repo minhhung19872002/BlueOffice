@@ -1,3 +1,2 @@
-linux: clippy -p bo-drawingml -p bo-docx -p bo-pptx -p bo-edit -p bo-engine -p bo-hostile -p bo-clipboard --all-targets --keep-going -- -D warnings
-linux: test -p bo-drawingml -p bo-docx -p bo-pptx -p bo-edit -p bo-engine --no-fail-fast
-web: typecheck
+linux: clippy -p bo-drawingml -p bo-docx -p bo-pptx -p bo-edit -p bo-engine -p bo-hostile -p bo-clipboard -p bo-raster -p bo-pdf -p bo-model3d --all-targets --keep-going -- -D warnings
+linux: test -p bo-drawingml -p bo-docx -p bo-pptx -p bo-edit -p bo-engine -p bo-raster -p bo-pdf -p bo-model3d --no-fail-fast

@@ -10,6 +10,13 @@ use bo_hostile::{App, Config};
 use bo_opc::{Limits, Package};
 use std::time::{Duration, Instant};
 
+/// Says which sample is next, past the capture of the test runner: when the program is ended for
+/// memory or a deep stack, nothing else tells.
+fn next(name: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "sample {name}");
+}
+
 fn shapes(e: &Engine) -> usize {
     e.presentation()
         .map_or(0, |p| p.slides[0].data.shapes.len())
@@ -53,6 +60,7 @@ fn hostile_drawings_do_no_harm_to_a_document() {
         "chart-of-a-program",
     ];
     for d in bo_hostile::drawings(&cfg).unwrap() {
+        next(d.name);
         let start = Instant::now();
         let mut e = Engine::with_bundled_fonts();
         e.new_document("a.docx").unwrap();
@@ -111,6 +119,7 @@ fn hostile_drawings_do_no_harm() {
         "chart-of-a-program",
     ];
     for d in bo_hostile::drawings(&cfg).unwrap() {
+        next(d.name);
         let start = Instant::now();
         let mut e = Engine::with_bundled_fonts();
         e.open(&deck, "a.pptx").unwrap();
@@ -155,6 +164,7 @@ fn hostile_slides_do_no_harm() {
         if c.app != App::Slide {
             continue;
         }
+        next(&c.name);
         let start = Instant::now();
         let mut e = Engine::with_bundled_fonts();
         e.open(&deck, "a.pptx").unwrap();

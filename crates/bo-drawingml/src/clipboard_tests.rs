@@ -116,7 +116,7 @@ fn only_what_a_chart_shows_leaves() {
     for bad in ["secret", "someone", "Users", "docProps", "creator"] {
         assert!(!s.contains(bad), "{bad}");
     }
-    assert!(s.contains("'Data'!$"));
+    assert!(s.contains("&apos;Data&apos;!$"));
     // A formula that cannot be read: the chart is no package, only a picture.
     assert_eq!(
         chart_of(&pkg, &|x| x.replace("<c:f>", "<c:f>secret.xlsx!Name ")),

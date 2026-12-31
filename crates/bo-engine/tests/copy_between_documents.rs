@@ -394,6 +394,17 @@ fn the_shapes_of_ten_decks_come_into_a_document_and_leave_it() {
             let n = (canvas.items.len(), back.items.len());
             wrong.push(format!("{name}: {n:?} objects go out"));
         }
+        // Text stays text; equations are text in another order.
+        let mut kept = Vec::new();
+        back.items.iter().for_each(|i| texts(i, &mut kept));
+        let kept = kept.concat();
+        if name != "slide-equation" {
+            for t in said.iter().filter(|t| !t.trim().is_empty()) {
+                if !kept.contains(&t[..]) {
+                    wrong.push(format!("{name}: the text {t:?} does not go out as text"));
+                }
+            }
+        }
         let mut b = deck("slide-text-bullets");
         let before = b.presentation().unwrap().slides[0].data.shapes.len();
         slide(

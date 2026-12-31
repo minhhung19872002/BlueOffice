@@ -1941,6 +1941,8 @@ export interface ClipPayload {
   /** The drawing office programs share, base64 (`clipForms`): of a copy that is only pictures,
    * charts and diagrams. */
   drawing?: string;
+  /** The copy is one embedded object, and the RTF has it as such (`clipForms`). */
+  object?: boolean;
 }
 
 /**

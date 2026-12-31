@@ -51,6 +51,16 @@ struct Prev {
     group: Option<OpenGroup>,
 }
 
+/// A line of the current page a paragraph starts or ends with, for evening out columns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Edge {
+    /// The space above the paragraph in the middle of a column, and what of it stays at the
+    /// top of one.
+    Start { line: usize, gap: f32, top: f32 },
+    /// The space after it.
+    End { line: usize, after: f32 },
+}
+
 /// End of a paragraph whose box goes on into the next paragraph.
 #[derive(Debug, Clone, PartialEq)]
 struct OpenGroup {
@@ -174,6 +184,7 @@ pub(crate) struct Snap {
     marks: Vec<usize>,
     col_fresh: bool,
     ties: Vec<usize>,
+    edges: Vec<Edge>,
 }
 
 /// Lines of a finished page or section moved after they were placed (balanced columns,
@@ -439,6 +450,9 @@ pub(crate) struct Flow {
     /// Lines of the current page that stay in one column with the line after them
     /// (sections of several columns only, see [`Flow::balance_columns`]).
     ties: Vec<usize>,
+    /// Where paragraphs start and end on the current page (sections of several columns only,
+    /// see [`Flow::balance_columns`]).
+    edges: Vec<Edge>,
     /// Height of the footnote separator paragraph (§17.11.23) and where its rule is drawn
     /// below its top ([`note_separator`]).
     pub(crate) sep_h: f32,
@@ -1122,6 +1136,7 @@ impl Flow {
             mark_lines: Vec::new(),
             col_fresh: true,
             ties: Vec::new(),
+            edges: Vec::new(),
             sep_h: NOTE_SEPARATOR,
             sep_rule: NOTE_SEPARATOR / 2.0,
             sep_before: 0.0,
@@ -1224,6 +1239,7 @@ impl Flow {
                     .collect(),
                 col_fresh: self.col_fresh,
                 ties: self.ties.clone(),
+                edges: self.edges.clone(),
             },
             number: self.number,
             page: self.pages.len().saturating_sub(1),
@@ -1270,6 +1286,7 @@ impl Flow {
         self.col_break = s.col_break;
         self.col_fresh = s.col_fresh;
         self.ties.clone_from(&s.ties);
+        self.edges.clone_from(&s.edges);
         self.mark_lines.retain(|m| m.0 != cp.page);
         self.mark_lines
             .extend(s.marks.iter().map(|&i| (cp.page, i)));
@@ -1362,6 +1379,7 @@ impl Flow {
         self.col_has_content = false;
         self.col_fresh = true;
         self.ties.clear();
+        self.edges.clear();
         self.page_has_content = false;
         self.col_break = false;
         self.col_notes = false;
@@ -1511,6 +1529,7 @@ impl Flow {
         let cols = self.cols.clone();
         let page_idx = self.pages.len().saturating_sub(1);
         let marks = &self.mark_lines;
+        let edges = &self.edges;
         let Some(page) = self.pages.last_mut() else {
             return;
         };
@@ -1550,14 +1569,28 @@ impl Flow {
             a.1.cmp(&b.1)
                 .then(page.lines[a.0].top.total_cmp(&page.lines[b.0].top))
         });
-        // Units: (line, space above it within its column, height).
+        let start = |i: usize| {
+            edges.iter().find_map(|e| match *e {
+                Edge::Start { line, gap, top } if line == i => Some((gap, top)),
+                _ => None,
+            })
+        };
+        let end = |i: usize| {
+            let after = edges.iter().find_map(|e| match *e {
+                Edge::End { line, after } if line == i => Some(after),
+                _ => None,
+            });
+            after.unwrap_or(0.0)
+        };
+        // Units: (line, its column, space above it within its column, height).
         let mut units: Vec<(usize, usize, f32, f32)> = Vec::new();
         let mut prev: Option<(usize, f32)> = None;
         for &(i, c) in &mine {
             let l = &page.lines[i];
             let gap = match prev {
                 Some((pc, bottom)) if pc == c => (l.top - bottom).max(0.0),
-                _ => 0.0,
+                Some(_) => start(i).map_or(0.0, |s| s.0),
+                None => 0.0,
             };
             units.push((i, c, gap, l.height));
             prev = Some((c, l.top + l.height));
@@ -1581,31 +1614,25 @@ impl Flow {
             }
             out
         };
+        let slack = if self.modern { -0.05 } else { 0.05 };
         let fill = |limit: f32| -> Option<Vec<(usize, f32)>> {
             let mut out: Vec<(usize, f32)> = Vec::with_capacity(units.len());
-            let (mut col, mut y) = (0usize, lead);
+            let (mut col, mut y) = (0usize, 0.0f32);
             for g in &groups {
                 let inner: f32 = units[g.clone()].iter().map(|u| u.2 + u.3).sum();
                 let first_gap = units[g.start].2;
                 let h = inner - first_gap;
-                let mut start = if g.start == 0 {
-                    lead
-                } else if y <= EPS {
-                    0.0
-                } else {
-                    y + first_gap
-                };
-                if start + h > limit + EPS {
-                    if y <= EPS || g.start == 0 {
-                        return None;
-                    }
+                let mut from = if g.start == 0 { lead } else { y + first_gap };
+                if from + h > limit + slack {
+                    // Its space before counts at the top of the next column too, as far as it
+                    // exceeds the space after above.
                     col += 1;
-                    start = 0.0;
-                    if col >= n || h > limit + EPS {
+                    from = start(units[g.start].0).map_or(0.0, |s| s.1);
+                    if g.start == 0 || col >= n || from + h > limit + slack {
                         return None;
                     }
                 }
-                y = start;
+                y = from;
                 for (k, &(_, _, gap, line)) in units[g.clone()].iter().enumerate() {
                     if k > 0 {
                         y += gap;
@@ -1616,19 +1643,26 @@ impl Flow {
             }
             Some(out)
         };
-        let total: f32 = lead + units.iter().map(|u| u.2 + u.3).sum::<f32>();
-        let tallest = units.iter().map(|u| u.3).fold(0.0f32, f32::max);
-        let mut limit = (total / n as f32).max(tallest);
-        let high = self.cols_low - top;
+        // The columns start as high as their share of the text, the last space after
+        // included, and grow by the average height of a line until all of it fits, its last
+        // space after not counted; from compatibility mode 15 on by less, and text exactly as
+        // high as they are does not fit (measured, layout round 20: 577 of 597 sections of
+        // two and three columns in mode 14, 533 of 592 in mode 15, where the step is not known exactly).
+        let last_after = end(units[units.len() - 1].0);
+        let total: f32 = lead + units.iter().map(|u| u.2 + u.3).sum::<f32>() + last_after;
+        let step = (total / units.len() as f32 * if self.modern { 0.75 } else { 1.0 }).max(0.5);
+        let room = self.bottom - self.foot_h - top;
+        let mut limit = total / n as f32;
         let plan = loop {
-            if limit > high + EPS {
-                return;
-            }
-            if let Some(p) = fill(limit) {
+            if let Some(p) = fill(limit.min(room)) {
                 break p;
             }
-            limit += 0.5;
+            if limit >= room {
+                return;
+            }
+            limit += step;
         };
+        let ends: Vec<f32> = units.iter().map(|u| end(u.0)).collect();
         // Move the lines, and the shading / border items beside them.
         let mut moves: Vec<(f32, f32, f32, f32, usize, f32, f32)> = Vec::new();
         for (&(i, c, _, _), &(nc, ny)) in units.iter().zip(&plan) {
@@ -1670,9 +1704,21 @@ impl Flow {
             .map(|(&(_, ny), u)| top + ny + u.3)
             .fold(top, f32::max);
         self.cols_low = low;
-        // The last paragraph's space after stays below it (taken back when the next
-        // paragraph collapses its spacing).
-        self.y = low + self.prev.as_ref().map_or(0.0, |p| p.after);
+        // The next section starts below the space after of the paragraph every column ends
+        // with, before mode 15 not further down than the columns were made; its space before
+        // is less by the last space after (measured, layout round 20).
+        let mut below = plan
+            .iter()
+            .zip(&units)
+            .zip(&ends)
+            .map(|((&(_, ny), u), after)| top + ny + u.3 + after)
+            .fold(low, f32::max);
+        if !self.modern {
+            below = below.min(top + limit).max(low);
+        }
+        // Spacing taken back between paragraphs of one style (§17.3.1.9).
+        let dropped = self.prev.as_ref().filter(|p| p.contextual);
+        self.y = below + dropped.map_or(0.0, |p| p.after);
     }
 
     /// Balance columns of unequal widths (ECMA-376 Part 1, §17.6.3 `col/@w`) before a
@@ -2915,6 +2961,7 @@ impl Flow {
         // The part of the space before that exceeds the space after above. It belongs to the
         // first line; objects are placed from its top (measured, layout round 19).
         let mut lead = 0.0;
+        let mut edge = (0.0, 0.0);
         if let Some(p) = &self.prev {
             let mut after = p.after;
             if p.style == pb.style {
@@ -2926,6 +2973,9 @@ impl Flow {
                     after = 0.0;
                 }
             }
+            // As `collapse_spacing` leaves between the two in one column.
+            let more = (before - p.after).max(0.0);
+            edge = (after + more, more);
             if self.col_has_content {
                 lead = (before - p.after).max(0.0);
                 before = collapse_spacing(&mut self.y, p.after, after, before);
@@ -3318,6 +3368,17 @@ impl Flow {
                 let own = if i + 1 == n { tail } else { 0.0 };
                 let y = self.skip_excl(self.y, line.text_h + own);
                 y0.get_or_insert(y);
+                if self.cols.len() > 1 {
+                    let line = self.pages.last().map_or(0, |p| p.lines.len());
+                    if i == 0 {
+                        let (gap, top) = edge;
+                        self.edges.push(Edge::Start { line, gap, top });
+                    }
+                    if i + 1 == n {
+                        let after = if pb.contextual { 0.0 } else { pb.space_after };
+                        self.edges.push(Edge::End { line, after });
+                    }
+                }
                 self.put(ctx, line, y)?;
                 if self.cols.len() > 1 {
                     // §17.3.1.14 keepNext, §17.3.1.15 keepLines, §17.3.1.44 widowControl.

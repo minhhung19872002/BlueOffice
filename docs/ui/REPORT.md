@@ -1930,6 +1930,14 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 20. **Ký tự chèn từ bảng ký hiệu** (§17.3.3.30 sym, 40 ký tự của 7 phông): trước đây **không hiện gì**. Nay hiện bằng đúng phông ký hiệu nếu máy có, không
    thì ký tự Unicode gần nhất (☐ ☑ ✔ ➢ α ≥ …); là một chữ của từ chứa nó, không tạo chỗ ngắt dòng. Dấu đầu dòng Wingdings / Symbol cũng dùng phông thật
    (trước đây lấy ký tự emoji rộng hơn nên chữ sau bị đẩy sang mốc tab kế tiếp).
+21. **San đều cột trước dấu ngắt mục liền trang** (§17.18.77 `continuous`; 420 mục mỗi bộ: hai cột, ba cột, cỡ chữ lẫn, có chú thích; chế độ 14 và 15):
+   cột bắt đầu cao bằng tổng chiều cao chữ (kể cả khoảng sau cuối cùng) chia số cột, chưa đủ chỗ thì cao thêm một dòng trung bình (chế độ 14), khoảng
+   sau cuối cùng được tràn; chế độ 15 cao thêm ít hơn (ta lấy 0,75 dòng, chưa rõ quy tắc đúng) và chữ cao đúng bằng cột thì coi như không vừa.
+   Khoảng cách giữa hai đoạn nằm ở chỗ hết cột được trả lại khi cả hai vào một cột; đoạn đầu cột giữ phần khoảng trước lớn hơn khoảng sau của đoạn
+   trên. Mục kế tiếp bắt đầu dưới khoảng sau của đoạn kết thúc mỗi cột. Mô hình khớp chỗ ngắt cột 577/597 mục (chế độ 14), 533/592 (chế độ 15).
 
 Bộ mới thứ tám chưa từng dùng để sửa (16 tệp do chính bản đối chiếu ghi, kiểu thông báo hành chính, 4.162 dòng): 97,07 % dòng khớp cả chữ lẫn trang,
 16/16 tệp đúng số trang trước khi sửa mục 13–16.
+Bộ mới thứ chín, cũng chưa từng dùng để sửa (16 tệp hợp đồng, biên bản do chính bản đối chiếu ghi: tab dấu dẫn, ký hiệu chèn, danh sách, khung chữ, hai cột,
+bảng tiền, chú thích, mục lục; 5.575 dòng), đo sau mục 13–20 và trước mục 21: 99,16 % dòng khớp cả chữ lẫn trang (mã khác nhau của cùng một ký hiệu trong
+hai tệp PDF không tính là lệch; tính cả thì 98,01 %), 15/16 tệp đúng số trang.

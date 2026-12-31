@@ -1618,3 +1618,77 @@ fn a_tight_wrap_keeps_its_distance_below_a_slope() {
     assert!(near(start(14), left + 12.0), "{}", start(14));
     assert!(near(start(15), left + 16.0), "{}", start(15));
 }
+
+/// A line, then a section of two columns with paragraphs of `lines` lines, then a line of a
+/// third section with `next` before it: the lines in the first column, and how far below the
+/// first section the third one starts.
+fn evened(
+    head: usize,
+    lines: &[usize],
+    (before, after): (i32, i32),
+    next: i32,
+    mode: u16,
+) -> (usize, f32, LayoutDocument) {
+    let spaced = |text: &str, n: usize, before: i32, after: i32| {
+        let mut p = para(text, Vec::new());
+        for _ in 1..n {
+            p.runs[0].content.push(RunContent::LineBreak);
+            p.runs[0].content.push(RunContent::Text(text.into()));
+        }
+        p.props.space_before = Some(Twips(before * 20));
+        p.props.space_after = Some(Twips(after * 20));
+        p.props.widow_control = Some(false);
+        Block::Paragraph(p)
+    };
+    let mut columns = Section::new(
+        lines
+            .iter()
+            .map(|n| spaced("p", *n, before, after))
+            .collect(),
+    );
+    columns.columns = Columns::equal(2, Twips(400));
+    columns.break_type = SectionBreak::Continuous;
+    let mut last = Section::new(vec![spaced("h", 1, next, 0)]);
+    last.break_type = SectionBreak::Continuous;
+    let doc = Document {
+        sections: vec![Section::new(vec![plain("c"); head]), columns, last],
+        compat_mode: Some(mode),
+        ..Document::default()
+    };
+    let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+    let p = starts(&l, "p");
+    let left = p.iter().filter(|q| near(q.2, p[0].2)).count();
+    let top = starts(&l, "c")[head - 1].1 + 12.0;
+    let below = starts(&l, "h")[0].1 - top;
+    (left, below, l)
+}
+
+/// §17.18.77 continuous: how high the columns become, and where the next section starts
+/// (measured, 1183 sections of two and three columns in modes 14 and 15).
+#[test]
+fn evened_columns_grow_by_lines_and_keep_their_space_after() {
+    for (lines, spacing, next, mode, left, below) in [
+        (&[4, 4, 4][..], (0, 6), 10, 15, 6, 88.0),
+        (&[4, 4, 4], (0, 6), 10, 14, 6, 85.0),
+        (&[3, 3, 5, 4], (12, 8), 24, 15, 7, 136.0),
+        (&[3, 3, 5, 4], (12, 8), 24, 14, 8, 148.0),
+    ] {
+        let got = evened(1, lines, spacing, next, mode);
+        assert_eq!(got.0, left, "{lines:?} {mode}");
+        assert!(near(got.1, below), "{lines:?} {mode}: {}", got.1);
+    }
+}
+
+/// The space between two paragraphs parted by the end of a column is there again when both
+/// come into one column.
+#[test]
+fn evened_columns_keep_the_space_between_paragraphs() {
+    let (full, _) = page_lines();
+    for room in 6..20 {
+        let (_, _, l) = evened(full - room, &[1; 6], (0, 6), 0, 15);
+        let p = starts(&l, "p");
+        for q in p.windows(2).filter(|q| near(q[0].2, q[1].2)) {
+            assert!(near(q[1].1 - q[0].1, 18.0), "{room}: {p:?}");
+        }
+    }
+}

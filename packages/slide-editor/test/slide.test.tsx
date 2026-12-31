@@ -2104,6 +2104,11 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.dragOver(third);
     fireEvent.drop(third);
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'moveSlide', from: 0, to: 2 }));
+    // The moved slide is the current one.
+    await waitFor(() =>
+      expect(screen.getByTestId('sorter-3').getAttribute('aria-current')).toBe('true'),
+    );
+    fireEvent.click(screen.getByTestId('sorter-1'));
     fireEvent.click(screen.getByText('Reading View'));
     await screen.findByTestId('reading-view');
     expect(screen.getByTestId('reading-status').textContent).toBe('Slide 1 of 3');

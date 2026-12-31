@@ -114,6 +114,11 @@ test('the gap before slide 1, a section after the last slide, a drag over a boun
   const list = page.locator('[data-sorter]');
   const count = (k: number) => page.getByTestId(`section-name-${k}`);
 
+  // Small enough for all slides to be in sight: a drag needs both ends of its way.
+  for (let k = 0; k < 6; k++) await page.getByTestId('status-zoom-out').click();
+  await expect(page.getByTestId('status-zoom')).toHaveText('40%');
+  await page.getByTestId('sorter-1').click();
+
   // Before slide 1: from the keyboard; the new slide is the first, one undo takes it away.
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowLeft');
@@ -129,7 +134,7 @@ test('the gap before slide 1, a section after the last slide, a drag over a boun
   await page.keyboard.press('End');
   await expect(current(page)).toHaveAttribute('data-sorter', String(n - 1));
   const last = (await page.getByTestId(`sorter-${n}`).boundingBox())!;
-  await page.mouse.click(last.x + last.width + 18, last.y + 40, { button: 'right' });
+  await page.mouse.click(last.x + last.width + 18, last.y + 20, { button: 'right' });
   await page.locator('[data-menu-command="section.add"]').click();
   await expect(count(1)).toContainText(`(${n})`);
   await expect(count(2)).toContainText('(0)');
@@ -140,14 +145,15 @@ test('the gap before slide 1, a section after the last slide, a drag over a boun
   const before = page.getByTestId(`sorter-${n - 1}`);
   const box = (await before.boundingBox())!;
   await page.getByTestId(`sorter-${n}`).dragTo(before, {
-    targetPosition: { x: box.width - 5, y: 30 },
+    targetPosition: { x: box.width - 5, y: 20 },
   });
   await expect(count(1)).toContainText(`(${n})`);
   await page.keyboard.press('Control+z');
   await expect(count(2)).toContainText('(1)');
   // To the left side of the first slide of the second section: it joins that one.
   await page.getByTestId('sorter-1').dragTo(page.getByTestId(`sorter-${n}`), {
-    targetPosition: { x: 5, y: 30 },
+    targetPosition: { x: 5, y: 20 },
   });
+  await expect(status(page)).toHaveText(`Slide ${n - 1} / ${n}`);
   await expect(count(2)).toContainText('(2)');
 });

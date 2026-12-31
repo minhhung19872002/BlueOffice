@@ -1886,7 +1886,12 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 7. **Chân trang quanh hình đặt theo trang hay lề** (84 chân trang): từ chế độ 15, chân trang đứng ở chỗ nó có khi không có các hình ấy rồi chữ chảy
    quanh từ đó, có thể xuống quá mép trang; chế độ 14 không chảy quanh.
 8. **Khung cao theo chữ** (`spAutoFit`, 288 khung, 4 phông, 6 cỡ, 3 kiểu giãn dòng): đã khớp, không sửa.
-9. **Số thứ tự theo dấu đoạn** (§17.3.1.29 pPr/rPr, §17.9.24 rPr của cấp, 17 thuộc tính, mỗi cái ở dấu đoạn, ở cấp và cả hai): số lấy phông, cỡ,
+9. **Chữ trong sơ đồ và nhóm hình của tài liệu** (một nhóm 90 khung, 4 phông; sơ đồ của ba tệp mẫu): theo quy tắc của tài liệu, không theo trang trình chiếu.
+   Dòng cao bằng dòng của chính phông (trang trình chiếu: 1,2 × cỡ chữ), phần thêm của giãn dòng nằm dưới dòng, chữ cao hơn khung bắt đầu từ mép trên
+   dù canh giữa hay dưới, bề rộng dòng không làm tròn lên 1/8 pt. Nhóm hình còn thụt chữ thêm nửa nét viền và theo giãn dòng, khoảng cách ghi trong
+   đoạn; sơ đồ thì không thụt. Tài liệu không có chủ đề: chữ sơ đồ dùng Arial. Chữ trong nhóm hình lấy
+   phông, cỡ, đậm, canh lề, giãn dòng từ kiểu đoạn và mặc định của tài liệu (trước đây chữ không ghi cỡ ra 18 pt).
+10. **Số thứ tự theo dấu đoạn** (§17.3.1.29 pPr/rPr, §17.9.24 rPr của cấp, 17 thuộc tính, mỗi cái ở dấu đoạn, ở cấp và cả hai): số lấy phông, cỡ,
    đậm, nghiêng, màu, giãn chữ, chữ hoa… của dấu đoạn, thuộc tính của cấp thắng; gạch chân, nền và chữ ẩn của dấu đoạn không áp cho số; chữ hoa
    nhỏ không bao giờ áp cho số. Chữ của số không kern (48 số, 4 phông), chữ ghép (`w14:ligatures`) thì có.
    Canh số (§17.9.7 lvlJc, 252 số, như nhau ở chế độ 14 và 15): canh phải thì số kết thúc ở thụt lề dòng đầu, canh giữa thì có tâm ở đó, dấu cách

@@ -82,6 +82,27 @@ fn renamed(
     out
 }
 
+/// The inverse of [`a_spacing`]: single lines without space between where nothing is said.
+fn w_spacing(p: &XmlElement) -> String {
+    let val = |outer: &str, inner: &str| {
+        kid(kid(kid(p, "pPr")?, outer)?, inner)?
+            .attr("val")?
+            .parse::<u32>()
+            .ok()
+    };
+    let twips = |outer: &str| val(outer, "spcPts").unwrap_or(0).min(158_400) / 5;
+    let (line, rule) = match (val("lnSpc", "spcPct"), val("lnSpc", "spcPts")) {
+        (Some(pct), _) => ((pct.min(13_200_000) * 3 + 625) / 1250, "auto"),
+        (None, Some(pts)) => (pts.min(158_400) / 5, "exact"),
+        (None, None) => (240, "auto"),
+    };
+    format!(
+        "<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"{line}\" w:lineRule=\"{rule}\"/>",
+        twips("spcBef"),
+        twips("spcAft")
+    )
+}
+
 /// §21.1.2.2.6 `a:p` → §17.3.1.22 `w:p`: alignment (§21.1.2.2.7 pPr@algn → §17.3.1.13 jc) and runs
 /// (§21.1.2.3.8 r: text, §21.1.2.3.9 rPr@sz / @b / @i and a plain RGB fill → §17.3.2 sz, b, i,
 /// color).
@@ -92,9 +113,7 @@ fn w_paragraph(p: &XmlElement) -> String {
         Some("just") => "both",
         _ => "left",
     };
-    let mut out = format!(
-        "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/><w:jc w:val=\"{jc}\"/></w:pPr>"
-    );
+    let mut out = format!("<w:p><w:pPr>{}<w:jc w:val=\"{jc}\"/></w:pPr>", w_spacing(p));
     for r in p.elements() {
         match r.local() {
             "r" | "fld" => {
@@ -392,6 +411,39 @@ pub(crate) fn group_graphic(
     Some(out)
 }
 
+/// §17.3.1.33 `w:spacing` of a paragraph → §21.1.2.2.5 lnSpc, §21.1.2.2.10 spcBef, §21.1.2.2.9
+/// spcAft, where it is more than single lines without space between.
+fn a_spacing(p: &XmlElement) -> String {
+    let Some(sp) = kid(p, "pPr").and_then(|pp| kid(pp, "spacing")) else {
+        return String::new();
+    };
+    let num = |n: &str| sp.attr(n).and_then(|v| v.parse::<u32>().ok());
+    let mut out = String::new();
+    if let Some(line) = num("w:line").filter(|l| (1..=31_680).contains(l)) {
+        match sp.attr("w:lineRule") {
+            Some("exact") => {
+                let _ = write!(out, "<a:lnSpc><a:spcPts val=\"{}\"/></a:lnSpc>", line * 5);
+            }
+            // "At least" has no counterpart: single spacing.
+            Some("atLeast") => {}
+            _ if line == 240 => {}
+            _ => {
+                let _ = write!(
+                    out,
+                    "<a:lnSpc><a:spcPct val=\"{}\"/></a:lnSpc>",
+                    line * 1250 / 3
+                );
+            }
+        }
+    }
+    for (from, to) in [("w:before", "spcBef"), ("w:after", "spcAft")] {
+        if let Some(v) = num(from).filter(|v| (1..=31_680).contains(v)) {
+            let _ = write!(out, "<a:{to}><a:spcPts val=\"{}\"/></a:{to}>", v * 5);
+        }
+    }
+    out
+}
+
 /// §17.3.1.22 `w:p` → §21.1.2.2.6 `a:p` (the inverse of [`w_paragraph`]).
 fn a_paragraph(p: &XmlElement) -> String {
     let algn = match kid(p, "pPr")
@@ -403,7 +455,10 @@ fn a_paragraph(p: &XmlElement) -> String {
         Some("both" | "distribute") => "just",
         _ => "l",
     };
-    let mut out = format!("<a:p><a:pPr algn=\"{algn}\"/>");
+    let mut out = match a_spacing(p) {
+        s if s.is_empty() => format!("<a:p><a:pPr algn=\"{algn}\"/>"),
+        s => format!("<a:p><a:pPr algn=\"{algn}\">{s}</a:pPr>"),
+    };
     for r in p.elements().filter(|r| r.local() == "r") {
         let rpr = kid(r, "rPr");
         let on = |n: &str| {
@@ -1032,6 +1087,40 @@ mod tests {
     // source: [MS-ODRAWXML] wordprocessingGroup (wgp: cNvGrpSpPr, grpSpPr, wsp…) and
     // wordprocessingShape (wsp: cNvPr, cNvSpPr, spPr, style, txbx, bodyPr); ECMA-376 Part 1,
     // §17.17.1 txbxContent, §17.3.2 run properties (sz in half-points).
+    #[test]
+    fn spacing_of_grouped_text_is_read_and_written_back() {
+        for (spacing, inner) in [
+            (
+                r#"w:before="0" w:after="0" w:line="240" w:lineRule="auto""#,
+                "",
+            ),
+            (
+                r#"w:before="120" w:after="160" w:line="259" w:lineRule="auto""#,
+                r#"<a:lnSpc><a:spcPct val="107916"/></a:lnSpc><a:spcBef><a:spcPts val="600"/></a:spcBef><a:spcAft><a:spcPts val="800"/></a:spcAft>"#,
+            ),
+            (
+                r#"w:before="0" w:after="0" w:line="300" w:lineRule="exact""#,
+                r#"<a:lnSpc><a:spcPts val="1500"/></a:lnSpc>"#,
+            ),
+        ] {
+            let parse = |xml: String| bo_drawingml::dom::parse(xml.as_bytes(), "/x").unwrap();
+            let w = parse(format!(
+                r#"<w:p xmlns:w="w"><w:pPr><w:spacing {spacing}/></w:pPr></w:p>"#
+            ));
+            let a = a_paragraph(&w);
+            assert!(
+                a.contains(&format!(
+                    "algn=\"l\"{}",
+                    if inner.is_empty() { "/>" } else { ">" }
+                )),
+                "{a}"
+            );
+            assert!(a.contains(inner), "{a}");
+            let a = parse(a.replacen("<a:p>", r#"<a:p xmlns:a="a">"#, 1));
+            assert!(w_paragraph(&a).contains(&format!("<w:spacing {spacing}/>")));
+        }
+    }
+
     #[test]
     fn a_shape_tree_is_written_as_a_group_and_read_back() {
         let mut id = 5;

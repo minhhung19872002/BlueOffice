@@ -39,6 +39,8 @@ pub(crate) struct TextEnv<'a> {
     pub east: bool,
     /// The text is bent or turned as a whole, and so is its reflection: none for each line.
     pub whole: bool,
+    /// Text of a drawing in a document ([`bo_model::slide::Presentation::document`]).
+    pub document: bool,
 }
 
 /// What a hyperlink element points at, as one string: the relationship target (a
@@ -151,6 +153,8 @@ struct Style {
     stacked: bool,
     /// Upright letters of East Asia in lines running down.
     east: bool,
+    /// Text of a drawing in a document.
+    document: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -334,7 +338,12 @@ fn style_for(
 ) -> Option<Style> {
     let typeface = rp.latin.as_ref().map_or("+mn-lt", |f| f.typeface.as_str());
     let family = resolve_typeface(env.theme, typeface);
-    let family = if family.is_empty() { "Calibri" } else { family };
+    let family = match family {
+        // A document without a theme (measured: its diagrams are in this font).
+        f if env.document && (f.is_empty() || f.starts_with('+')) => "Arial",
+        "" => "Calibri",
+        f => f,
+    };
     let bold = rp.b.unwrap_or(false);
     let italic = rp.i.unwrap_or(false);
     let face = fonts.resolve(family, bold, italic)?;
@@ -382,6 +391,7 @@ fn style_for(
         kern,
         stacked: env.stacked,
         east: env.east,
+        document: env.document,
     })
 }
 
@@ -416,13 +426,17 @@ fn face_metrics(fonts: &FontManager, face: FaceId, size: f64) -> (f64, f64) {
 ///
 /// Measured on the reference app's own pages (layout round 18): 181 boxes in 26 fonts, 50 to
 /// 300 % and exact spacing, mixed sizes and fonts, reduced spacing; all but four (Gabriola,
-/// Cambria Math) within 0.13 pt.
+/// Cambria Math) within 0.13 pt. Drawings of a document have the line of the font itself
+/// (measured, layout round 20).
 fn single_line(fonts: &FontManager, st: &Style) -> (f64, f64) {
     let (asc, desc) = metrics(fonts, st);
     if st.stacked {
         // A column as wide as a letter is high ([`STACK_PITCH`]), the letters in its middle.
         let extra = (asc + desc) * (STACK_PITCH - 1.0) / 2.0;
         return (asc + extra, desc + extra);
+    }
+    if st.document {
+        return (asc, desc);
     }
     let k = st.size * 1.2 / (asc + desc).max(1e-6);
     (asc * k, desc * k)
@@ -459,7 +473,14 @@ fn glyph_advances(
 ) -> Vec<(bo_text::ShapedGlyph, f64, f64)> {
     const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
     let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv(face);
-    let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
+    let step = |units: i32| {
+        let width = f64::from(units) * k;
+        if st.document {
+            width
+        } else {
+            (width * 8.0 + 0.5).floor() / 8.0
+        }
+    };
     let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
     let table = (st.kern && bo_text::is_simple_script(text))
         .then(|| fonts.table_kerning(face, &plain))
@@ -1249,6 +1270,9 @@ fn layout_paragraph(
                 0.75 * height - 0.39 * below
             } else if (height - natural).abs() < 1e-6 {
                 single
+            } else if env.document {
+                // As the lines of the document: room of wider lines is under them.
+                pct.map_or(0.8 * height, |p| single * p.min(1.0))
             } else if height < natural {
                 (single - (natural - height)).max(0.75 * height)
             } else if env.stacked {
@@ -1270,7 +1294,7 @@ fn layout_paragraph(
                 descent: height - baseline,
                 // The text ends at the descent its last line has in single spacing (measured,
                 // layout round 18: 14 boxes, 7 tables; not for equations and stacked letters).
-                foot: if equation || env.stacked {
+                foot: if equation || env.stacked || env.document {
                     height - baseline
                 } else {
                     natural - single
@@ -1289,7 +1313,13 @@ fn layout_paragraph(
     // A line's whole width with its kerning is rounded up to 1/576 inch before it is held
     // against the room (measured, layout round 19: 29 of 30 lines, 0.03 pt steps), which is
     // the same as taking less room.
-    let whole = |room: f64| (room * 8.0 + 1e-6).floor() / 8.0;
+    let whole = |room: f64| {
+        if env.document {
+            room + 5e-4
+        } else {
+            (room * 8.0 + 1e-6).floor() / 8.0
+        }
+    };
     for (word, forced) in words {
         let ww: f64 = word.iter().map(|p| p.width).sum();
         let wtrail = word.last().map_or(0.0, |p| match p.text.as_str() {
@@ -1896,6 +1926,8 @@ fn arrange(
         Some("b") => box_h - tallest,
         _ => 0.0,
     };
+    // Text too high for its shape starts at the top in a document (measured).
+    let dy = if env.document { dy.max(0.0) } else { dy };
     let mut lines = Vec::new();
     for (ci, col) in cols.iter().enumerate() {
         let x0 = l + ci as f64 * (col_w + spc_col);
@@ -2912,6 +2944,7 @@ mod tests {
             kern: false,
             stacked: false,
             east: false,
+            document: false,
         };
         (fm, st)
     }
@@ -3060,6 +3093,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let body = TextBody {
             body_pr: BodyProps {
@@ -3135,6 +3169,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let rect = [0.0, 0.0, 300.0, 200.0];
         let stack = TextStyleStack::default();
@@ -3189,6 +3224,110 @@ mod tests {
         assert!((baselines(None, &[1200, 3000])[0].1 - 36.0).abs() < 1e-6);
     }
 
+    /// Text of a drawing in a document: the font's own lines, room of wider lines under them, text
+    /// too high for the shape from its top on, any width that fits (measured, layout round 20).
+    #[test]
+    fn drawings_of_documents_have_the_lines_of_the_document() {
+        let (mut fm, _) = fonts_and_style();
+        let mut set = |document: bool, spacing: i32, width: f64, height: f64| {
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+                stacked: false,
+                east: false,
+                whole: false,
+                document,
+            };
+            let run = |text: &str| TextRun::Run {
+                text: text.into(),
+                props: RunProps {
+                    sz: Some(1800),
+                    latin: Some(TextFont {
+                        typeface: "Calibri".into(),
+                        attrs: Attrs::default(),
+                    }),
+                    ..RunProps::default()
+                },
+            };
+            let body = TextBody {
+                paragraphs: vec![Paragraph {
+                    props: Some(ParaProps {
+                        ln_spc: Some(Spacing::Percent(spacing)),
+                        ..ParaProps::default()
+                    }),
+                    runs: vec![run("minh hoi nhom hoi minh")],
+                    end_props: None,
+                }],
+                ..TextBody::default()
+            };
+            let bp = BodyProps {
+                l_ins: Some(0),
+                t_ins: Some(0),
+                r_ins: Some(0),
+                b_ins: Some(0),
+                anchor: Some("ctr".into()),
+                ..BodyProps::default()
+            };
+            let rect = [0.0, 0.0, width, height];
+            let stack = TextStyleStack::default();
+            let a = super::arrange(&body, &bp, &stack, rect, &env, &mut fm, super::Fit::Stored);
+            a.lines.iter().map(|l| l.baseline).collect::<Vec<_>>()
+        };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 0.02, "{a} and not {b}");
+        // Carlito has the 0.952 and 0.269 em of Calibri: 21.97 pt at 18 pt, not 21.6.
+        let (asc, line) = (0.952_148 * 18.0, 1.220_703 * 18.0);
+        let one = set(true, 100_000, 110.0, 20.0);
+        assert_eq!(one.len(), 2);
+        near(one[0], asc);
+        near(one[1] - one[0], line);
+        assert!(
+            set(false, 100_000, 110.0, 20.0)[0] < 10.0,
+            "a slide centres it"
+        );
+        let wide = set(true, 150_000, 110.0, 20.0);
+        near(wide[0], asc);
+        near(wide[1] - wide[0], 1.5 * line);
+        near(set(true, 90_000, 110.0, 20.0)[0], 0.9 * asc);
+        // In the middle with the room under the last line.
+        near(set(true, 150_000, 110.0, 100.0)[0], 50.0 - 1.5 * line + asc);
+    }
+
+    /// Without a theme the text of a document's drawing is in Arial (measured).
+    #[test]
+    fn drawings_of_documents_without_a_theme_have_a_sans_serif_font() {
+        let (mut fm, _) = fonts_and_style();
+        let mut face = |document: bool, latin: Option<&str>| {
+            let env = TextEnv {
+                theme: None,
+                colors: bo_drawingml::color::ColorContext::default(),
+                slide_number: 1,
+                part: "",
+                rels: &[],
+                followed: &[],
+                stacked: false,
+                east: false,
+                whole: false,
+                document,
+            };
+            let rp = RunProps {
+                latin: latin.map(|f| TextFont {
+                    typeface: f.into(),
+                    attrs: Attrs::default(),
+                }),
+                ..RunProps::default()
+            };
+            style_for(&rp, 1.0, &env, &mut fm).unwrap().face
+        };
+        let arial = face(true, Some("Arial"));
+        assert_eq!(face(true, None), arial);
+        assert_eq!(face(true, Some("+mn-lt")), arial);
+        assert_ne!(face(true, Some("Times New Roman")), arial);
+    }
+
     /// §21.1.2.3.9 rPr@kern: the size the limit is held against.
     #[test]
     fn kerning_starts_at_the_full_size_of_raised_text() {
@@ -3203,6 +3342,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let mut kerned = |kern: &str, sz: i32, baseline: Option<i32>, scale: f64| {
             let rp = RunProps {
@@ -3235,6 +3375,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let paragraph = |t: &&str| Paragraph {
             props: algn.map(|a| ParaProps {
@@ -3307,6 +3448,7 @@ mod tests {
                 stacked: false,
                 east: false,
                 whole: false,
+                document: false,
             };
             let line = Paragraph {
                 props: None,
@@ -3426,6 +3568,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let body = TextBody {
             body_pr: BodyProps::default(),
@@ -3582,6 +3725,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let t = std::time::Instant::now();
         let g = text_geometry(
@@ -3635,6 +3779,7 @@ mod tests {
             stacked: false,
             east: false,
             whole: false,
+            document: false,
         };
         let rect = [0.0, 0.0, 300.0, 400.0];
         let stack = TextStyleStack::default();
@@ -3716,6 +3861,7 @@ mod tests {
                 stacked: false,
                 east: false,
                 whole: false,
+                document: false,
             };
             let mut out = Vec::new();
             let stack = TextStyleStack::default();

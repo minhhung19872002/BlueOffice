@@ -788,6 +788,34 @@ fn a_number_stands_at_the_indent_as_its_level_says() {
     at(places(Alignment::Center, "nothing", 0), (-w / 2.0, w / 2.0));
 }
 
+/// The last word of a justified line that narrows its spaces just as far as it may stays
+/// (corpus r13-16: 21 spaces, the reference word processor keeps "cầu." on the line).
+#[test]
+fn a_justified_line_at_its_limit_keeps_its_last_word() {
+    let text = "Công trình thủ tục triển khai theo phạm vi ngân sách địa phương viên chức \
+                công trình nguồn nhân lực môi trường công trình chính xác hành chính với \
+                toàn diện đầu tư. Mục tiêu nội dung trực tuyến hướng dẫn nhiệm vụ đúng hạn \
+                nghiêm túc các có cơ quan đối tượng với xã hội. Kết quả hạ tầng y tế, phường \
+                quản lý nội dung dữ liệu sẽ doanh nghiệp tháng. Để của sẽ y tế toàn diện, \
+                người dân quy định đối tượng chỉ tiêu đất đai kế hoạch chuyển đổi số nhiệm \
+                vụ công tác nhân dân công chức bảo mật yêu cầu.";
+    let mut b = calibri_para(&[("Calibri", text)]);
+    if let Block::Paragraph(p) = &mut b {
+        p.props.align = Some(Alignment::Justify);
+        p.runs[0].props.kern = Some(HalfPoints(2));
+        p.runs[0].props.effects = Some(Box::new(bo_model::run_fx::TextEffects {
+            ligatures: Some("standardContextual".into()),
+            ..bo_model::run_fx::TextEffects::default()
+        }));
+    }
+    let mut d = doc(vec![b]);
+    d.compat_mode = Some(15);
+    let l = run(&d);
+    let last = lines(&l, 0).pop().unwrap();
+    let text: String = last.fragments.iter().map(|f| f.text.as_str()).collect();
+    assert!(text.ends_with("yêu cầu."), "{text:?}");
+}
+
 /// Widow control in table cells (§17.3.1.44): a row split at the page end does not
 /// leave a paragraph's first line alone before the break — the row moves to the next
 /// page whole (gen-07 of the fidelity corpus, measured black-box).

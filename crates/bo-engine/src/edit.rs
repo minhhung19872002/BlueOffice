@@ -6,6 +6,7 @@
 
 use crate::nav::{self, CaretRect, Motion, SelRect};
 use crate::review::ReviewState;
+use bo_edit::cells::CellStep;
 use bo_edit::section::NoteInfo;
 use bo_edit::{
     CharFormat, FindOptions, FormatState, Match, PageSetupSpec, ParaFormat, PasteMode, Pos,
@@ -159,6 +160,14 @@ pub enum Command {
         /// Vertical position in points from the page's top edge.
         y: f32,
     },
+    /// F8 again: the selection grows to the word (`step` 2), the sentence, the paragraph and
+    /// the document (5).
+    GrowSelection {
+        /// 2 to 5.
+        step: u8,
+    },
+    /// Alt+X: the character before the caret as its code, or the code as its character.
+    ToggleCharCode,
     /// Enter: split the paragraph at the caret.
     SplitParagraph,
     /// Ctrl+Alt+Enter: a style separator at the caret (round 27; the first part's paragraph
@@ -326,6 +335,9 @@ pub enum Command {
         /// Compound file with the document a word processor made of its copy, base64.
         #[serde(default)]
         document: Option<String>,
+        /// The drawing office programs share, base64.
+        #[serde(default)]
+        drawing: Option<String>,
     },
     /// Review state only (track changes, revisions, comments).
     Review,
@@ -384,6 +396,9 @@ pub enum Command {
         /// Marks changed characters instead of whole words.
         #[serde(default)]
         characters: bool,
+        /// The other document is the later version, this one the original.
+        #[serde(default)]
+        revised: bool,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -392,6 +407,12 @@ pub enum Command {
         name: String,
         /// File bytes, base64-encoded.
         base64: String,
+        /// Author of the changes in this document that are not marked (default: the user).
+        #[serde(default)]
+        author: Option<String>,
+        /// Author of those in the other copy (default: the stem of its name).
+        #[serde(default, rename = "otherAuthor")]
+        other_author: Option<String>,
     },
     /// Lock (`lock: true`) or unlock the fields in the selection (§17.16.18 fldLock).
     LockFields {
@@ -576,6 +597,16 @@ pub enum Command {
         #[serde(default)]
         task: Option<bo_model::mention::CommentTask>,
     },
+    /// New text of a comment or reply.
+    EditComment {
+        /// Comment id.
+        id: i32,
+        /// Its text.
+        text: String,
+        /// @mentions in `text`.
+        #[serde(default)]
+        mentions: Vec<bo_model::mention::Mention>,
+    },
     /// Mark a thread resolved or open again.
     ResolveComment {
         /// Comment id.
@@ -641,6 +672,9 @@ pub enum Command {
         text: String,
         /// Its level, 1 to 9.
         level: u8,
+        /// Letter of the table it goes to (default `C`: the table of contents).
+        #[serde(default)]
+        table: Option<char>,
     },
     /// Remove the table of contents (References › Table of Contents › Remove; `noToc` when
     /// the document has none).
@@ -1672,6 +1706,13 @@ pub struct ClipOut {
     /// Rich Text Format (`clipForms`), base64.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rtf: Option<String>,
+    /// The drawing office programs share (`clipForms`), base64: of a copy that is only
+    /// pictures, charts and diagrams.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<String>,
+    /// The copy is one embedded object, and the RTF has it as such (`clipForms`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub object: bool,
 }
 
 /// See [`EditResult::left_out`].
@@ -1687,6 +1728,8 @@ impl From<bo_edit::Clip> for ClipOut {
             internal: c.internal,
             png: None,
             rtf: None,
+            drawing: None,
+            object: false,
         }
     }
 }
@@ -1709,7 +1752,7 @@ pub struct EditResult {
     /// Pages whose display list changed (all pages after a page-count change).
     pub dirty: Vec<usize>,
     /// Ribbon formatting state at the selection.
-    pub format: FormatState,
+    pub format: Box<FormatState>,
     /// Document changed since it was opened or last saved.
     pub modified: bool,
     /// Matches of `find`.
@@ -1817,6 +1860,9 @@ pub struct EditResult {
     /// Misspelt word at a point (`spellAt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spell: Option<crate::spell::SpellInfo>,
+    /// The point is in the `header` or `footer` area of its page (`spellAt`, body open).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<&'static str>,
     /// Open header/footer editor (selection and caret are in it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub story: Option<crate::story::StoryState>,
@@ -2145,6 +2191,24 @@ impl crate::Engine {
         }
     }
 
+    /// The shapes of a drawing another program copied as a copy of another document.
+    fn clip_of_drawing(&self, drawing: &[u8]) -> Option<String> {
+        let canvas = bo_drawingml::clipboard::read_canvas(drawing)?;
+        let page = &self.session.as_ref()?.doc().sections.first()?.page;
+        let width = page.width.0 - page.margin_left.0 - page.margin_right.0;
+        let doc = bo_docx::document_of_canvas(&canvas, i64::from(width.max(1440)) * 635)?;
+        // What a page of the same copy would end with: a table has no paragraph after it.
+        let table = doc.sections.last().is_some_and(
+            |s| matches!(s.blocks.last(), Some(bo_model::Block::Paragraph(p)) if p.runs.is_empty()),
+        );
+        let end = if table {
+            "<table><tr><td>x</td></tr></table>"
+        } else {
+            "<p>x</p>"
+        };
+        bo_edit::Session::clip_of_file(doc, end)
+    }
+
     /// See [`Command::ClipForms`].
     pub(crate) fn clip_forms(
         &mut self,
@@ -2152,18 +2216,33 @@ impl crate::Engine {
         rtf: Option<&str>,
         html: Option<&str>,
         document: Option<&str>,
+        drawing: Option<&str>,
     ) -> crate::Result<EditResult> {
         use base64::Engine as _;
         let base64 = base64::engine::general_purpose::STANDARD;
         let mut r = self.query_result()?;
         let mut out = ClipOut::from(bo_edit::Clip::default());
         out.rtf = internal
-            .and_then(|i| bo_edit::rtf::from_clip(i, &mut |doc, o| self.drawn(doc, o)))
+            .and_then(|i| {
+                let draw =
+                    &mut |doc: &bo_model::Document, o: &[bo_model::Image]| self.drawn(doc, o);
+                bo_edit::rtf::from_clip(i, draw, &crate::clip_object::embedded)
+            })
+            .map(|b| {
+                out.object = internal.is_some_and(bo_edit::rtf::is_object)
+                    && b.windows(15).any(|w| w == b"{\\object\\objemb");
+                base64.encode(b)
+            });
+        out.drawing = internal
+            .and_then(|i| bo_edit::drawn::drawing_of_clip(i, &mut |doc, o| self.drawn(doc, o)))
             .map(|b| base64.encode(b));
         if let Some(d) = document.and_then(|t| base64.decode(t).ok()) {
             let clip = crate::clip_document::read(&d)
                 .and_then(|d| bo_edit::Session::clip_of_file(d, html.unwrap_or("")));
             out.internal = clip.unwrap_or_default();
+        }
+        if let Some(d) = drawing.and_then(|t| base64.decode(t).ok()) {
+            out.internal = self.clip_of_drawing(&d).unwrap_or_default();
         }
         if let Some(rtf) = rtf.and_then(|t| base64.decode(t).ok()) {
             if let Some(h) = html.filter(|h| !h.is_empty()) {
@@ -2188,6 +2267,7 @@ impl crate::Engine {
             rtf,
             html,
             document,
+            drawing,
         } = &cmd
         {
             return self.clip_forms(
@@ -2195,6 +2275,7 @@ impl crate::Engine {
                 rtf.as_deref(),
                 html.as_deref(),
                 document.as_deref(),
+                drawing.as_deref(),
             );
         }
         let click = match &cmd {
@@ -2878,6 +2959,13 @@ impl crate::Engine {
                             self.drag_origin = None;
                         }
                     }
+                    Command::GrowSelection { step } => {
+                        let new = s.grown_selection(step);
+                        s.set_selection(new);
+                    }
+                    Command::ToggleCharCode => {
+                        s.toggle_char_code()?;
+                    }
                     Command::DragTo { page, x, y } => {
                         if let Some(p) = nav::hit_test(layout, page, x, y) {
                             let new = match self.drag_origin {
@@ -2893,8 +2981,12 @@ impl crate::Engine {
                     Command::Move { motion, extend } => {
                         let from = sel.focus;
                         let to = match motion {
-                            Motion::Left if !extend && !sel.is_collapsed() => sel.ordered().0,
-                            Motion::Right if !extend && !sel.is_collapsed() => sel.ordered().1,
+                            Motion::Left if !extend && !sel.is_collapsed() => {
+                                s.block_edge(sel, false).unwrap_or(sel.ordered().0)
+                            }
+                            Motion::Right if !extend && !sel.is_collapsed() => {
+                                s.block_edge(sel, true).unwrap_or(sel.ordered().1)
+                            }
                             Motion::Left => s.char_step(from, false),
                             Motion::Right => s.char_step(from, true),
                             Motion::WordLeft => s.word_boundary(from, false),
@@ -2906,6 +2998,10 @@ impl crate::Engine {
                                 let last = s.paragraph_count().saturating_sub(1);
                                 Pos::new(last, s.para_text(last).map_or(0, |t| t.len()))
                             }
+                            _ if motion.table_end().is_some() => motion
+                                .table_end()
+                                .and_then(|e| s.table_end(from, e))
+                                .unwrap_or(from),
                             _ => match nav::vertical(layout, from, motion, self.goal_x) {
                                 Some((p, x)) => {
                                     if keep_goal {
@@ -2922,9 +3018,16 @@ impl crate::Engine {
                             },
                         };
                         s.set_selection(if extend {
+                            let step = match motion {
+                                Motion::Left | Motion::WordLeft => Some(CellStep::Left),
+                                Motion::Right | Motion::WordRight => Some(CellStep::Right),
+                                Motion::Up => Some(CellStep::Up),
+                                Motion::Down => Some(CellStep::Down),
+                                _ => None,
+                            };
                             Selection {
                                 anchor: sel.anchor,
-                                focus: to,
+                                focus: step.map_or(to, |step| s.extended_to(sel, step, to)),
                             }
                         } else {
                             Selection::caret(to)
@@ -3224,6 +3327,7 @@ impl crate::Engine {
                         author,
                         ignore,
                         characters,
+                        revised,
                     } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
@@ -3236,14 +3340,20 @@ impl crate::Engine {
                         if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
                             s.set_author(&a);
                         }
-                        let made = s.compare_with_original(
+                        let made = s.compare_with(
                             &original,
+                            revised,
                             &bo_edit::compare::CompareOptions { ignore, characters },
                         );
                         s.set_author(&own);
                         extra.1 = Some(made?);
                     }
-                    Command::CombineWith { name, base64 } => {
+                    Command::CombineWith {
+                        name,
+                        base64,
+                        author,
+                        other_author,
+                    } => {
                         let other = crate::merge::base64_decode(&base64)
                             .ok_or_else(|| "base64".to_owned())
                             .and_then(|b| {
@@ -3251,7 +3361,15 @@ impl crate::Engine {
                             })
                             .map_err(bo_edit::EditError::Unsupported)?;
                         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
-                        extra.1 = Some(s.combine_with(&other, stem)?);
+                        let label = |a: Option<String>| a.filter(|a| !a.trim().is_empty());
+                        let theirs = label(other_author).unwrap_or_else(|| stem.to_owned());
+                        let own = s.author().to_owned();
+                        if let Some(a) = label(author) {
+                            s.set_author(&a);
+                        }
+                        let made = s.combine_with(&other, &theirs);
+                        s.set_author(&own);
+                        extra.1 = Some(made?);
                     }
                     Command::LockFields { lock } => {
                         extra.1 = Some(s.set_fields_locked(Some(lock))?);
@@ -3315,6 +3433,9 @@ impl crate::Engine {
                         extra.1 =
                             Some(s.reply_comment_with(id, &text, &mentions, task)?.max(0) as usize);
                     }
+                    Command::EditComment { id, text, mentions } => {
+                        s.edit_comment(id, &text, &mentions)?;
+                    }
                     Command::ResolveComment { id, done } => s.resolve_comment(id, done)?,
                     Command::DeleteComment { id } => s.delete_comment(id)?,
                     Command::DeleteComments { ids } => s.delete_comments(&ids)?,
@@ -3369,8 +3490,8 @@ impl crate::Engine {
                                 bo_edit::EditError::Unsupported("noToc".into())
                             })?);
                     }
-                    Command::MarkTocEntry { text, level } => {
-                        extra.1 = Some(s.mark_toc_entry(&text, level)?);
+                    Command::MarkTocEntry { text, level, table } => {
+                        extra.1 = Some(s.mark_toc_entry(&text, level, table.unwrap_or('C'))?);
                     }
                     Command::RemoveToc => {
                         if !s.remove_toc()? {
@@ -3767,10 +3888,10 @@ impl crate::Engine {
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
-            rects: nav::selection_rects(layout, sel),
+            rects: nav::shown_rects(layout, s, sel),
             text_ranges: Vec::new(),
             dirty,
-            format: s.format_state(),
+            format: Box::new(s.format_state()),
             modified: self.is_modified(),
             matches: extra.0,
             count: extra.1,
@@ -3787,6 +3908,7 @@ impl crate::Engine {
             spelling: None,
             spelling_held: false,
             spell: None,
+            zone: None,
             equation: s
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),

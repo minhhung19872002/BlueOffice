@@ -105,6 +105,27 @@ pub struct PackageScan {
     pub chart_ex: usize,
     /// Audio / video media parts.
     pub media: usize,
+    /// Parts that nothing in the document uses.
+    pub unused: Vec<String>,
+}
+
+impl PackageScan {
+    /// With what the package had unused when it was read.
+    pub(crate) fn with_unused(mut self, read: &bo_model::as_read::AsRead) -> Self {
+        let names = read.unused.iter().map(|n| n.trim_start_matches('/'));
+        self.unused = names.map(str::to_owned).collect();
+        self
+    }
+
+    /// The parts nothing uses.
+    pub(crate) fn unused_finding(&self) -> super::Finding {
+        super::Finding::new(
+            Category::UnusedParts,
+            self.unused.len(),
+            super::Action::OnSave,
+        )
+        .with_details(self.unused.iter().cloned())
+    }
 }
 
 fn lower(name: &str) -> String {
@@ -321,6 +342,9 @@ pub struct Scrub {
     /// of a document whose comments were removed.
     #[serde(default)]
     pub comments: bool,
+    /// Remove the parts that nothing uses.
+    #[serde(default)]
+    pub unused_parts: bool,
 }
 
 impl Scrub {
@@ -333,6 +357,7 @@ impl Scrub {
             Category::ServerProperties => self.server_properties,
             Category::Macros => self.macros,
             Category::Comments => self.comments,
+            Category::UnusedParts => self.unused_parts,
             _ => false,
         }
     }
@@ -346,6 +371,7 @@ impl Scrub {
             Category::ServerProperties => &mut self.server_properties,
             Category::Macros => &mut self.macros,
             Category::Comments => &mut self.comments,
+            Category::UnusedParts => &mut self.unused_parts,
             _ => return false,
         };
         *f = on;
@@ -607,6 +633,9 @@ pub fn scrub(bytes: &[u8], s: &Scrub) -> Result<Vec<u8>> {
                 pkg.put_part(&p.0, clean(&xml).into_bytes());
             }
         }
+    }
+    if s.unused_parts {
+        bo_opc::links::drop_all_unused(&mut pkg).map_err(opc)?;
     }
     pkg.write().map_err(opc)
 }

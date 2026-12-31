@@ -17,7 +17,7 @@ fn emu(pt: f32) -> i64 {
 }
 
 /// `img` with the styles of its text resolved: the text of a group knows none.
-fn plain_text(doc: &Document, img: &Image) -> Image {
+pub(crate) fn plain_text(doc: &Document, img: &Image) -> Image {
     let mut img = img.clone();
     let Some(blocks) = img.shape.as_mut().and_then(|s| s.text.as_mut()) else {
         return img;

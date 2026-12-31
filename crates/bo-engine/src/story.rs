@@ -64,6 +64,10 @@ pub struct StoryState {
     /// pages near this one: views that fade the text leave them as they are.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<SelRect>,
+    /// Heights of the header and of the footer area of its page (points): the margins, or more
+    /// where the header or footer is taller and pushes the text away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub areas: Option<(f32, f32)>,
     /// The text of one of its shapes or text boxes is being edited.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub text_box: bool,
@@ -218,17 +222,39 @@ impl Engine {
 
     /// `Some(true)` = header area, `Some(false)` = footer area of page `pi` at `y`.
     pub(crate) fn hf_zone(&self, pi: usize, y: f32) -> Option<bool> {
-        let layout = self.layout()?;
-        let doc = self.session.as_ref()?.doc();
-        let page = layout.pages.get(pi)?;
-        let setup = doc.sections.get(page.section)?.page;
-        if y < setup.margin_top.to_pt() {
+        let height = self.layout()?.pages.get(pi)?.height;
+        let (top, bottom) = self.hf_areas(pi)?;
+        if y < top {
             Some(true)
-        } else if y > page.height - setup.margin_bottom.to_pt() {
+        } else if y > height - bottom {
             Some(false)
         } else {
             None
         }
+    }
+
+    /// Heights of the header and of the footer area of page `pi`: at least the margins; a
+    /// taller header or footer takes the room it needs.
+    pub(crate) fn hf_areas(&self, pi: usize) -> Option<(f32, f32)> {
+        let page = self.layout()?.pages.get(pi)?;
+        let setup = self
+            .session
+            .as_ref()?
+            .doc()
+            .sections
+            .get(page.section)?
+            .page;
+        let mut top = setup.margin_top.to_pt();
+        let mut bottom = setup.margin_bottom.to_pt();
+        let lines = page.lines.iter();
+        for l in lines.filter(|l| l.source == LineSource::Other && l.rotation.is_none()) {
+            if l.top + l.height / 2.0 < page.height / 2.0 {
+                top = top.max(l.top + l.height);
+            } else {
+                bottom = bottom.max(page.height - l.top);
+            }
+        }
+        Some((top, bottom))
     }
 
     /// Open the header (`header`) or footer of page `pi` for editing.
@@ -476,6 +502,7 @@ impl Engine {
             can_link: hf.section > 0,
             note: None,
             objects: self.header_objects(hf.page),
+            areas: self.hf_areas(hf.page),
             text_box: false,
         })
     }
@@ -741,12 +768,12 @@ impl Engine {
             let sel = hf.sub.selection();
             r.selection = sel;
             r.caret = nav::caret_rect(&hf.layout, sel.focus);
-            r.rects = nav::selection_rects(&hf.layout, sel);
+            r.rects = nav::shown_rects(&hf.layout, &hf.sub, sel);
             let section = self
                 .session
                 .as_ref()
                 .map(|s| s.section_state_of(hf.section));
-            r.format = hf.sub.format_state();
+            *r.format = hf.sub.format_state();
             if let Some(s) = self.session.as_ref() {
                 r.format.can_undo |= s.can_undo();
                 r.format.can_redo |= redo_past(&hf.sub, s);
@@ -893,7 +920,10 @@ fn sub_command(
                     let last = s.paragraph_count().saturating_sub(1);
                     Pos::new(last, s.para_text(last).map_or(0, |t| t.len()))
                 }
-                _ => nav::vertical(layout, from, *motion, None).map_or(from, |v| v.0),
+                _ => match motion.table_end() {
+                    Some(e) => s.table_end(from, e).unwrap_or(from),
+                    None => nav::vertical(layout, from, *motion, None).map_or(from, |v| v.0),
+                },
             };
             s.set_selection(if *extend {
                 Selection {
@@ -953,6 +983,10 @@ fn sub_command(
             if let Some(p) = nav::hit_test(layout, hit_page.unwrap_or(*page), *x, *y - dy) {
                 s.set_selection(s.sentence_at(p));
             }
+        }
+        Command::GrowSelection { step } => s.set_selection(s.grown_selection(*step)),
+        Command::ToggleCharCode => {
+            s.toggle_char_code()?;
         }
         Command::SplitParagraph => {
             s.split_paragraph()?;

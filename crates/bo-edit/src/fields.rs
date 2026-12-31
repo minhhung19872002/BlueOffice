@@ -239,7 +239,7 @@ fn block_field_at(blocks: &[Block], at: usize) -> Option<String> {
     if !BLOCK_FIELDS.contains(&kind.as_str()) {
         return None;
     }
-    let figures = kind == "TOC" && crate::refs::figure_label(&instr).is_some();
+    let figures = kind == "TOC" && crate::refs::is_figures(&instr);
     Some(if figures { "FIGURES".into() } else { kind })
 }
 

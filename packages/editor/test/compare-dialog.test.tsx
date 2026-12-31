@@ -29,39 +29,72 @@ function show(mode: CompareMode) {
   return { onApply, files };
 }
 
-const plain = { ignore: [], characters: false };
+const plain = { ignore: [], characters: false, originalAuthor: 'An' };
 
 describe('compare documents', () => {
-  it('compares a file with the open document in its place', async () => {
+  it('shows the changes in a new document, the original or the revised one', async () => {
     const { onApply, files } = show('compare');
     expect(enabled('compare-ok')).toBe(false);
     press('compare-original-browse');
     await waitFor(() => expect(enabled('compare-ok')).toBe(true));
     press('compare-ok');
     const r = { mode: 'compare', original: files[0], revised: 'open', author: 'An', ...plain };
-    expect(onApply).toHaveBeenLastCalledWith({ ...r, inPlace: true });
-    // The other way round the result cannot stand in the open document.
+    expect(onApply).toHaveBeenLastCalledWith({ ...r, target: 'new' });
+    expect(baseOf(onApply.mock.lastCall![0])).toBe('open');
+    press('compare-more');
+    press('compare-in-original');
+    press('compare-ok');
+    expect(baseOf(onApply.mock.lastCall![0])).toBe(files[0]);
+    press('compare-in-revised');
     press('compare-swap');
-    expect(enabled('compare-in-open')).toBe(false);
     press('compare-ok');
     expect(onApply).toHaveBeenLastCalledWith({
       ...r,
       original: 'open',
       revised: files[0],
-      inPlace: false,
+      target: 'revised',
     });
+    expect(baseOf(onApply.mock.lastCall![0])).toBe(files[0]);
   });
 
   it('leaves out what is not to be compared', async () => {
     const { onApply } = show('compare');
     press('compare-original-browse');
     await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    expect(screen.queryByTestId('compare-case')).toBeNull();
+    press('compare-more');
+    // Insertions and deletions are always compared.
+    expect(enabled('compare-changes')).toBe(false);
     press('compare-case');
     press('compare-tables');
     press('compare-tables');
+    press('compare-moves');
     press('compare-characters');
     press('compare-ok');
-    expect(onApply.mock.calls[0]?.[0]).toMatchObject({ ignore: ['case'], characters: true });
+    expect(onApply.mock.calls[0]?.[0]).toMatchObject({
+      ignore: ['case', 'moves'],
+      characters: true,
+    });
+  });
+
+  it('offers the recent documents and reads the chosen one', async () => {
+    const onApply = vi.fn();
+    const old = { name: 'old.docx', bytes: new Uint8Array([1]) };
+    wrap(
+      <CompareDialog
+        mode="compare"
+        openName="offer.docx"
+        author="An"
+        pickFile={() => Promise.resolve(null)}
+        recent={[{ name: 'old.docx', read: () => Promise.resolve(old) }]}
+        onApply={onApply}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('compare-original'), { target: { value: 'recent0' } });
+    await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    press('compare-ok');
+    expect(onApply.mock.calls[0]?.[0]).toMatchObject({ original: old, revised: 'open' });
   });
 
   it('takes two files, never one document twice', async () => {
@@ -74,7 +107,12 @@ describe('compare documents', () => {
     await screen.findAllByText('two.docx');
     press('compare-ok');
     const sent = onApply.mock.lastCall![0];
-    expect(sent).toMatchObject({ original: files[0], revised: files[1], inPlace: false });
+    expect(sent).toMatchObject({ original: files[0], revised: files[1], target: 'new' });
+    // Every file's unmarked changes go by its name until another label is typed.
+    expect(sent).toMatchObject({ originalAuthor: 'one', author: 'two' });
+    fireEvent.change(screen.getByTestId('compare-revised-author'), { target: { value: 'Minh' } });
+    press('compare-ok');
+    expect(onApply.mock.lastCall![0]).toMatchObject({ originalAuthor: 'one', author: 'Minh' });
     expect(baseOf(sent)).toBe(files[0]);
   });
 });

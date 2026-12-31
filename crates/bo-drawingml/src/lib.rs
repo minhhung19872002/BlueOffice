@@ -17,6 +17,7 @@
 
 pub mod boolean;
 pub mod chart;
+pub mod clipboard;
 pub mod color;
 pub mod dom;
 pub mod effects;

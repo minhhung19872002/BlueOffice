@@ -22,6 +22,8 @@ const CF_UNICODETEXT: u32 = 13;
 const HTML: &str = "HTML Format";
 const RTF: &str = "Rich Text Format";
 const PNG: &str = "PNG";
+const DRAWING: &str = "Art::GVML ClipFormat";
+const SLIDES: &str = "PowerPoint 14.0 Slides Package";
 const XML: &str = "XML Spreadsheet";
 /// What an embedded object made of the copy would hold; both have it.
 const OBJECT: [&str; 2] = ["Embed Source", "Native"];
@@ -156,6 +158,12 @@ fn put_all(open: &Open, forms: &Forms) -> Result<(), Error> {
             put(open, named(&format!("{WEB_FORMAT}{i}")), data.as_bytes())?;
         }
     }
+    if let Some(d) = forms.slides.as_ref().filter(|d| !d.is_empty()) {
+        put(open, named(SLIDES), d)?;
+    }
+    if let Some(d) = forms.drawing.as_ref().filter(|d| !d.is_empty()) {
+        put(open, named(DRAWING), d)?;
+    }
     if let Some(rtf) = forms.rtf.as_ref().filter(|r| !r.is_empty()) {
         put(open, named(RTF), rtf)?;
     }
@@ -219,6 +227,8 @@ pub(crate) fn read(own: &[&str]) -> Result<Forms, Error> {
         dib: None,
         xml: get(&open, named(XML), MAX_PAGE_READ),
         document,
+        drawing: get(&open, named(DRAWING), MAX_PAGE_READ),
+        slides: get(&open, named(SLIDES), 2 * MAX_OWN_READ),
         own,
     })
 }

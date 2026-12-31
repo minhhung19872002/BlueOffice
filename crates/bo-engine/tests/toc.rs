@@ -197,3 +197,32 @@ fn marked_entries_and_a_table_typed_by_hand() {
         ["Contents", "Chapter\t1", "Section\t2"].map(String::from)
     );
 }
+
+/// A table of figures of a style, or of the entries marked for it.
+#[test]
+fn figures_by_a_style_or_marked_entries() {
+    let mut e = chapters();
+    let body = lines(&e).iter().position(|l| l == "Body").unwrap();
+    caret(&mut e, body);
+    ok(
+        &mut e,
+        r#"{"cmd":"markTocEntry","text":"A picture","level":1,"table":"F"}"#,
+    );
+    caret(&mut e, 0);
+    ok(
+        &mut e,
+        r#"{"cmd":"insertReferenceTable","instr":"TOC \\h \\z \\f F \\c"}"#,
+    );
+    let made = lines(&e);
+    assert_eq!(made[0], "A picture\t1");
+    // The table of contents is without it, and does not take the table of figures for one.
+    let r = ok(&mut e, r#"{"cmd":"tocState"}"#);
+    assert_eq!(r["toc"]["exists"], false);
+    let empty = lines(&e).iter().position(String::is_empty).unwrap();
+    caret(&mut e, empty);
+    ok(
+        &mut e,
+        r#"{"cmd":"insertReferenceTable","instr":"TOC \\h \\z \\t \"heading 2,1\" \\c"}"#,
+    );
+    assert!(lines(&e).contains(&"Part\t1".to_owned()));
+}

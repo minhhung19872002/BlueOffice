@@ -16,6 +16,10 @@ export class CommandRegistry<S> {
   private commands = new Map<string, Command<S>>();
   /** User shortcuts (CORE-UI-004): a combo replaces the default, `null` removes it. */
   private overrides = new Map<string, string | null>();
+  /** Keys a command has beside its shortcut (`setMoreKeys`). */
+  private moreKeys = new Map<string, readonly string[]>();
+  /** Shortcuts that do not reach the page here (normalised). */
+  private unreachable: ReadonlySet<string> = new Set();
   private repeatable: ((id: string) => boolean) | null = null;
   /** Last command run through `execute` that `repeatable` accepted (F4 "repeat"). */
   lastRepeatable: string | null = null;
@@ -25,6 +29,31 @@ export class CommandRegistry<S> {
   /** Turns commands off whatever their own state (organization policy). */
   setBlocked(pred: ((id: string) => boolean) | null): void {
     this.blocked = pred;
+  }
+
+  /** Further keys of commands; `unreachable`: keys the browser keeps, of no command here. */
+  setMoreKeys(
+    keys: Readonly<Record<string, readonly string[]>>,
+    unreachable: readonly string[] = [],
+  ): void {
+    this.unreachable = new Set(unreachable.map(normalizeShortcut));
+    this.moreKeys = new Map(
+      Object.entries(keys).map(([id, list]) => [
+        id,
+        list.map(normalizeShortcut).filter((k) => !this.unreachable.has(k)),
+      ]),
+    );
+  }
+
+  /** Default keys that two or more commands have, with the commands. */
+  clashes(): [key: string, ids: string[]][] {
+    const owners = new Map<string, string[]>();
+    for (const [id, c] of this.commands)
+      for (const key of [...(c.shortcut ? [c.shortcut] : []), ...(this.moreKeys.get(id) ?? [])]) {
+        const k = normalizeShortcut(key);
+        owners.set(k, [...new Set([...(owners.get(k) ?? []), id])]);
+      }
+    return [...owners].filter(([, ids]) => ids.length > 1);
   }
 
   register(cmd: Command<S>): () => void {
@@ -116,20 +145,12 @@ export class CommandRegistry<S> {
     e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'> &
       Partial<Pick<KeyboardEvent, 'code'>>,
   ): Command<S> | undefined {
-    const combos = [shortcutOf(e)];
+    // The keys of the number pad have names of their own, and are the plain keys else.
+    const pad = NUMPAD[e.code ?? ''];
+    const combos = pad ? [shortcutOf(withKey(e, pad)), shortcutOf(e)] : [shortcutOf(e)];
     const physical =
       /^(?:Digit|Key)([0-9A-Z])$/.exec(e.code ?? '')?.[1] ?? PUNCTUATION[e.code ?? ''];
-    // (Not { ...e }: the modifier flags of a real KeyboardEvent are getters, not own fields.)
-    if (physical)
-      combos.push(
-        shortcutOf({
-          key: physical,
-          ctrlKey: e.ctrlKey,
-          metaKey: e.metaKey,
-          shiftKey: e.shiftKey,
-          altKey: e.altKey,
-        }),
-      );
+    if (physical) combos.push(shortcutOf(withKey(e, physical)));
     // User shortcuts first, so a combo moved to another command wins over its default owner.
     for (const combo of combos) {
       for (const [id, s] of this.overrides) {
@@ -139,6 +160,8 @@ export class CommandRegistry<S> {
         if (this.overrides.has(id)) continue;
         if (c.shortcut && normalizeShortcut(c.shortcut) === combo) return c;
       }
+      for (const [id, keys] of this.moreKeys)
+        if (keys.includes(combo) && this.commands.has(id)) return this.get(id);
     }
     return undefined;
   }
@@ -165,9 +188,25 @@ const PUNCTUATION: Record<string, string> = {
   Space: 'Space',
 };
 
-function shortcutOf(
-  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>,
-): string {
+/** Keys of the number pad that have a meaning of their own (`5` without Num Lock is Clear). */
+const NUMPAD: Record<string, string> = {
+  NumpadSubtract: 'NumMinus',
+  NumpadAdd: 'NumPlus',
+  Numpad5: 'Num5',
+};
+
+type Press = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
+
+/** (Not { ...e }: the modifier flags of a real KeyboardEvent are getters, not own fields.) */
+const withKey = ({ ctrlKey, metaKey, shiftKey, altKey }: Press, key: string): Press => ({
+  key,
+  ctrlKey,
+  metaKey,
+  shiftKey,
+  altKey,
+});
+
+function shortcutOf(e: Press): string {
   const mods: string[] = [];
   if (e.ctrlKey || e.metaKey) mods.push('ctrl');
   if (e.shiftKey) mods.push('shift');

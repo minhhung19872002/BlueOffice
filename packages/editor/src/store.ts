@@ -182,6 +182,7 @@ export interface EditorState {
     | 'manualHyphen'
     | 'pdfExport'
     | 'textDirection'
+    | 'cellDirection'
     | 'pageNumbers'
     | 'dropCap'
     | 'fontEffects'
@@ -228,6 +229,10 @@ export interface EditorState {
   split: number | null;
   /** Overtype mode (Insert key): typed text replaces what follows the caret. */
   overtype: boolean;
+  /** The selection is being extended from the keyboard (F8). */
+  extending: boolean;
+  /** The outline view shows headings down to this level; null: all, with the text. */
+  outlineLevel: number | null;
   /** Side by side with another window, and whether the two scroll together. */
   sideBySide: boolean;
   syncScroll: boolean;
@@ -310,6 +315,8 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   protectUi: null,
   split: null,
   overtype: false,
+  extending: false,
+  outlineLevel: null,
   sideBySide: false,
   syncScroll: true,
   proofErrors: null,

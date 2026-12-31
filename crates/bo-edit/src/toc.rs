@@ -412,9 +412,7 @@ impl Session {
         let mut out = Vec::new();
         for (section, s) in self.doc.sections.iter().enumerate() {
             for field in fields::toc_ranges(&s.blocks) {
-                if field_kind(field.instr()) != "TOC"
-                    || crate::refs::figure_label(field.instr()).is_some()
-                {
+                if field_kind(field.instr()) != "TOC" || crate::refs::is_figures(field.instr()) {
                     continue;
                 }
                 let around = controls
@@ -677,14 +675,19 @@ impl Session {
     }
 
     /// Mark a table of contents entry (§17.16.5.66 TC) after the selection: `text` (the selected
-    /// text when absent) at `level`.
-    pub fn mark_toc_entry(&mut self, text: &str, level: u8) -> Result<usize> {
+    /// text when absent) at `level` of the table `table` (a letter; `C`: the table of contents).
+    pub fn mark_toc_entry(&mut self, text: &str, level: u8, table: char) -> Result<usize> {
         let text = text.trim();
         if text.is_empty() {
             return Err(EditError::Unsupported("entry without text".into()));
         }
         let quoted = text.replace('\\', "\\\\").replace('"', "\\\"");
-        let instr = format!("TC \"{quoted}\" \\f C \\l \"{}\"", level.clamp(1, 9));
+        let table = if table.is_ascii_alphabetic() {
+            table.to_ascii_uppercase()
+        } else {
+            'C'
+        };
+        let instr = format!("TC \"{quoted}\" \\f {table} \\l \"{}\"", level.clamp(1, 9));
         self.mark_with_fields(&instr, &[], &instr)
     }
 }

@@ -10,7 +10,7 @@ import {
   MarkCitationDialog,
   MarkEntryDialog,
 } from '../src/ReferenceDialogs';
-import { AuthoritiesDialog, IndexDialog, TableOfFiguresDialog } from '../src/ReferenceTableDialogs';
+import { ReferenceTablesDialog, type ReferenceTable } from '../src/ReferenceTableDialogs';
 import { figuresInstr, indexInstr, toaInstr } from '../src/referenceFields';
 
 afterEach(cleanup);
@@ -33,11 +33,29 @@ function engine(selected = '') {
           { id: 'caption:3', label: 'Hình 1', kind: 'caption', seq: 'Hình' },
         ],
       } as EditResult;
+    if (c.cmd === 'styleDetails')
+      return {
+        styleMgr: { spec: { name: c.id, kind: 'paragraph', bold: c.id === 'TableofFigures' } },
+      } as unknown as EditResult;
+    if (c.cmd === 'styleList')
+      return {
+        styles: ['Normal', 'caption', 'A, b'].map((name) => ({
+          name,
+          id: name,
+          kind: 'paragraph',
+        })),
+      } as unknown as EditResult;
+    if (c.cmd === 'tocState') return {} as EditResult;
     sent.push(c);
     return {} as EditResult;
   });
   return { run, sent };
 }
+
+/** The tabbed dialog on one page. */
+const tables = (first: ReferenceTable, run: ReturnType<typeof engine>['run'], more = {}) => (
+  <ReferenceTablesDialog first={first} run={run} language="en-US" onClose={() => {}} {...more} />
+);
 
 describe('field instructions (ECMA-376 Part 1, §17.16.5)', () => {
   it('table of figures: with or without label, page numbers, links', () => {
@@ -54,6 +72,10 @@ describe('field instructions (ECMA-376 Part 1, §17.16.5)', () => {
     expect(figuresInstr({ ...o, rightAlign: false })).toBe('TOC \\h \\z \\c "Hình" \\p " "');
     // A quote cannot end the argument early.
     expect(figuresInstr({ ...o, label: 'Sơ "đồ"' })).toBe('TOC \\h \\z \\c "Sơ \'đồ\'"');
+    // Of a style, of marked entries: no label.
+    expect(figuresInstr({ ...o, style: 'Quote', entries: 'F' })).toBe(
+      'TOC \\h \\z \\t "Quote,1" \\f F \\c',
+    );
   });
 
   it('index: headings, columns, run-in, tab, language', () => {
@@ -72,12 +94,17 @@ describe('field instructions (ECMA-376 Part 1, §17.16.5)', () => {
   });
 
   it('table of authorities: category, passim, headings', () => {
-    expect(toaInstr({ category: 0, passim: true, headings: true, rightAlign: true })).toBe(
-      'TOA \\h \\c "0" \\p \\e "\t"',
-    );
-    expect(toaInstr({ category: 2, passim: false, headings: false, rightAlign: false })).toBe(
-      'TOA \\c "2"',
-    );
+    const o = { category: 0, passim: true, headings: true, rightAlign: true, keepFormat: true };
+    expect(toaInstr(o)).toBe('TOA \\h \\c "0" \\p \\e "\t"');
+    expect(
+      toaInstr({
+        category: 2,
+        passim: false,
+        headings: false,
+        rightAlign: false,
+        keepFormat: false,
+      }),
+    ).toBe('TOA \\c "2" \\f');
   });
 
   it('knows its dialogs', () => {
@@ -91,7 +118,7 @@ describe('dialogs', () => {
   it('inserts a table of figures without labels and with dashes', async () => {
     const { run, sent } = engine();
     const onClose = vi.fn();
-    wrap(<TableOfFiguresDialog run={run} onClose={onClose} />);
+    wrap(tables('figures', run, { onClose }));
     fireEvent.change(screen.getByTestId('figures-label'), { target: { value: 'Table' } });
     fireEvent.click(screen.getByTestId('figures-include-label'));
     fireEvent.change(screen.getByTestId('figures-leader'), { target: { value: 'hyphen' } });
@@ -163,7 +190,7 @@ describe('dialogs', () => {
 
   it('inserts a run-in index in two columns sorted in English', async () => {
     const { run, sent } = engine();
-    wrap(<IndexDialog run={run} language="vi-VN" onClose={() => {}} />);
+    wrap(tables('index', run, { language: 'vi-VN' }));
     expect((screen.getByTestId('index-language') as HTMLSelectElement).value).toBe('vi');
     fireEvent.click(screen.getByTestId('index-run-in'));
     fireEvent.change(screen.getByTestId('index-language'), { target: { value: 'en' } });
@@ -171,7 +198,7 @@ describe('dialogs', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({
       cmd: 'insertReferenceTable',
-      instr: 'INDEX \\h "A" \\c "2" \\r \\z "1033"',
+      instr: 'INDEX \\c "2" \\r \\z "1033"',
       leader: undefined,
       columns: 2,
     });
@@ -203,7 +230,7 @@ describe('dialogs', () => {
 
   it('inserts a table of authorities for one category without passim', async () => {
     const { run, sent } = engine();
-    wrap(<AuthoritiesDialog run={run} onClose={() => {}} />);
+    wrap(tables('toa', run));
     fireEvent.change(screen.getByTestId('toa-category'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('toa-passim'));
     fireEvent.change(screen.getByTestId('toa-leader'), { target: { value: 'none' } });
@@ -218,7 +245,7 @@ describe('dialogs', () => {
 
   it('shows the table in its look and lists the labels of the document', async () => {
     const { run, sent } = engine();
-    const { container } = wrap(<TableOfFiguresDialog run={run} onClose={() => {}} />);
+    const { container } = wrap(tables('figures', run));
     await waitFor(() => expect(screen.getByTestId('figures-label').textContent).toContain('Photo'));
     fireEvent.change(screen.getByTestId('figures-label'), { target: { value: 'Photo' } });
     fireEvent.change(screen.getByTestId('figures-format'), { target: { value: 'ruled' } });
@@ -230,19 +257,68 @@ describe('dialogs', () => {
     expect(sent[0]).toMatchObject({ format: 'ruled', instr: 'TOC \\h \\z \\c "Photo"' });
   });
 
+  it('has a page for each table, which keeps its choices', async () => {
+    const { run, sent } = engine();
+    wrap(tables('index', run));
+    const tab = (id: string) => screen.getByTestId(`tables-tab-${id}`);
+    expect(['index', 'toc', 'figures', 'toa'].map((id) => tab(id).textContent)).toEqual([
+      'Index',
+      'Table of Contents',
+      'Table of Figures',
+      'Table of Authorities',
+    ]);
+    // The page numbers of an index stand at the right edge from the start.
+    expect((screen.getByTestId('index-right') as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByTestId('index-leader'), { target: { value: 'underscore' } });
+    fireEvent.click(tab('toa'));
+    expect(screen.getByRole('dialog').querySelector('h2')!.textContent).toBe(
+      'Table of Authorities',
+    );
+    const category = screen.getByTestId('toa-category') as HTMLSelectElement;
+    expect(category.selectedOptions[0]!.textContent).toBe('All');
+    expect((screen.getByTestId('toa-keep') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(tab('index'));
+    fireEvent.click(screen.getByTestId('index-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      cmd: 'insertReferenceTable',
+      instr: 'INDEX \\c "2" \\e "\t" \\z "1033"',
+      leader: 'underscore',
+      columns: 2,
+    });
+  });
+
+  it('shows the styles of the document and builds from a style or marked entries', async () => {
+    const { run, sent } = engine();
+    const { container } = wrap(tables('figures', run));
+    const pictures = () => container.ownerDocument.querySelectorAll<HTMLElement>('[data-look]');
+    await waitFor(() =>
+      expect((pictures()[0]!.firstElementChild as HTMLElement).style.fontWeight).toMatch(
+        /^(bold|700)$/,
+      ),
+    );
+    // The web preview has links in the place of page numbers.
+    expect(pictures()[0]!.firstElementChild!.textContent).toBe('Figure 1: Text1');
+    expect(pictures()[1]!.firstElementChild!.textContent).toBe('Figure 1: Text');
+    expect(pictures()[1]!.querySelector('[data-link]')).not.toBeNull();
+    fireEvent.click(screen.getByTestId('figures-options-open'));
+    fireEvent.click(await screen.findByTestId('figures-from-style'));
+    const style = screen.getByTestId('figures-style') as HTMLSelectElement;
+    await waitFor(() => expect(style.value).toBe('caption'));
+    expect(style.options).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('figures-from-entries'));
+    fireEvent.click(screen.getByTestId('figures-options-ok'));
+    expect((screen.getByTestId('figures-label') as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('figures-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ instr: 'TOC \\h \\z \\t "caption,1" \\f F \\c' });
+  });
+
   it('marks index entries by a list and offers the styles of the index', async () => {
     const { run, sent } = engine();
     const onMark = vi.fn();
     const file = { name: 'list.docx', base64: 'AAAA' };
-    wrap(
-      <IndexDialog
-        run={run}
-        language="en-US"
-        onClose={() => {}}
-        onMark={onMark}
-        pickFile={async () => file}
-      />,
-    );
+    wrap(tables('index', run, { onMarkEntry: onMark, pickFile: async () => file }));
     fireEvent.click(screen.getByTestId('index-mark'));
     expect(onMark).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('index-modify'));

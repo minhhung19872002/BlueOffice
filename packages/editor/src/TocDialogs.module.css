@@ -67,8 +67,10 @@
   border-bottom: 1px none #1b1b1b;
 }
 
+/* Round dots with room between them: a dotted border of 1px looks like a line. */
 .leader[data-leader='dot'] {
-  border-bottom-style: dotted;
+  background: radial-gradient(circle, #1b1b1b 0.7px, transparent 0.9px) left bottom / 4px 2px
+    repeat-x;
 }
 
 .leader[data-leader='hyphen'] {
@@ -107,10 +109,84 @@
   gap: 16px;
 }
 
-.preview {
+.columns[data-rule] > :first-child {
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--bo-gray-9);
+}
+
+/* A page of the tabbed dialog: its buttons stand in the corner at the bottom. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 380px;
+  padding: 12px;
+  border: 1px solid var(--bo-border);
+  background: var(--bo-surface);
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.corner {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.general {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 60%;
+}
+
+.beside {
+  padding-top: 20px;
+}
+
+.types {
+  display: flex;
+  gap: 20px;
+}
+
+.types > :first-child {
+  width: 44px;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+}
+
+.categories {
   height: 128px;
+}
+
+.picture {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Paper with the text in its real size. */
+.sheet {
+  box-sizing: border-box;
+  height: 128px;
+  padding: 2px 6px;
   overflow: auto;
-  border-color: var(--bo-gray-9);
+  border: 1px solid var(--bo-gray-9);
+  background: #fff;
+  color: #1b1b1b;
+}
+
+.sheet [data-link] {
+  color: #0563c1;
+  text-decoration: underline;
 }
 
 .rows {
@@ -160,5 +236,10 @@
 
 .actions {
   display: flex;
+  margin-top: 8px;
   gap: 8px;
+}
+
+.apart {
+  margin-top: 10px;
 }

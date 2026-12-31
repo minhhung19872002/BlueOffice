@@ -29,6 +29,8 @@ pub enum BorderPreset {
     None,
     /// Outer edges of the table only.
     Outside,
+    /// The outer edges drawn by the Border Painter: never taken away.
+    Paint,
     /// Inner gridlines only.
     Inside,
     /// Top edge only (toggles it; the other edges stay).
@@ -999,6 +1001,12 @@ impl Session {
             width_pct,
             width,
             multi_cell: multi,
+            part: match self.selected_table_part() {
+                Some(TableEdit::DeleteTable) => Some("table"),
+                Some(TableEdit::DeleteRow) => Some("rows"),
+                Some(TableEdit::DeleteColumn) => Some("columns"),
+                _ => None,
+            },
             merged: span(cell) > 1 || cell.props.v_merge.is_some(),
             direction: cell.props.text_direction,
             wrap: t.props.float.is_some(),
@@ -1044,7 +1052,7 @@ impl Session {
 
     /// A selection from the start of the cell at (row, grid column) `from` to the end of
     /// the cell at `to` in the caret's table.
-    fn cell_range_selection(
+    pub(crate) fn cell_range_selection(
         &self,
         at: &CellAt,
         t: &Table,
@@ -1594,7 +1602,7 @@ impl Session {
                     _ => {
                         let (outer, inner) = match preset {
                             BorderPreset::None => (false, false),
-                            BorderPreset::Outside => (true, false),
+                            BorderPreset::Outside | BorderPreset::Paint => (true, false),
                             BorderPreset::Inside => (false, true),
                             _ => (true, true),
                         };
@@ -2234,6 +2242,13 @@ impl Session {
     /// adds a row. Returns `None` outside tables.
     pub fn next_cell(&mut self, back: bool) -> Result<Option<Selection>> {
         let focus = self.selection.focus;
+        // From a block of cells to the text of its first one.
+        let (a, b) = self.selection.ordered();
+        let cells = crate::cells::block_cells(&self.doc, a.para, b.para);
+        if let Some(first) = cells.and_then(|c| c.first().copied()) {
+            self.set_selection(first);
+            return Ok(Some(first));
+        }
         let Some(at) = cell_at(&self.doc, focus.para) else {
             return Ok(None);
         };

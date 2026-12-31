@@ -24,6 +24,7 @@ pub fn scan(pres: &Presentation) -> PackageScan {
             .iter()
             .map(|p| (p.name.as_str(), p.data.as_slice())),
     )
+    .with_unused(&pres.as_read)
 }
 
 /// Inspector, accessibility and compatibility report of a deck.
@@ -183,6 +184,7 @@ fn inspector(pres: &Presentation, pkg: &PackageScan) -> Vec<Finding> {
         Finding::new(Category::HeadersFooters, counts[2], Action::Remove),
         Finding::new(Category::Embedded, pkg.embedded, Action::None)
             .with_details(pkg.embedded_names.iter().cloned()),
+        pkg.unused_finding(),
     ]);
     out
 }

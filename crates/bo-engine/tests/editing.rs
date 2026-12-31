@@ -461,6 +461,19 @@ fn comment_threads_save_and_reopen() {
         &format!(r#"{{"cmd":"replyComment","id":{id},"text":"Giữ nguyên."}}"#),
     );
     assert_eq!(r["review"]["comments"][1]["parent"], id);
+    // The text of a comment is changed by its writer; the thread stays.
+    let edit = format!(r#"{{"cmd":"editComment","id":{id},"text":"Viết hoa chữ đầu?"}}"#);
+    let r = cmd(&mut e, &edit);
+    assert_eq!(r["review"]["comments"][0]["text"], "Viết hoa chữ đầu?");
+    assert_eq!(r["review"]["comments"][0]["author"], "Nguyễn Văn An");
+    assert_eq!(r["review"]["comments"][1]["parent"], id);
+    let r = cmd(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(r["review"]["comments"][0]["text"], "Viết hoa?");
+    // The head of the page is the header's area, its middle is not.
+    let r = cmd(&mut e, r#"{"cmd":"spellAt","page":0,"x":100,"y":10}"#);
+    assert_eq!(r["zone"], "header");
+    let r = cmd(&mut e, r#"{"cmd":"spellAt","page":0,"x":100,"y":300}"#);
+    assert!(r["zone"].is_null());
     cmd(&mut e, &format!(r#"{{"cmd":"resolveComment","id":{id}}}"#));
     // comments.xml + commentsExtended.xml ([MS-DOCX] paraIdParent, done).
     let saved = e.save_docx().unwrap();
@@ -591,6 +604,19 @@ fn combine_two_reviewers_copies() {
     cmd(&mut lan, r#"{"cmd":"undo"}"#);
     cmd(&mut lan, r#"{"cmd":"rejectAllRevisions"}"#);
     assert_eq!(lan.document().unwrap().plain_text(), text);
+
+    // Changes nobody marked go by the names given.
+    minh.open("Giá 100 triệu đồng.\nThời hạn một năm.".as_bytes(), "c.txt")
+        .unwrap();
+    let r = cmd(
+        &mut lan,
+        &format!(
+            r#"{{"cmd":"combineWith","name":"c.docx","base64":"{}","author":"An","otherAuthor":"Bình"}}"#,
+            b64(&minh.save_docx().unwrap())
+        ),
+    );
+    let revs = r["review"]["revisions"].as_array().unwrap();
+    assert!(!revs.is_empty() && revs.iter().all(|x| x["author"] == "Bình"));
 }
 
 // source: ECMA-376 Part 1, §17.16.5 fields over the bridge: inserted fields show their result,

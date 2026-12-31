@@ -2,7 +2,8 @@
 
 use crate::{Pos, Selection, Session};
 use bo_model::{
-    Block, Comment, Document, ParaProps, Paragraph, Raw, Run, RunContent, RunProps, Section,
+    Block, Comment, Document, ParaProps, Paragraph, Raw, RevMark, RevisionInfo, Run, RunContent,
+    RunProps, Section,
 };
 
 fn para(content: Vec<RunContent>) -> Block {
@@ -384,6 +385,61 @@ fn accepted_deletions_take_marks_along() {
             assert_eq!(there(&s), all);
             s.undo();
             assert_eq!(s.doc(), &was);
+        }
+    }
+}
+
+/// Measured on the reference: the comment and the bookmark of inserted text go when the insertion
+/// is rejected, and at once when its author deletes it; not when somebody else does.
+#[test]
+fn undone_insertions_take_marks_along() {
+    for how in ["reject", "own", "other"] {
+        for comments in [true, false] {
+            let author = Session::new(Document::default()).author().to_owned();
+            let author = if how == "other" {
+                "Somebody"
+            } else {
+                author.as_str()
+            };
+            let mut d = document(comments);
+            let Block::Paragraph(p) = &mut d.sections[0].blocks[0] else {
+                panic!("paragraph");
+            };
+            p.runs = (p.runs[0].content.drain(..))
+                .map(|c| Run {
+                    props: RunProps {
+                        ins: matches!(&c, RunContent::Text(t) if t == "alpha beta").then(|| {
+                            RevMark {
+                                info: RevisionInfo {
+                                    id: 9,
+                                    author: author.into(),
+                                    ..RevisionInfo::default()
+                                },
+                                moved: false,
+                            }
+                        }),
+                        ..RunProps::default()
+                    },
+                    content: vec![c],
+                })
+                .collect();
+            let mut s = session(d, "a");
+            let was = s.doc().clone();
+            let there = |s: &Session| (s.comments().len(), names(s).len());
+            let all = there(&s);
+            assert_eq!(all, if comments { (2, 0) } else { (0, 1) });
+            s.set_track_changes(true);
+            if how == "reject" {
+                s.resolve_revisions(None, false).unwrap();
+            } else {
+                select(&mut s, 2, 12);
+                s.delete_backward().unwrap();
+            }
+            let stays = how == "other";
+            assert_eq!(there(&s), if stays { all } else { (0, 0) }, "{how}");
+            while s.doc() != &was {
+                assert!(s.undo(), "{how}");
+            }
         }
     }
 }

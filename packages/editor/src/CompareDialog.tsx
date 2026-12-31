@@ -6,6 +6,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { CompareIgnored, EditCommand, EditResult } from '@blueoffice/platform';
 import { Dialog, DialogButton, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
+import { ArrowLeftRight, FolderOpen } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import own from './CompareDialog.module.css';
 
@@ -23,27 +24,38 @@ export interface CompareRequest {
   mode: CompareMode;
   original: CompareSide;
   revised: CompareSide;
-  /** Author of the changes a comparison finds. */
+  /** Author of the changes a comparison finds; in a merge of the unmarked ones in `revised`. */
   author: string;
+  /** Author of the unmarked changes in `original` (merge). */
+  originalAuthor: string;
   /** Differences a comparison leaves alone. */
   ignore: CompareIgnored[];
   /** Marks changed characters instead of whole words. */
   characters: boolean;
-  /** The result replaces the text of the open document; else it is a new document. */
-  inPlace: boolean;
+  /** The document that takes the changes. */
+  target: CompareTarget;
 }
 
-const KINDS: CompareIgnored[] = ['formatting', 'case', 'whiteSpace', 'tables'];
+export type CompareTarget = 'original' | 'revised' | 'new';
 
-/** The document the result starts from: the revised one of a comparison, the first of a merge. */
-export const baseOf = (r: Pick<CompareRequest, 'mode' | 'original' | 'revised'>): CompareSide =>
-  r.mode === 'compare' ? r.revised : r.original;
+const KINDS: CompareIgnored[][] = [
+  ['moves', 'comments', 'formatting', 'case', 'whiteSpace'],
+  ['tables', 'headers', 'notes', 'textBoxes', 'fields'],
+];
+
+/** The document the result starts from: the one that takes the changes; a new one starts from
+ * the revised document of a comparison, from the first of a merge. */
+export const baseOf = (
+  r: Pick<CompareRequest, 'mode' | 'original' | 'revised' | 'target'>,
+): CompareSide =>
+  r.target === 'revised' || (r.target === 'new' && r.mode === 'compare') ? r.revised : r.original;
 
 export function CompareDialog({
   mode,
   openName,
   author,
   pickFile,
+  recent = [],
   onApply,
   onClose,
 }: {
@@ -52,6 +64,8 @@ export function CompareDialog({
   openName: string;
   author: string;
   pickFile: () => Promise<CompareFile | null>;
+  /** Documents opened before, read when one is chosen. */
+  recent?: { name: string; read: () => Promise<CompareFile | null> }[];
   onApply: (r: CompareRequest) => void;
   onClose: () => void;
 }) {
@@ -60,12 +74,23 @@ export function CompareDialog({
   // The open document is the later one of a comparison, the first of a merge.
   const [original, setOriginal] = useState<CompareSide | null>(mode === 'combine' ? 'open' : null);
   const [revised, setRevised] = useState<CompareSide | null>(mode === 'compare' ? 'open' : null);
-  const [label, setLabel] = useState(author);
-  const [inPlace, setInPlace] = useState(true);
+  /** Labels as typed; else the user for the open document, the file's name for a file. */
+  const [labels, setLabels] = useState<{ original?: string; revised?: string }>({});
+  const [target, setTarget] = useState<CompareTarget>('new');
+  const [more, setMore] = useState(false);
   const [ignore, setIgnore] = useState<CompareIgnored[]>([]);
   const [characters, setCharacters] = useState(false);
-  const base = mode === 'compare' ? revised : original;
-  const canReplace = base === 'open';
+  const labelOf = (id: 'original' | 'revised', value: CompareSide | null) =>
+    labels[id] ??
+    (value === null
+      ? ''
+      : value === 'open' || mode === 'compare'
+        ? author
+        : value.name.replace(/\.[^.]+$/, ''));
+  const take = (f: CompareFile, set: (s: CompareSide) => void) => {
+    setFiles((all) => [...all, f]);
+    set(f);
+  };
   const side = (
     id: 'original' | 'revised',
     value: CompareSide | null,
@@ -81,7 +106,9 @@ export function CompareDialog({
             value={at}
             onChange={(e) => {
               const v = e.target.value;
-              set(v === '' ? null : v === 'open' ? 'open' : files[Number(v)]!);
+              if (v.startsWith('recent')) {
+                void recent[Number(v.slice(6))]?.read().then((f) => f && take(f, set));
+              } else set(v === '' ? null : v === 'open' ? 'open' : files[Number(v)]!);
             }}
           >
             <option value="">{t('compareDocs.choose')}</option>
@@ -91,32 +118,80 @@ export function CompareDialog({
                 {f.name}
               </option>
             ))}
+            {recent.map((r, i) => (
+              <option key={`recent${i}`} value={`recent${i}`}>
+                {r.name}
+              </option>
+            ))}
           </select>
         </DialogField>
         <DialogButton
+          iconOnly
+          icon={<FolderOpen size={18} aria-hidden />}
           text={t(id === 'original' ? 'compareDocs.browseOriginal' : 'compareDocs.browseRevised')}
           testId={`compare-${id}-browse`}
-          onClick={() =>
-            void pickFile().then((f) => {
-              if (!f) return;
-              setFiles((all) => [...all, f]);
-              set(f);
-            })
-          }
+          onClick={() => void pickFile().then((f) => f && take(f, set))}
         />
+        <div className={own.label}>
+          <DialogField text={t(`compareDocs.label.${id}`)}>
+            <input
+              data-testid={`compare-${id}-author`}
+              // A comparison finds only changes of the revised document.
+              disabled={value === null || (mode === 'compare' && id === 'original')}
+              value={mode === 'compare' && id === 'original' ? '' : labelOf(id, value)}
+              onChange={(e) => setLabels({ ...labels, [id]: e.target.value })}
+            />
+          </DialogField>
+        </div>
       </div>
     );
   };
   const ready = original !== null && revised !== null && original !== revised;
+  const choice = (kind: CompareIgnored) => (
+    <DialogField key={kind} text={t(`compareDocs.${kind}`)} reverse>
+      <input
+        type="checkbox"
+        data-testid={`compare-${kind}`}
+        checked={!ignore.includes(kind)}
+        onChange={(e) =>
+          setIgnore(e.target.checked ? ignore.filter((x) => x !== kind) : [...ignore, kind])
+        }
+      />
+    </DialogField>
+  );
   return (
     <Dialog
       open
       dense
-      width={520}
+      width={540}
       title={t(`compareDocs.${mode}`)}
       testId="compare-dialog"
       onOpenChange={(o) => !o && onClose()}
-      footer={
+    >
+      <div className={own.sides}>
+        {side('original', original, setOriginal)}
+        <div className={own.rule} />
+        {side('revised', revised, setRevised)}
+      </div>
+      <button
+        type="button"
+        className={own.swap}
+        data-testid="compare-swap"
+        aria-label={t('compareDocs.swap')}
+        title={t('compareDocs.swap')}
+        onClick={() => {
+          setOriginal(revised);
+          setRevised(original);
+        }}
+      >
+        <ArrowLeftRight size={16} aria-hidden />
+      </button>
+      <div className={own.actions}>
+        <DialogButton
+          text={t(more ? 'compareDocs.less' : 'compareDocs.more')}
+          testId="compare-more"
+          onClick={() => setMore(!more)}
+        />
         <DialogButtons
           testId="compare-ok"
           okDisabled={!ready}
@@ -128,101 +203,77 @@ export function CompareDialog({
               mode,
               original,
               revised,
-              author: label.trim(),
+              author: labelOf('revised', revised).trim(),
+              originalAuthor: labelOf('original', original).trim(),
               ignore,
               characters,
-              inPlace: inPlace && canReplace,
+              target,
             });
           }}
         />
-      }
-    >
-      <div className={own.sides}>
-        {side('original', original, setOriginal)}
-        <button
-          type="button"
-          className={own.swap}
-          data-testid="compare-swap"
-          aria-label={t('compareDocs.swap')}
-          title={t('compareDocs.swap')}
-          onClick={() => {
-            setOriginal(revised);
-            setRevised(original);
-          }}
-        >
-          <span aria-hidden="true">⇄</span>
-        </button>
-        {side('revised', revised, setRevised)}
       </div>
-      {mode === 'compare' && (
-        <DialogField text={t('compareDocs.label')} width={150}>
-          <input
-            data-testid="compare-author"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </DialogField>
-      )}
-      {mode === 'compare' && (
+      {more && mode === 'compare' && (
         <DialogGroup title={t('compareDocs.settings')}>
           <div className={own.kinds}>
-            {KINDS.map((k) => (
-              <DialogField key={k} text={t(`compareDocs.${k}`)} reverse>
-                <input
-                  type="checkbox"
-                  data-testid={`compare-${k}`}
-                  checked={!ignore.includes(k)}
-                  onChange={(e) =>
-                    setIgnore(e.target.checked ? ignore.filter((x) => x !== k) : [...ignore, k])
-                  }
-                />
-              </DialogField>
+            {KINDS.map((column, i) => (
+              <div key={i} className={own.column}>
+                {i === 0 && (
+                  <DialogField text={t('compareDocs.changes')} reverse>
+                    <input
+                      type="checkbox"
+                      data-testid="compare-changes"
+                      checked
+                      disabled
+                      readOnly
+                    />
+                  </DialogField>
+                )}
+                {column.map(choice)}
+              </div>
             ))}
           </div>
         </DialogGroup>
       )}
-      {mode === 'compare' && (
-        <DialogGroup title={t('compareDocs.level')}>
+      {more && (
+        <DialogGroup title={t('compareDocs.show')}>
           <div className={own.kinds}>
-            {([true, false] as const).map((c) => (
-              <DialogField
-                key={String(c)}
-                text={t(c ? 'compareDocs.characters' : 'compareDocs.words')}
-                reverse
-              >
-                <input
-                  type="radio"
-                  name="compare-level"
-                  data-testid={c ? 'compare-characters' : 'compare-words'}
-                  checked={characters === c}
-                  onChange={() => setCharacters(c)}
-                />
-              </DialogField>
-            ))}
+            {mode === 'compare' && (
+              <div className={own.column} role="radiogroup" aria-label={t('compareDocs.level')}>
+                <span>{t('compareDocs.level')}</span>
+                {([true, false] as const).map((c) => (
+                  <DialogField
+                    key={String(c)}
+                    text={t(c ? 'compareDocs.characters' : 'compareDocs.words')}
+                    reverse
+                  >
+                    <input
+                      type="radio"
+                      name="compare-level"
+                      data-testid={c ? 'compare-characters' : 'compare-words'}
+                      checked={characters === c}
+                      onChange={() => setCharacters(c)}
+                    />
+                  </DialogField>
+                ))}
+              </div>
+            )}
+            <div className={own.column} role="radiogroup" aria-label={t('compareDocs.showIn')}>
+              <span>{t('compareDocs.showIn')}</span>
+              {(['original', 'revised', 'new'] as const).map((x) => (
+                <DialogField key={x} text={t(`compareDocs.in.${x}`)} reverse>
+                  <input
+                    type="radio"
+                    name="compare-in"
+                    data-testid={`compare-in-${x}`}
+                    checked={target === x}
+                    onChange={() => setTarget(x)}
+                  />
+                </DialogField>
+              ))}
+            </div>
           </div>
         </DialogGroup>
       )}
-      <DialogGroup title={t('compareDocs.showIn')}>
-        <DialogField text={t('compareDocs.inOpen')} reverse>
-          <input
-            type="radio"
-            name="compare-in"
-            data-testid="compare-in-open"
-            disabled={!canReplace}
-            checked={inPlace && canReplace}
-            onChange={() => setInPlace(true)}
-          />
-        </DialogField>
-        <DialogField text={t('compareDocs.inNew')} reverse>
-          <input
-            type="radio"
-            name="compare-in"
-            data-testid="compare-in-new"
-            checked={!(inPlace && canReplace)}
-            onChange={() => setInPlace(false)}
-          />
-        </DialogField>
-      </DialogGroup>
     </Dialog>
   );
 }

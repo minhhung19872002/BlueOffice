@@ -13,6 +13,7 @@ import type {
 } from '@blueoffice/platform';
 import { CLIP_MIME, inTextBox, ownForm } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
+import { ExtendSelection } from './extendSelection';
 import type { DocShapeTool } from './shapeFormat/catalog';
 import { keyOf } from './DocSelectionPane';
 import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
@@ -138,6 +139,9 @@ export type DrawTool =
   | 'link'
   | 'select';
 
+/** Bytes of an object in the index text (U+FFFC in UTF-8). */
+const PICTURE_LEN = 3;
+
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
   private dragPending: EditCommand | null = null;
@@ -157,6 +161,8 @@ export class DocController {
   readonly repeats = new RepeatTracker<EditCommand>(DOC_REPEATABLE);
   /** Opens the equation dialog for the selected equation (double click, Enter). */
   onEquationDialog: (() => void) | null = null;
+  /** Asks what to delete of a selected block of cells (Backspace). */
+  onDeleteCells: (() => void) | null = null;
   /** A plain click placed the caret / selection (the engine's answer); SmartArt shape picking. */
   onClicked: ((e: PagePointer, r: EditResult | null) => void) | null = null;
   /** A shape or text box was inserted. */
@@ -412,6 +418,16 @@ export class DocController {
     return p;
   }
 
+  /** A picture put in by hand stays selected, with its tools at hand. */
+  async insertPicture(bytes: Uint8Array, name: string): Promise<void> {
+    await this.atomic(async (s) => {
+      const at = (await s.insertImage(bytes, name))?.selection.focus;
+      if (!at?.o) return;
+      const start = { p: at.p, o: at.o - PICTURE_LEN };
+      await s.run({ cmd: 'selectDrawing', selection: { anchor: start, focus: at } });
+    });
+  }
+
   private async insertImageNow(bytes: Uint8Array, name: string): Promise<EditResult | null> {
     try {
       return this.apply(await this.engine.insertImage(bytes, name));
@@ -482,6 +498,15 @@ export class DocController {
   private blockDrag = false;
   /** Ctrl+Shift+F8 pressed: the arrows extend a block selection from the caret. */
   private blockKeys = false;
+
+  /** F8: the selection is extended by the caret keys, a click or a typed character. */
+  readonly extending = new ExtendSelection((on) => this.onExtending?.(on));
+  onExtending: ((on: boolean) => void) | null = null;
+
+  /** F8 (`grow`) and Shift+F8. */
+  extendSelection(grow: boolean): Promise<void> {
+    return this.atomic((s) => (grow ? this.extending.grow(s) : this.extending.shrink(s)));
+  }
 
   /** Start a block selection at the caret, extended with the arrow keys (Ctrl+Shift+F8). */
   startBlockSelection(): void {
@@ -771,6 +796,8 @@ export class DocController {
   /** The pen of Border Painter, and who takes the one of Border Sampler. */
   borderPen: () => BorderPen = () => ({ style: 'single', size: 4, color: null });
   onBorderSample: ((pen: BorderPen) => void) | null = null;
+  /** A stroke of Border Painter is on its way: the selection moves only for it. */
+  painting = false;
 
   /**
    * Border Painter: the lines of the cells along the stroke get the pen, one undo step. The
@@ -785,6 +812,7 @@ export class DocController {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     const level = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
     const pen = this.borderPen();
+    this.painting = true;
     const before = (await steps.run({ cmd: 'state' }))?.selection;
     const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     const done = new Set<string>();
@@ -822,6 +850,7 @@ export class DocController {
     } finally {
       if (before) await steps.run({ cmd: 'setSelection', selection: before });
       if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
+      this.painting = false;
     }
   }
 
@@ -1180,7 +1209,7 @@ export class DocController {
         page: e.page,
         x: e.x,
         y: e.y,
-        extend: e.shift,
+        extend: e.shift || this.extending.on,
         count: e.count,
       }).then((r) => {
         // A double click on an equation (the engine selects it) opens the equation dialog.
@@ -1255,6 +1284,10 @@ export class DocController {
   input(e: ImeEvent): void {
     switch (e.type) {
       case 'insert':
+        if (this.extending.on && e.text.length === 1) {
+          void this.atomic((s) => this.extending.reach(s, e.text));
+          break;
+        }
         void this.run({ cmd: 'insertText', text: e.text });
         break;
       case 'key': {
@@ -1273,7 +1306,15 @@ export class DocController {
             break;
           }
         }
+        if (this.extending.on && e.key === 'Escape') {
+          this.extending.end();
+          break;
+        }
         const c = keyToCommand(e);
+        if (this.extending.on && c) {
+          if (c.cmd === 'move') c.extend = true;
+          else this.extending.end();
+        }
         if (c?.cmd === 'move' && (c.motion === 'pageDown' || c.motion === 'pageUp')) {
           void this.moveScreen(c.motion === 'pageDown', !!c.extend);
           break;
@@ -1286,6 +1327,18 @@ export class DocController {
           void this.exec(c, () => {
             if (!equationSelected(this.last)) return false;
             this.onEquationDialog?.();
+            return true;
+          });
+          break;
+        }
+        // Backspace on a block of cells that is no whole row or column asks what to delete.
+        if (c?.cmd === 'deleteBackward' && this.onDeleteCells) {
+          this.setPaste(null);
+          this.repeats.record(c);
+          void this.exec(c, () => {
+            const table = this.last?.format.table;
+            if (!table?.multiCell || table.part) return false;
+            this.onDeleteCells?.();
             return true;
           });
           break;
@@ -1332,7 +1385,9 @@ export class DocController {
   private async elsewhere(html: string): Promise<ClipboardContent | null> {
     if (!this.clipboard.read || !(this.clipboard.direct || clipMark(html))) return null;
     const all = await this.clipboard.read().catch(() => null);
-    return all && (all.text || all.html || all.image || all.own || all.rtf) ? all : null;
+    return all && (all.text || all.html || all.image || all.own || all.rtf || all.drawing)
+      ? all
+      : null;
   }
 
   private async pasteContent(all: ClipboardContent): Promise<EditResult | null> {
@@ -1347,6 +1402,12 @@ export class DocController {
     if (all.document && !internal) {
       const document = toBase64(all.document);
       const r = await this.query({ cmd: 'clipForms', document, html }).catch(() => null);
+      if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
+    }
+    // Shapes, charts and diagrams as such; the page of the same copy has a picture of them.
+    if (all.drawing && !internal) {
+      const drawing = toBase64(all.drawing);
+      const r = await this.query({ cmd: 'clipForms', drawing }).catch(() => null);
       if (r?.clip?.internal) return this.recordOf(text, html, r.clip.internal);
     }
     // The page of a word processor only names its pictures; the RTF of the same copy has them.
@@ -1575,11 +1636,13 @@ export class DocController {
             this.clipboard.direct && internal
               ? await ask.query({ cmd: 'clipForms', internal })
               : null;
-          const rtf = forms?.clip?.rtf;
+          const { rtf, drawing, object } = forms?.clip ?? {};
           await this.clipboard.writeItems({
             text,
-            html,
+            // Word processors take the page before the RTF, and a page has only its picture.
+            html: object && png ? undefined : html,
             rtf: rtf ? fromBase64(rtf) : undefined,
+            drawing: drawing ? fromBase64(drawing) : undefined,
             // What has no text is a picture for other programs.
             png: !text && png ? fromBase64(png) : undefined,
             own: internal ? [{ mime: CLIP_MIME.doc, data: internal }] : undefined,
@@ -1613,7 +1676,7 @@ export class DocController {
     const all = await Promise.resolve()
       .then(() => this.clipboard.read?.())
       .catch(() => undefined);
-    if (all && (all.text || all.html || all.image || all.own || all.rtf)) {
+    if (all && (all.text || all.html || all.image || all.own || all.rtf || all.drawing)) {
       await this.pasteContent(all);
       return;
     }

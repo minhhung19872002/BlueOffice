@@ -216,7 +216,7 @@ pub fn apply(img: &mut Rgba, fx: &PictureFx) {
 /// Decode PNG, JPEG, GIF, BMP or TIFF bytes to straight RGBA.
 pub fn decode_rgba(bytes: &[u8]) -> Option<Rgba> {
     if bytes.starts_with(b"\x89PNG") {
-        let pm = tiny_skia::Pixmap::decode_png(bytes).ok()?;
+        let pm = crate::decode_png(bytes)?;
         let mut pixels = pm.data().to_vec();
         for p in pixels.chunks_exact_mut(4) {
             let a = u16::from(p[3]);

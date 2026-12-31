@@ -256,6 +256,13 @@ impl Editing {
         }
     }
 
+    /// Whether the paragraph being typed in has steps to undo (or redo).
+    pub(crate) fn typing_steps(&self, undo: bool) -> bool {
+        self.typing
+            .as_ref()
+            .is_some_and(|t| !if undo { &t.undo } else { &t.redo }.is_empty())
+    }
+
     /// Forget everything (another document, tool off).
     pub fn reset(&mut self, v: Option<&mut ReaderView>) {
         self.finish_typing(v);

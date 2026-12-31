@@ -76,6 +76,34 @@ test('BlueSheet offers the workbook that was not saved', async ({ page }) => {
   await expect.poll(() => copies(page, '.xlsx')).toEqual([]);
 });
 
+test('a recovered copy of an .xlsb asks before parts of the original are left out', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto('/sheet');
+  const app = page.locator('[data-app="sheet"]');
+  await expect(app).toHaveAttribute('aria-busy', 'false');
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Control+o');
+  await (
+    await chooser
+  ).setFiles(join(here, '../../../crates/bo-engine/tests/fixtures/pivot-outside.xlsb'));
+  await expect(page.getByTestId('lost-notice')).toBeVisible();
+  await expect(page.getByLabel('Ô đang nhập')).toBeFocused();
+  await page.keyboard.type('mới');
+  await page.keyboard.press('Enter');
+  await copiesAfterAWhile(page, '.xlsx');
+  await page.reload();
+  await page.getByTestId('recovery').getByRole('button', { name: 'Khôi phục' }).click();
+  await expect(page.getByTestId('lost-notice')).toBeVisible();
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('lost-warning')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByTestId('lost-warning-ok').click();
+  const parts = await readZip(readFileSync(await (await download).path()));
+  expect([...parts.keys()].filter((n) => n.includes('losses'))).toEqual([]);
+});
+
 test('BlueSlide offers the presentation that was not saved', async ({ page }) => {
   await page.clock.install();
   await page.goto('/slide');

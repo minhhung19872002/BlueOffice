@@ -478,3 +478,136 @@ fn rows_and_columns_inserted_into_the_corpus_change_no_result() {
         wrong[..wrong.len().min(80)].join("\n")
     );
 }
+
+// After rows and columns were inserted or deleted only some formulas are calculated: every result
+// is the one of the same workbook calculated as a whole, also after undo and redo.
+#[test]
+fn moved_rows_and_columns_leave_the_right_results() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/sheet");
+    let mut files: Vec<_> = (std::fs::read_dir(dir).unwrap())
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "xlsx"))
+        .collect();
+    files.sort();
+    // Every edit is compared with the whole workbook written, opened and calculated.
+    let corpus =
+        (files.iter().step_by(3)).map(|f| (f.display().to_string(), std::fs::read(f).unwrap()));
+    // References on each side of the change, up to it, and ones whose place matters.
+    let mut wb = Workbook::new();
+    wb.sheets.push(Worksheet::new("T"));
+    for r in 0..12u32 {
+        for c in 0..6u32 {
+            let v = CellValue::Number(f64::from((r * 5 + c * 3) % 11));
+            wb.sheets[0].cells.insert((r, c), Cell::new(v));
+        }
+    }
+    let texts = [
+        "SUM(A1:A12)",
+        "SUM(A8:A12)",
+        "ROWS(A3:A9)",
+        "COUNTBLANK(A1:C9)",
+        "A5*2",
+        "A5+ROW()",
+        "ROW(A9)",
+        "COLUMN(D1)",
+        "INDEX(A:A,7)",
+        "INDEX(1:1,4)",
+        "MATCH(A9,A1:A12,0)",
+        "SUMIF(A1:A3,\">2\",C5)",
+        "SUMIF(A1:A3,\">2\",C2:C4)",
+        "SUMIF(A:A,\">2\",C:C)",
+        "SUM(A1:INDEX(A1:A12,8))",
+        "@A1:A12",
+        "OFFSET(A1,6,1)",
+        "INDIRECT(\"A7\")",
+        "SUBTOTAL(9,A6:A9)",
+        "CELL(\"address\",A9)",
+        "SUM(A6:A1048576)",
+        "ROWS(A6:A1048576)",
+        "VLOOKUP(A7,A1:D12,4,FALSE)",
+        "SUM((A1:A2,A9:A10))",
+        "SUM(A2:C9 B1:B12)",
+        "IF(A6>3,A7,B8)",
+        "Twice",
+        "COUNTIFS(A2:A6,\">1\",C2:C6,\">1\")",
+    ];
+    for (i, text) in texts.iter().enumerate() {
+        let r = i as u32;
+        let on_t = text.replace("A1:", "S!A1:").replace("A5", "S!A5");
+        for (s, c, text) in [(0, 8, (*text).to_owned()), (1, 1, on_t)] {
+            let cell = Cell::new(CellValue::Empty).with_formula(&text);
+            wb.sheets[s].cells.insert((r, c), cell);
+        }
+        // A reader of each.
+        let cell = Cell::new(CellValue::Empty).with_formula(&format!("I{}&\"!\"", r + 1));
+        wb.sheets[0].cells.insert((r, 9), cell);
+    }
+    wb.sheets[0].name = "S".into();
+    wb.defined_names.push(DefinedName {
+        name: "Twice".into(),
+        formula: "SUM(S!$A$4:$A$9)*2+ROW()".into(),
+        ..DefinedName::default()
+    });
+    let own = bo_xlsx::write_xlsx(&wb).unwrap();
+
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for (name, bytes) in corpus.chain([
+        ("many formulas".to_owned(), many_formulas()),
+        ("places".to_owned(), own),
+    ]) {
+        let mut e = open(&bytes);
+        let sheets: Vec<String> = (e.workbook().unwrap().sheets.iter())
+            .map(|s| s.name.clone())
+            .collect();
+        for s in 0..sheets.len() {
+            let mut check = |e: &SheetEngine, what: &str| {
+                let now = cells(e);
+                let again = cells(&open(&bo_xlsx::write_xlsx(e.workbook().unwrap()).unwrap()));
+                let volatile = calling(&now, &sheets, VOLATILE);
+                let kept = |c: &Cells| -> Cells {
+                    (c.iter().filter(|(k, _)| !volatile.contains(k)))
+                        .map(|(k, v)| (*k, v.clone()))
+                        .collect()
+                };
+                compared += 1;
+                let changed = differences(&kept(&now), &kept(&again));
+                if !changed.is_empty() {
+                    wrong.push(format!("{name} sheet {s} {what}: {changed:?}"));
+                }
+            };
+            let mut done = 0;
+            for (rows, at, count, delete) in [
+                (true, 4, 2, false),
+                (true, 6, 1, true),
+                (true, 0, 1, true),
+                (false, 1, 1, true),
+                (false, 2, 1, false),
+            ] {
+                if e.structural(s, rows, at, count, delete).is_ok() {
+                    done += 1;
+                    check(
+                        &e,
+                        &format!("rows {rows} at {at} count {count} delete {delete}"),
+                    );
+                }
+            }
+            for i in 0..done {
+                assert!(e.undo().unwrap());
+                check(&e, &format!("undo {i}"));
+            }
+            if done > 0 {
+                assert!(e.redo().unwrap());
+                check(&e, "redo");
+                assert!(e.undo().unwrap());
+            }
+        }
+    }
+    assert!(compared > 100, "{compared}");
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(60)].join("\n")
+    );
+}

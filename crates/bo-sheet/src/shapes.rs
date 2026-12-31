@@ -30,16 +30,23 @@ pub fn marker(geom: &SheetGeometry, c: CellRef, off: (i64, i64)) -> (f64, f64) {
     (
         geom.col_x(c.col)
             + (pt(off.0) * geom.stretch(c.col)).clamp(0.0, geom.col_width(c.col).max(0.0)),
-        geom.row_y(c.row) + pt(off.1).clamp(0.0, geom.row_height(c.row).max(0.0)),
+        geom.row_y(c.row)
+            + (pt(off.1) * geom.stretch_row(c.row)).clamp(0.0, geom.row_height(c.row).max(0.0)),
     )
 }
+
+/// Points two positions are the same within: distances of a drag come in thousandths.
+const EDGE: f64 = 1e-3;
 
 /// The marker of a point of the sheet.
 fn marker_at(geom: &SheetGeometry, x: f64, y: f64) -> (CellRef, (i64, i64)) {
     let (x, y) = (x.max(0.0), y.max(0.0));
-    let c = geom.hit_test(x, y);
+    // On a line between two cells it is of the second one, whatever the sum of the sizes before
+    // is rounded to.
+    let c = geom.hit_test(x + EDGE, y + EDGE);
     let across = (x - geom.col_x(c.col)) / geom.stretch(c.col).max(f64::EPSILON);
-    let off = (emu(across), emu(y - geom.row_y(c.row)));
+    let down = (y - geom.row_y(c.row)) / geom.stretch_row(c.row).max(f64::EPSILON);
+    let off = (emu(across), emu(down));
     (c, (off.0.max(0), off.1.max(0)))
 }
 
@@ -268,6 +275,20 @@ mod tests {
             ..SheetShapeGroup::default()
         };
         assert!((shape_box(&g, &geom).x - geom.col_x(1)).abs() < 0.01);
+    }
+
+    /// A corner on the line between two cells belongs to the second one, also when the position
+    /// comes out a trace before it.
+    #[test]
+    fn a_corner_on_a_grid_line_is_of_the_cell_after_it() {
+        let geom = SheetGeometry::with_metrics(&Worksheet::new("S"), metrics());
+        for less in [0.0, 1e-9, 5e-4] {
+            let (x, y) = (geom.col_x(3) - less, geom.row_y(2) - less);
+            assert_eq!(marker_at(&geom, x, y), (CellRef::new(2, 3), (0, 0)));
+        }
+        let (at, off) = marker_at(&geom, geom.col_x(3) - 1.0, geom.row_y(2) - 1.0);
+        assert_eq!(at, CellRef::new(1, 2));
+        assert!(off.0 > 0 && off.1 > 0);
     }
 
     #[test]

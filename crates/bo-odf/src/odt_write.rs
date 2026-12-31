@@ -2016,6 +2016,8 @@ struct Ctx<'a> {
     list_count: usize,
     /// The paragraph being written is in a list (its level's indents come from the list style).
     list_open: bool,
+    /// Tables of contents written so far.
+    tocs: usize,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
     prefix: &'static str,
     /// Footnotes and endnotes written so far (their numbers).
@@ -2141,10 +2143,25 @@ impl Ctx<'_> {
     ) {
         let mut list = ListState::default();
         let mut skip = false;
+        let mut toc: Option<crate::odt_toc::Toc> = None;
         for (bi, block) in blocks.iter().enumerate() {
             if std::mem::take(&mut skip) {
                 continue;
             }
+            if toc.as_ref().is_none_or(|t| bi > t.last) {
+                if let Some(t) = crate::odt_toc::find(blocks, bi) {
+                    list.close(out);
+                    self.tocs += 1;
+                    out.push_str(&crate::odt_toc::open(&t.code, self.tocs, |l| {
+                        self.toc_style(l)
+                    }));
+                    toc = Some(t);
+                }
+            }
+            let bare = toc
+                .as_ref()
+                .and_then(|t| t.bare.iter().find(|(i, _)| *i == bi));
+            let block = bare.map_or(block, |(_, b)| b);
             let master = if bi == 0 {
                 master.map(str::to_owned)
             } else {
@@ -2205,8 +2222,23 @@ impl Ctx<'_> {
                 }
                 _ => {}
             }
+            if toc.as_ref().is_some_and(|t| bi == t.last) {
+                list.close(out);
+                out.push_str(crate::odt_toc::CLOSE);
+            }
         }
         list.close(out);
+    }
+
+    /// The style of the entries of a table of contents at `level`.
+    fn toc_style(&self, level: u8) -> String {
+        let name = format!("toc {level}");
+        let styles = &self.doc.styles.styles;
+        let style = styles
+            .iter()
+            .find(|s| s.kind == StyleKind::Paragraph && s.name.eq_ignore_ascii_case(&name));
+        let written = style.and_then(|s| self.style_names.get(&s.id));
+        written.map_or_else(|| "Standard".to_owned(), |n| escape(n))
     }
 
     /// The list level a paragraph is numbered with (its own `numPr`, else its style's, §17.9.23),
@@ -3594,6 +3626,7 @@ impl<'a> Ctx<'a> {
             last_list: None,
             list_count: 0,
             list_open: false,
+            tocs: 0,
             prefix,
             footnotes: 0,
             endnotes: 0,

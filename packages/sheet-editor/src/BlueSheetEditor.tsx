@@ -10,7 +10,7 @@ import {
   type ObjectId,
 } from './shapes';
 import { LastCopy } from './lastCopy';
-import { takeCells, writeCells } from './cellClipboard';
+import { readObjects, takeCells, writeCells, writeObjects } from './cellClipboard';
 import { CUT_CHANNEL, CutDesk } from './cutLink';
 import { fitColumns, hideLines, linesAtEdge } from './edgeLines';
 import {
@@ -1817,24 +1817,32 @@ function SheetEditorInner({
 
   useEffect(() => {
     if (!host || !info) return;
-    void host
-      .contentSize(sheet)
-      .then(([w, h]) => {
-        const el = scrollerRef.current;
-        const more = room.current?.sheet === sheet ? room.current : null;
-        setContent((c) => {
-          // A view past the used cells stays where it is.
-          const seen = el && c.sheet === sheet;
-          const [vw, vh] = el ? [el.clientWidth / scale, el.clientHeight / scale] : [0, 0];
-          return {
-            w: Math.max(w, more ? more.x + vw : 0, seen ? scrolledX(el) / scale + vw : 0),
-            h: Math.max(h, more ? more.y + vh : 0, seen ? el.scrollTop / scale + vh : 0),
-            sheet,
-            scale,
-          };
-        });
-      })
-      .catch(() => {});
+    let later: number | undefined;
+    let left = false;
+    const ask = async () => {
+      const [w, h, rest] = await host.contentSize(sheet);
+      if (left) return;
+      // Rows below the window are fitted to their text a slice at a time, between other work.
+      if (rest) later = window.setTimeout(() => void ask().catch(() => {}), 30);
+      const el = scrollerRef.current;
+      const more = room.current?.sheet === sheet ? room.current : null;
+      setContent((c) => {
+        // A view past the used cells stays where it is.
+        const seen = el && c.sheet === sheet;
+        const [vw, vh] = el ? [el.clientWidth / scale, el.clientHeight / scale] : [0, 0];
+        return {
+          w: Math.max(w, more ? more.x + vw : 0, seen ? scrolledX(el) / scale + vw : 0),
+          h: Math.max(h, more ? more.y + vh : 0, seen ? el.scrollTop / scale + vh : 0),
+          sheet,
+          scale,
+        };
+      });
+    };
+    void ask().catch(() => {});
+    return () => {
+      left = true;
+      window.clearTimeout(later);
+    };
   }, [host, info, sheet, revision, scale]);
 
   const [drawn, setDrawn] = useState(0);
@@ -3621,10 +3629,27 @@ function SheetEditorInner({
       const h = r.h * scale;
       const x = along(r, size.w / scale, rtl).x * scale;
       const y = r.y * scale;
-      if (x + w > size.w) scrollAlong(el, scrolledX(el) + x + w - size.w + 4, rtl);
-      else if (x < 40) scrollAlong(el, scrolledX(el) - (40 - x), rtl);
-      if (y + h > size.h) el.scrollTop += y + h - size.h + 4;
-      else if (y < 20) el.scrollTop = Math.max(0, el.scrollTop - (20 - y));
+      // From where the view was when the place was asked for: keys that follow each other
+      // quickly must not add the same way twice.
+      const [left, top] = [view.scrollX * scale, view.scrollY * scale];
+      const to = { x: scrolledX(el), y: el.scrollTop };
+      if (x + w > size.w) to.x = Math.max(to.x, left + x + w - size.w + 4);
+      else if (x < 40) to.x = Math.max(0, Math.min(to.x, left - (40 - x)));
+      if (y + h > size.h) to.y = Math.max(to.y, top + y + h - size.h + 4);
+      else if (y < 20) to.y = Math.max(0, Math.min(to.y, top - (20 - y)));
+      if (to.x + el.clientWidth > el.scrollWidth || to.y + el.clientHeight > el.scrollHeight) {
+        // Past the used cells there is no room to scroll to yet.
+        const at = { x: to.x / scale, y: to.y / scale };
+        setContent((c) => ({
+          ...c,
+          w: Math.max(c.w, at.x + size.w / scale),
+          h: Math.max(c.h, at.y + size.h / scale),
+        }));
+        scrollSheet(sheet, at);
+        return;
+      }
+      if (to.x !== scrolledX(el)) scrollAlong(el, to.x, rtl);
+      if (to.y !== el.scrollTop) el.scrollTop = to.y;
     },
     [host, view, scale, size, rtl, sheet, placeFor, scrollSheet],
   );
@@ -3916,7 +3941,7 @@ function SheetEditorInner({
       if (!host) return;
       if (picks.length) {
         const res = await exec<{ data: string; text: string }>(
-          { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut },
+          { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut, name: fileName },
           cut,
         );
         if (!res) {
@@ -3927,7 +3952,7 @@ function SheetEditorInner({
         setLastCopy(null);
         setCopyMark(null);
         if (cut) clearShape();
-        await platform.clipboard.writeText(res.text);
+        await writeObjects(platform.clipboard, res);
         setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
         return;
       }
@@ -4190,16 +4215,23 @@ function SheetEditorInner({
     if (!host) return;
     const { shapes: shapeClip, cells: lastCells } = await copied.settled();
     const text = await platform.clipboard.readText();
-    if (shapeClip && norm(text) === norm(shapeClip.text)) {
-      // Copied objects: beside the selected one, else at the active cell.
+    // Copied objects: beside the selected one, else at the active cell.
+    const pasteObjects = async (data: string, foreign: boolean) => {
       const { row, col } = selection.active;
       const res = await exec<SheetObjects>({
         cmd: 'pasteShapes',
         sheet,
-        data: shapeClip.data,
+        data,
         ...(picks.length ? {} : { at: [row, col] }),
+        ...(foreign ? { foreign } : {}),
       });
       if (res) selectShapes(idsOf(res));
+    };
+    if (shapeClip && norm(text) === norm(shapeClip.text)) {
+      // Charts without a title have no text: another window may have copied since.
+      const other = text ? null : await readObjects(platform.clipboard);
+      const foreign = other !== null && other !== shapeClip.data;
+      await pasteObjects(foreign ? other : shapeClip.data, foreign);
       return;
     }
     // Our own copy: paste the cell records (formats, adjusted formulas).
@@ -4212,6 +4244,10 @@ function SheetEditorInner({
     }
     // Cells of another window, or a table of another program.
     const taken = await takeCells(host, platform.clipboard, (name) => cuts.held(name));
+    if (taken?.objects) {
+      await pasteObjects(taken.objects, true);
+      return;
+    }
     if (taken) {
       cuts.bring(taken.cut);
       copied.setCells(text);
@@ -4423,7 +4459,8 @@ function SheetEditorInner({
       version: () => saveState.changes.now,
       bytes: async () => {
         if (!host) throw new Error('no workbook');
-        return host.save('xlsx', sheet);
+        // Remembers what the opened file has that is not in the copy.
+        return host.save('recovery', sheet);
       },
       mayLeave: leaving.ask,
       // As the workbook it was, a template included.
@@ -8142,6 +8179,10 @@ function SheetEditorInner({
     return !!box && onDrillButton(left, rtl ? box.x + box.w - p.x : p.x - box.x);
   };
 
+  /** The same `x` points into a cell of the page layout view. */
+  const onPageDrill = (row: number, col: number, x: number) =>
+    pivots.sheet === sheet && onDrillButton(drillButton(pivots.list, row, col), x);
+
   /** Points of a client position on the drawn grid. */
   const gridPoint = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -10551,7 +10592,11 @@ function SheetEditorInner({
                   revision={revision}
                   zoom={zoom}
                   exec={exec}
-                  onCell={(row, col, extend) => {
+                  onCell={(row, col, extend, x) => {
+                    if (!extend && onPageDrill(row, col, x)) {
+                      void drill({ row, col }, 'toggle');
+                      return;
+                    }
                     // A click on another cell ends the edit on the page (Enter mode).
                     if (edit) void commit(single({ row, col }));
                     else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
@@ -10564,7 +10609,8 @@ function SheetEditorInner({
                     if (edit) void commit(whole);
                     else setSelection(whole);
                   }}
-                  onCellDouble={(row, col) => {
+                  onCellDouble={(row, col, x) => {
+                    if (onPageDrill(row, col, x)) return;
                     // Double-click edits the cell in place, on the page.
                     const pos = shownCell({ row, col }, merges);
                     setSelection(single(pos));

@@ -232,9 +232,15 @@ pub trait CellProvider {
         None
     }
 
-    /// The cells of an area that may hold a value, in row-major order; `None` means the
-    /// evaluator visits every cell of the area.
-    fn stored_cells(&self, _area: &Area) -> Option<Vec<(u32, u32)>> {
+    /// The cells of an area that may hold a value, in row-major order, with the values known
+    /// already (the others are to be read); `None` means the evaluator visits every cell of
+    /// the area.
+    fn stored_cells(&self, _area: &Area) -> Option<Arc<StoredCells>> {
+        None
+    }
+
+    /// [`CellProvider::stored_cells`] when they are few for the size of the area.
+    fn few_cells(&self, _area: &Area) -> Option<Arc<StoredCells>> {
         None
     }
 
@@ -242,6 +248,12 @@ pub trait CellProvider {
     /// are final (an optimization for many exact lookups into the same table);
     /// `None` means the lookup scans the values.
     fn exact_index(&self, _area: &Area) -> Option<Arc<ExactIndex>> {
+        None
+    }
+
+    /// The same for the criteria of `COUNTIF`, `SUMIFS` …: `None` too while a scan of the area
+    /// costs less, that is until somebody asks for the same area again.
+    fn criteria_index(&self, _area: &Area) -> Option<Arc<ExactIndex>> {
         None
     }
 
@@ -267,6 +279,9 @@ pub trait CellProvider {
         None
     }
 }
+
+/// Row, column and value (when known) of cells.
+pub type StoredCells = Vec<(u32, u32, Option<Value>)>;
 
 /// A member of a cube.
 #[derive(Clone, Debug, PartialEq, Eq)]

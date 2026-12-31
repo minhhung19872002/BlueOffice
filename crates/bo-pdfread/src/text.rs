@@ -650,6 +650,7 @@ mod tests {
             dir: [10.0, 0.0],
             size: 10.0,
             veil: None,
+            look: None,
         }
     }
 

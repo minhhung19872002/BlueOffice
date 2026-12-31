@@ -54,7 +54,7 @@ pub(super) fn printed_cells<'a>(
 ) -> impl Iterator<Item = CellRange> + 'a {
     ws.form_controls.iter().filter(|c| c.print).map(|c| {
         let b = anchor_box(&c.anchor, geom);
-        let end = |from: f64, size: f64| (from + size - 0.01).max(from);
+        let end = |from: f64, size: f64| from + size.max(0.0) + 0.01;
         CellRange::new(
             CellRef::new(geom.rows.index_at(b.y), geom.cols.index_at(b.x)),
             CellRef::new(

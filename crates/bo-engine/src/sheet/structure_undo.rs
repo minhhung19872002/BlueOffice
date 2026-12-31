@@ -160,6 +160,11 @@ impl Structure {
         }
     }
 
+    /// The sheet, and how its cells move when the step is applied.
+    pub(crate) fn change(&self) -> (usize, Shift) {
+        (self.sheet, self.shift)
+    }
+
     /// Cells and formulas the step holds.
     #[cfg(test)]
     pub(crate) fn held(&self) -> (usize, usize) {

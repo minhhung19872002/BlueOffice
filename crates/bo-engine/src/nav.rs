@@ -993,6 +993,7 @@ mod tests {
             ..line(id, 52.0, 0, 3, x + 5.0)
         };
         l.pages[0].lines = vec![cell(0, 0.0), cell(1, 100.0), line(2, 80.0, 0, 3, 10.0)];
+        l.pages.truncate(1);
         let sel = |a: Pos, b: Pos| {
             let s = Selection {
                 anchor: a,

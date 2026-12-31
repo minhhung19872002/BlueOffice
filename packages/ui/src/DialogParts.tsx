@@ -55,7 +55,11 @@ function controlOf(label: Element): HTMLElement | null {
 }
 
 const usable = (el: HTMLElement | null): el is HTMLElement =>
-  !!el && !(el as HTMLInputElement).disabled && el.getAttribute('aria-disabled') !== 'true';
+  !!el &&
+  !(el as HTMLInputElement).disabled &&
+  el.getAttribute('aria-disabled') !== 'true' &&
+  // A page of the dialog that is not shown.
+  !el.closest('[hidden]');
 
 /** Keys of a dialog: Alt+letter, Enter for the default button, Ctrl+Tab for the next page. */
 export function dialogKeyDown(e: KeyboardEvent<HTMLElement>): void {

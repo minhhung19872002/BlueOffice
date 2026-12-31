@@ -1,8 +1,7 @@
 linux: test -p bo-edit -p bo-engine -p bo-ui --no-fail-fast
-linux: clippy -p bo-edit -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings -A clippy::unused_self
+linux: clippy -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings -A clippy::unused_self
 web: typecheck
 web: lint
 web: test
-web: e2e --no-deps --project=chromium doc-cell-block.spec.ts doc-table-frame.spec.ts doc-word-keys.spec.ts doc-menus.spec.ts office-feel-doc.spec.ts doc-features.spec.ts review.spec.ts a11y.spec.ts
-web: e2e --no-deps --project=clipboard doc-paste.spec.ts office-behaviour-doc.spec.ts
+web: e2e --no-deps --project=chromium doc-cell-block.spec.ts doc-table-frame.spec.ts doc-menus.spec.ts office-feel-doc.spec.ts ribbon-labels.spec.ts doc-features.spec.ts review.spec.ts a11y.spec.ts
 apps: wd

@@ -5,7 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeColorsScope, useThemeSource } from '../src/DocColorPalette';
-import { levelsOf, TocDialog, TocGallery, UpdateTocDialog, withLevels } from '../src/TocDialogs';
+import { ReferenceTablesDialog } from '../src/ReferenceTableDialogs';
+import { levelsOf, TocGallery, UpdateTocDialog, withLevels } from '../src/TocDialogs';
 
 afterEach(cleanup);
 const i18n = createI18n('en-US');
@@ -39,6 +40,7 @@ function host(state: TocState) {
   const sent: EditCommand[] = [];
   const run = vi.fn((cmd: EditCommand) => {
     if (cmd.cmd === 'tocState') return Promise.resolve({ toc: state } as EditResult);
+    if (cmd.cmd === 'styleDetails') return Promise.resolve({} as EditResult);
     sent.push(cmd);
     return Promise.resolve({} as EditResult);
   });
@@ -107,9 +109,11 @@ describe('Table of Contents', () => {
 
   it('the dialog starts from the table there is and asks before replacing it', async () => {
     const { run, sent } = host({ ...toc, exists: true });
-    show(<TocDialog run={run} onClose={vi.fn()} />);
-    fireEvent.change(await screen.findByTestId('toc-leader'), { target: { value: 'hyphen' } });
-    await waitFor(() => expect(run).toHaveBeenCalled());
+    show(<ReferenceTablesDialog first="toc" run={run} language="en-US" onClose={vi.fn()} />);
+    // The table there is shows two levels.
+    await waitFor(() =>
+      expect((screen.getByTestId('toc-levels') as HTMLInputElement).value).toBe('2'),
+    );
     fireEvent.click(screen.getByTestId('toc-links'));
     fireEvent.click(screen.getByTestId('toc-ok'));
     fireEvent.click(await screen.findByTestId('toc-replace-yes'));

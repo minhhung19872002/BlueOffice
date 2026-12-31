@@ -1,6 +1,6 @@
 /**
  * References › Table of Contents (TOC field, ECMA-376 Part 1, §17.16.5.68): the gallery with
- * BlueDoc's designs, the Custom dialog with its options, Update Table, and marking an entry
+ * BlueDoc's designs, the options and styles of the Custom dialog, Update Table, and marking an entry
  * (TC field, §17.16.5.66). Each sends one engine command.
  */
 import { useTranslation } from '@blueoffice/i18n';
@@ -19,10 +19,8 @@ import {
   DialogButtons,
   DialogCheck,
   DialogField,
-  DialogGroup,
   Spin,
   shade,
-  type SpinUnit,
 } from '@blueoffice/ui';
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { useThemeColors } from './DocColorPalette';
@@ -31,13 +29,11 @@ import own from './TocDialogs.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
-const COUNT: SpinUnit = { suffix: '', per: 1, step: 1 };
-const LEADERS: readonly TocLeader[] = ['none', 'dot', 'hyphen', 'underscore'];
 /** Looks (`bo_edit::toc::FORMATS`); `template` leaves the styles of the document. */
 export const TOC_FORMATS = ['template', 'clear', 'ruled', 'compact', 'accent', 'report'] as const;
 export type TocFormat = (typeof TOC_FORMATS)[number];
 
-const DEFAULT: TocSpec = {
+export const DEFAULT: TocSpec = {
   levels: 3,
   headings: true,
   styles: [],
@@ -104,17 +100,15 @@ function TocPicture({
   format,
   accent,
   title,
-  className,
 }: {
   spec: Pick<TocSpec, 'levels' | 'pageNumbers' | 'rightAlign' | 'leader'>;
   format: TocFormat;
   accent: string;
   title?: string;
-  className?: string;
 }) {
   const { t } = useTranslation();
   return (
-    <span className={className ? `${own.paper} ${className}` : own.paper} aria-hidden="true">
+    <span className={own.paper} aria-hidden="true">
       {title && <strong style={{ display: 'block', fontSize: 13 }}>{title}</strong>}
       {Array.from({ length: spec.levels }, (_, i) => i + 1).map((n) => (
         <span key={n} className={own.line} style={levelCss(format, n, accent)}>
@@ -260,7 +254,7 @@ export function withLevels(spec: TocSpec, levels: Levels, styles: TocState['styl
 
 const levelOk = (v: string) => v === '' || /^[1-9]$/.test(v);
 
-function TocOptions({
+export function TocOptions({
   spec,
   state,
   onOk,
@@ -457,194 +451,6 @@ export function TableStyles({
   );
 }
 
-/** Custom Table of Contents…: all the choices, for a new table or for the one there is. */
-export function TocDialog({ run, onClose }: { run: Run; onClose: () => void }) {
-  const { t } = useTranslation();
-  const accent = useTocAccent();
-  const [state, setState] = useState<TocState | null>(null);
-  const [spec, setSpec] = useState<TocSpec>(DEFAULT);
-  const [format, setFormat] = useState<TocFormat>('template');
-  const [page, setPage] = useState<'main' | 'options' | 'styles' | 'replace'>('main');
-  useEffect(() => {
-    let live = true;
-    void run({ cmd: 'tocState' }).then((r) => {
-      if (!live || !r?.toc) return;
-      setState(r.toc);
-      setSpec(r.toc.spec);
-    });
-    return () => {
-      live = false;
-    };
-  }, [run]);
-  const set = (p: Partial<TocSpec>) => setSpec((s) => ({ ...s, ...p }));
-  const insert = (replace: boolean) => {
-    onClose();
-    void run({ cmd: 'insertToc', spec: { ...spec, format }, replace });
-  };
-  const main = () => setPage('main');
-  if (page === 'options' && state)
-    return (
-      <TocOptions
-        spec={spec}
-        state={state}
-        onClose={main}
-        onOk={(s) => {
-          setSpec(s);
-          main();
-        }}
-      />
-    );
-  if (page === 'styles')
-    return (
-      <TableStyles
-        run={run}
-        title={t('toc.stylesTitle')}
-        list={Array.from({ length: 9 }, (_, i) => ({
-          id: `TOC${i + 1}`,
-          name: t('toc.styleN', { n: i + 1 }),
-        }))}
-        onClose={main}
-      />
-    );
-  if (page === 'replace')
-    return (
-      <Dialog
-        open
-        dense
-        width={360}
-        title={t('toc.title')}
-        testId="toc-replace"
-        onOpenChange={(o) => !o && main()}
-        footer={
-          <DialogButtons
-            testId="toc-replace-yes"
-            ok={t('toc.yes')}
-            onOk={() => insert(true)}
-            onCancel={main}
-          >
-            <DialogButton
-              text={t('toc.no')}
-              testId="toc-replace-no"
-              onClick={() => insert(false)}
-            />
-          </DialogButtons>
-        }
-      >
-        {t('toc.replaceQuestion')}
-      </Dialog>
-    );
-  const preview = {
-    ...spec,
-    levels: Math.max(spec.headings ? spec.levels : 1, ...spec.styles.map((s) => s.level)),
-  };
-  return (
-    <Dialog
-      open
-      dense
-      width={520}
-      title={t('toc.title')}
-      testId="toc-dialog"
-      onOpenChange={(o) => !o && onClose()}
-      footer={
-        <DialogButtons
-          testId="toc-ok"
-          onCancel={onClose}
-          onOk={() => (state?.exists ? setPage('replace') : insert(false))}
-        />
-      }
-    >
-      <div className={own.columns}>
-        <DialogGroup title={t('toc.printPreview')}>
-          <TocPicture spec={preview} format={format} accent={accent} className={own.preview} />
-        </DialogGroup>
-        <DialogGroup title={t('toc.webPreview')}>
-          <TocPicture
-            // On screen the links take the place of the page numbers (`\z`).
-            spec={{ ...preview, pageNumbers: spec.pageNumbers && !spec.links }}
-            format={format}
-            accent={accent}
-            className={own.preview}
-          />
-        </DialogGroup>
-        <div className={own.rows}>
-          <DialogCheck
-            text={t('toc.pageNumbers')}
-            testId="toc-page-numbers"
-            checked={spec.pageNumbers}
-            onChange={(pageNumbers) => set({ pageNumbers })}
-          />
-          <DialogCheck
-            text={t('toc.rightAlign')}
-            testId="toc-right-align"
-            checked={spec.rightAlign}
-            disabled={!spec.pageNumbers}
-            onChange={(rightAlign) => set({ rightAlign })}
-          />
-          <DialogField text={t('toc.leader')} width={72}>
-            <select
-              data-testid="toc-leader"
-              disabled={!spec.pageNumbers || !spec.rightAlign}
-              value={spec.leader}
-              onChange={(e) => set({ leader: e.target.value as TocLeader })}
-            >
-              {LEADERS.map((l) => (
-                <option key={l} value={l}>
-                  {t(`toc.leaders.${l}`)}
-                </option>
-              ))}
-            </select>
-          </DialogField>
-        </div>
-        <div className={own.rows}>
-          <DialogCheck
-            text={t('toc.links')}
-            testId="toc-links"
-            checked={spec.links}
-            onChange={(links) => set({ links })}
-          />
-        </div>
-      </div>
-      <DialogGroup title={t('toc.general')} className={own.rows}>
-        <DialogField text={t('toc.formats')} width={84}>
-          <select
-            data-testid="toc-format"
-            value={format}
-            onChange={(e) => setFormat(e.target.value as TocFormat)}
-          >
-            {TOC_FORMATS.map((f) => (
-              <option key={f} value={f}>
-                {t(`toc.formatNames.${f}`)}
-              </option>
-            ))}
-          </select>
-        </DialogField>
-        <DialogField text={t('toc.showLevels')} width={84}>
-          <Spin
-            value={spec.levels}
-            unit={COUNT}
-            min={1}
-            max={9}
-            testId="toc-levels"
-            onChange={(levels) => set({ levels, headings: true })}
-          />
-        </DialogField>
-        <div className={own.actions}>
-          <DialogButton
-            text={t('toc.options')}
-            testId="toc-options-open"
-            onClick={() => setPage('options')}
-          />
-          <DialogButton
-            text={t('toc.modify')}
-            testId="toc-modify"
-            onClick={() => setPage('styles')}
-          />
-        </div>
-      </DialogGroup>
-    </Dialog>
-  );
-}
-
 /** Update Table: only the page numbers, or the whole table. */
 export function UpdateTocDialog({ run, onClose }: { run: Run; onClose: () => void }) {
   const { t } = useTranslation();
@@ -690,11 +496,40 @@ export function UpdateTocDialog({ run, onClose }: { run: Run; onClose: () => voi
   );
 }
 
+/** The letter of the table marked entries go to (`\f`; C: the table of contents). */
+export function TableLetter({
+  value,
+  onChange,
+  disabled,
+  testId,
+}: {
+  value: string;
+  onChange: (letter: string) => void;
+  disabled?: boolean;
+  testId: string;
+}) {
+  return (
+    <select
+      data-testid={testId}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => (
+        <option key={l} value={l}>
+          {l}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** Alt+Shift+O: the selected text as an entry of the table of contents. */
 export function TocEntryDialog({ run, onClose }: { run: Run; onClose: () => void }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [level, setLevel] = useState(1);
+  const [table, setTable] = useState('C');
   useEffect(() => {
     let live = true;
     void run({ cmd: 'copy' }).then((r) => {
@@ -721,7 +556,7 @@ export function TocEntryDialog({ run, onClose }: { run: Run; onClose: () => void
           onOk={() => {
             if (!text.trim()) return;
             onClose();
-            void run({ cmd: 'markTocEntry', text, level });
+            void run({ cmd: 'markTocEntry', text, level, ...(table === 'C' ? {} : { table }) });
           }}
         />
       }
@@ -735,6 +570,9 @@ export function TocEntryDialog({ run, onClose }: { run: Run; onClose: () => void
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
+        </DialogField>
+        <DialogField text={t('toc.identifier')} width={64}>
+          <TableLetter value={table} onChange={setTable} testId="toc-entry-table" />
         </DialogField>
         <DialogField text={t('toc.level')} width={64}>
           <Spin

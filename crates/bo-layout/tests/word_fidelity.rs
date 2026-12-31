@@ -767,8 +767,8 @@ fn a_number_stands_at_the_indent_as_its_level_says() {
             "{got:?}, not {want:?}"
         );
     };
-    // "(viii)" is 24 pt wide, a space 3 pt.
-    let (w, sp) = (23.99, 3.0);
+    // "(viii)" is 24 pt wide, a space of Arial 3.3 pt.
+    let (w, sp) = (23.99, 3.34);
     at(places(Alignment::Left, "nothing", -360), (-18.0, w - 18.0));
     at(places(Alignment::Right, "tab", -360), (-18.0 - w, 0.0));
     at(places(Alignment::Right, "tab", 0), (-w, 0.0));
@@ -777,6 +777,8 @@ fn a_number_stands_at_the_indent_as_its_level_says() {
         (-18.0 - w - sp, -18.0),
     );
     at(places(Alignment::Right, "nothing", 720), (36.0 - w, 36.0));
+    // A default stop where the number ends is not one of its tab.
+    at(places(Alignment::Right, "tab", 720), (36.0 - w, 72.0));
     at(
         places(Alignment::Center, "tab", -360),
         (-18.0 - w / 2.0, 0.0),

@@ -184,6 +184,20 @@ fn titles_take_what_they_leave_out_from_the_chart() {
             assert_eq!(size(&back), size(&c), "{xml}");
         }
     }
+    // A plain title is written with default run properties that say what it is, whatever the text of
+    // the chart: without them the reference spreadsheet saves no `.ods`.
+    for text in ["", TEXT, "<c:txPr><a:p><a:pPr><a:defRPr><a:latin typeface=\"Times New Roman\"/></a:defRPr></a:pPr></a:p></c:txPr>"] {
+        let c = read("", &title("", ""), &title("", " b=\"1\""), text);
+        let xml = chart_space_xml(&c);
+        for b in [0, 1] {
+            let own = format!("<a:p><a:pPr><a:defRPr sz=\"1800\" b=\"{b}\" i=\"0\" kern=\"0\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:defRPr></a:pPr><a:r>");
+            assert!(xml.contains(&own), "{xml}");
+        }
+        let back = parse_chart_space(xml.as_bytes(), "/c.xml").unwrap();
+        assert_eq!(back.format.title_plain, c.format.title_plain, "{xml}");
+        assert_eq!(back.axes.cat.title_plain, c.axes.cat.title_plain);
+        assert_eq!((back.format.title_bold, back.axes.cat.title_bold), (false, true));
+    }
     // An axis title is in the size of the chart's text.
     let axis = |ppr: &str, text: &str| {
         let c = read(STYLE, "", &title(ppr, ""), text);

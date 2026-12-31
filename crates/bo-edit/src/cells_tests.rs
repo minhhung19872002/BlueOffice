@@ -166,13 +166,13 @@ fn arrows_let_go_of_a_block() {
 
 #[test]
 fn shift_and_arrows_go_from_cell_to_cell() {
+    use CellStep::{Down, Left, Right, Up};
     let s = session();
     // From the cell `a`, extended to the cell `b`: the next focus paragraph.
     let go = |a: usize, b: usize, step| {
         let from = sel((a, 2), (b, 1));
         s.extended_to(from, step, Pos::new(99, 0)).para
     };
-    use CellStep::{Down, Left, Right, Up};
     assert_eq!(go(5, 6, Left), 5);
     assert_eq!(go(5, 4, Right), 5);
     // At the edge the column stays.

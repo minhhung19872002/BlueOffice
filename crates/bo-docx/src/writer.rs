@@ -2813,7 +2813,15 @@ impl Writer<'_> {
             let main_rels = std::mem::replace(&mut self.rels, note_rels);
             // §17.11.23 separator / §17.11.1 continuationSeparator, without the spacing the
             // default style may have, as the word processor writes them.
-            let tight = r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#;
+            let own = doc.note_separator.as_ref().filter(|_| !end);
+            let own = own.map(|p| ordered(PPR_ORDER, ppr_children(&p.props)));
+            let tight = own.map_or_else(
+                || {
+                    r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#
+                        .into()
+                },
+                |own| format!("<w:pPr>{own}</w:pPr>"),
+            );
             let _ = write!(
                 s,
                 "<w:{item} w:type=\"separator\" w:id=\"-1\"><w:p>{tight}<w:r><w:separator/></w:r></w:p></w:{item}><w:{item} w:type=\"continuationSeparator\" w:id=\"0\"><w:p>{tight}<w:r><w:continuationSeparator/></w:r></w:p></w:{item}>"

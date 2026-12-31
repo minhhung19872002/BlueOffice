@@ -128,11 +128,13 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         doc.numbering = read_numbering(&p.data, &p.name)?;
         bullet_pictures(&pkg, &p.name, &mut doc)?;
     }
+    let mut named = Vec::new();
     if let Some(p) = pkg
         .related_part(&main, REL_SETTINGS)?
         .and_then(|n| pkg.part(&n))
     {
         read_settings(&p.data, &p.name, &mut doc)?;
+        named = named_footnotes(&p.data, &p.name)?;
     }
     doc.no_east_asian_default = !east_asian_default(&pkg, &main, &doc)?;
     // A file that names no compatibility mode is laid out as an older one.
@@ -144,9 +146,15 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
                 let mut nctx = Ctx::new(&pkg, &name)?;
                 nctx.theme.clone_from(&ctx.theme);
                 nctx.text = Arc::clone(&ctx.text);
-                let (map, notice) = read_notes(&p.data, &nctx, &mut media)?;
+                let (map, notice, separator) = read_notes(&p.data, &nctx, &mut media)?;
                 if notes {
                     doc.footnotes = map;
+                    // A separator the settings do not name is not used: the reference shows a
+                    // plain one, a single line without space (measured, layout round 20).
+                    doc.note_separator = Some(match separator {
+                        Some((id, own)) if named.contains(&id) => own,
+                        _ => plain_separator(),
+                    });
                     doc.continuation_notice = notice.filter(|b| {
                         b.iter()
                             .any(|b| b.as_paragraph().is_none_or(|p| !p.plain_text().is_empty()))
@@ -1052,8 +1060,40 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
     Ok(())
 }
 
-/// Notes of a part by id and the continuation notice (§17.18.33).
-type NotesPart = (BTreeMap<i32, Vec<Block>>, Option<Vec<Block>>);
+/// Ids of the special footnotes the settings name (§17.11.9 footnote, in the document-wide
+/// §17.11.11 footnotePr).
+fn named_footnotes(data: &[u8], part: &str) -> Result<Vec<i32>> {
+    let mut r = XmlReader::new(data, part);
+    let mut ids = Vec::new();
+    loop {
+        match r.read()? {
+            Event::Start(e) | Event::Empty(e) if name(&e) == b"footnote" => {
+                ids.extend(int(&e, b"id").and_then(|v| i32::try_from(v).ok()));
+            }
+            Event::Eof => return Ok(ids),
+            _ => {}
+        }
+    }
+}
+
+/// The paragraph of a separator without space around it.
+fn plain_separator() -> bo_model::Paragraph {
+    let props = bo_model::ParaProps {
+        space_before: Some(Twips(0)),
+        space_after: Some(Twips(0)),
+        line_spacing: Some(bo_model::LineSpacing::Auto(240)),
+        ..bo_model::ParaProps::default()
+    };
+    bo_model::Paragraph::new(props, Vec::new())
+}
+
+/// Notes of a part by id, the continuation notice (§17.18.33) and the paragraph of the separator
+/// (§17.11.23).
+type NotesPart = (
+    BTreeMap<i32, Vec<Block>>,
+    Option<Vec<Block>>,
+    Option<(i32, bo_model::Paragraph)>,
+);
 
 /// §17.11 footnotes / endnotes.
 fn read_notes(
@@ -1064,6 +1104,7 @@ fn read_notes(
     let mut r = XmlReader::new(data, &ctx.part);
     let mut out = BTreeMap::new();
     let mut notice = None;
+    let mut separator = None;
     loop {
         match r.read()? {
             Event::Start(e) => match name(&e) {
@@ -1079,6 +1120,10 @@ fn read_notes(
                             out.insert(id, blocks);
                         }
                         Some("continuationNotice") => notice = Some(blocks),
+                        Some("separator") => {
+                            let own = blocks.iter().find_map(Block::as_paragraph);
+                            separator = own.map(|p| (id, p.clone()));
+                        }
                         _ => {}
                     }
                 }
@@ -1089,7 +1134,7 @@ fn read_notes(
             _ => {}
         }
     }
-    Ok((out, notice))
+    Ok((out, notice, separator))
 }
 
 // ---------------------------------------------------------------- body

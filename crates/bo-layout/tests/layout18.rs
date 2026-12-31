@@ -273,6 +273,47 @@ fn next_page_forgets_the_object_beside_the_text() {
     assert!(lines.iter().filter(|l| l.0 == 1).all(|l| near(l.2, left)));
 }
 
+/// Text that comes to a page flows around an object at its top that is anchored further down,
+/// both lines that go on there and a paragraph that moves there whole (layout round 20).
+#[test]
+fn text_of_a_new_page_flows_around_an_object_anchored_below() {
+    let (n, _) = page_lines();
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for whole in [false, true] {
+        let blocks = |below: Option<f32>| {
+            let mut v: Vec<Block> = (0..n - 3).map(|_| plain("pppp")).collect();
+            let mut body = para(&"body ".repeat(200), Vec::new());
+            body.props.keep_lines = Some(whole);
+            v.push(Block::Paragraph(body));
+            let boxes = below.map(|y| {
+                let b = text_box((0.0, -y), (140.0, 36.0), Wrap::Square, false);
+                vec![b]
+            });
+            v.push(Block::Paragraph(para("next", boxes.unwrap_or_default())));
+            v
+        };
+        let next = starts(&lay(blocks(None), 15), "next")[0];
+        assert_eq!(next.0, 1);
+        let l = lay(blocks(Some(next.1 - top)), 15);
+        let (page, _, y, _) = shape(&l);
+        assert!(page == 1 && near(y, top), "{whole} {page} {y}");
+        let page_two: Vec<_> = starts(&l, "body")
+            .into_iter()
+            .filter(|b| b.0 == 1)
+            .collect();
+        for (_, y, x) in &page_two {
+            let beside = *y < top + 35.9;
+            assert!(
+                near(*x, if beside { left + 140.0 } else { left }),
+                "{whole} {y} {x}"
+            );
+        }
+        assert!(page_two.len() > 4);
+        assert_eq!(starts(&l, "body").iter().any(|b| b.0 == 0), !whole);
+    }
+}
+
 /// §17.9.9 lvlPicBulletId: the picture stands on the baseline, 2 pt lower than the number's
 /// font size when the file gives it its natural size; another size scales it.
 #[test]

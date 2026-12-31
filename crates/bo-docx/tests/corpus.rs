@@ -345,6 +345,38 @@ fn canonical_ignores_attribute_order_and_formatting() {
     assert_ne!(canonical(b"<t>x</t>"), canonical(b"<t>y</t>"));
 }
 
+/// §17.11.23 separator: its paragraph is read and written back, and is plain where the settings do
+/// not name it (§17.11.9 footnote).
+#[test]
+fn the_paragraph_of_the_footnote_separator_is_kept() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/doc/notes-06-continuation-notice.docx");
+    let mut doc = read_docx(&std::fs::read(path).unwrap()).unwrap();
+    let props = bo_model::ParaProps {
+        space_before: Some(bo_model::Twips(140)),
+        space_after: Some(bo_model::Twips(60)),
+        ..bo_model::ParaProps::default()
+    };
+    doc.note_separator = Some(bo_model::Paragraph::new(props, Vec::new()));
+    // Editing a note rewrites the footnotes part.
+    let id = *doc.footnotes.keys().next().unwrap();
+    doc.footnotes.insert(id, Vec::new());
+    let bytes = write_docx(&doc).unwrap();
+    let space = |bytes: &[u8]| {
+        let p = read_docx(bytes).unwrap().note_separator.unwrap().props;
+        (p.space_before.map(|t| t.0), p.space_after.map(|t| t.0))
+    };
+    assert_eq!(space(&bytes), (Some(140), Some(60)));
+    let mut pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let settings = pkg.part("/word/settings.xml").unwrap().data.clone();
+    let settings = String::from_utf8(settings).unwrap();
+    let unnamed = settings.replace("<w:footnote w:id=\"-1\"/>", "");
+    assert_ne!(settings, unnamed);
+    pkg.put_part("/word/settings.xml", unnamed.into_bytes());
+    let bytes = pkg.write().unwrap();
+    assert_eq!(space(&bytes), (Some(0), Some(0)));
+}
+
 // source: ECMA-376 Part 1, §17.18.33 ST_FtnEdn continuationNotice (§17.11.10 footnote)
 #[test]
 fn continuation_notice_survives_a_footnote_edit() {

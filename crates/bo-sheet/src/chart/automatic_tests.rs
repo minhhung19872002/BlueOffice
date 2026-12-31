@@ -207,6 +207,11 @@ fn an_axis_title_without_a_size_is_18_points() {
     assert_eq!(c.axes.cat.title_size, Some(800));
     size_axis_titles(&mut c, (true, true));
     assert_eq!(c.axes.val.title_size, Some(1_400));
+    // Those of new charts are larger than their labels.
+    for (text, want) in [(None, 1_000), (Some(900), 1_000), (Some(1_197), 1_330)] {
+        c.format.font_size = text;
+        assert_eq!(new_axis_title_size(&c), want);
+    }
 }
 
 #[test]

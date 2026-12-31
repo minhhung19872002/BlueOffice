@@ -14,6 +14,7 @@ mod forms;
 mod frame;
 mod fxcopy28;
 mod group;
+mod group_text;
 mod ink;
 mod keymap;
 mod linefmt;

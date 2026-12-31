@@ -21,6 +21,14 @@ const MOTIONS: Record<string, [Motion, Motion]> = {
   PageDown: ['pageDown', 'pageDown'],
 };
 
+/** Alt with these keys: the ends of a table row and column, Shift or not. */
+const TABLE_ENDS: Record<string, Motion> = {
+  Home: 'rowStart',
+  End: 'rowEnd',
+  PageUp: 'columnStart',
+  PageDown: 'columnEnd',
+};
+
 /** Block selection extended from the keyboard (Ctrl+Shift+F8 then the arrows): the motion. */
 export function blockMotion(k: KeyPress): Motion | null {
   const m = MOTIONS[k.key];
@@ -33,15 +41,19 @@ export function blockMotion(k: KeyPress): Motion | null {
  */
 export function keyToCommand(k: KeyPress): EditCommand | null {
   const m = MOTIONS[k.key];
-  // Alt+Shift+arrows are outline commands (registry), not caret motions.
-  if (m && k.alt && k.shift) return null;
+  // Other keys with Alt, and Ctrl+PageUp / PageDown, are commands (registry), not caret motions.
+  if (k.alt) {
+    const end = k.ctrl ? undefined : TABLE_ENDS[k.key];
+    return end ? { cmd: 'move', motion: end, extend: false } : null;
+  }
+  if (k.ctrl && !k.shift && k.key.startsWith('Page')) return null;
   if (m) return { cmd: 'move', motion: k.ctrl ? m[1] : m[0], extend: k.shift };
-  if (k.alt) return null;
   switch (k.key) {
     // Ctrl+Backspace / Ctrl+Delete delete a word.
     case 'Backspace':
       return { cmd: k.ctrl ? 'deleteWordBackward' : 'deleteBackward' };
     case 'Delete':
+      if (k.shift && !k.ctrl) return null; // Shift+Delete = Cut (registry)
       return { cmd: k.ctrl ? 'deleteWordForward' : 'deleteForward' };
     case 'Enter':
       if (k.ctrl) return null; // Ctrl+Enter = page break (registry)

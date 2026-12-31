@@ -13,6 +13,7 @@ import type {
 } from '@blueoffice/platform';
 import { CLIP_MIME, inTextBox, ownForm } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
+import { ExtendSelection } from './extendSelection';
 import type { DocShapeTool } from './shapeFormat/catalog';
 import { keyOf } from './DocSelectionPane';
 import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
@@ -137,6 +138,9 @@ export type DrawTool =
   | 'borderSampler'
   | 'link'
   | 'select';
+
+/** Bytes of an object in the index text (U+FFFC in UTF-8). */
+const PICTURE_LEN = 3;
 
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
@@ -412,6 +416,16 @@ export class DocController {
     return p;
   }
 
+  /** A picture put in by hand stays selected, with its tools at hand. */
+  async insertPicture(bytes: Uint8Array, name: string): Promise<void> {
+    await this.atomic(async (s) => {
+      const at = (await s.insertImage(bytes, name))?.selection.focus;
+      if (!at?.o) return;
+      const start = { p: at.p, o: at.o - PICTURE_LEN };
+      await s.run({ cmd: 'selectDrawing', selection: { anchor: start, focus: at } });
+    });
+  }
+
   private async insertImageNow(bytes: Uint8Array, name: string): Promise<EditResult | null> {
     try {
       return this.apply(await this.engine.insertImage(bytes, name));
@@ -482,6 +496,15 @@ export class DocController {
   private blockDrag = false;
   /** Ctrl+Shift+F8 pressed: the arrows extend a block selection from the caret. */
   private blockKeys = false;
+
+  /** F8: the selection is extended by the caret keys, a click or a typed character. */
+  readonly extending = new ExtendSelection((on) => this.onExtending?.(on));
+  onExtending: ((on: boolean) => void) | null = null;
+
+  /** F8 (`grow`) and Shift+F8. */
+  extendSelection(grow: boolean): Promise<void> {
+    return this.atomic((s) => (grow ? this.extending.grow(s) : this.extending.shrink(s)));
+  }
 
   /** Start a block selection at the caret, extended with the arrow keys (Ctrl+Shift+F8). */
   startBlockSelection(): void {
@@ -1180,7 +1203,7 @@ export class DocController {
         page: e.page,
         x: e.x,
         y: e.y,
-        extend: e.shift,
+        extend: e.shift || this.extending.on,
         count: e.count,
       }).then((r) => {
         // A double click on an equation (the engine selects it) opens the equation dialog.
@@ -1255,6 +1278,10 @@ export class DocController {
   input(e: ImeEvent): void {
     switch (e.type) {
       case 'insert':
+        if (this.extending.on && e.text.length === 1) {
+          void this.atomic((s) => this.extending.reach(s, e.text));
+          break;
+        }
         void this.run({ cmd: 'insertText', text: e.text });
         break;
       case 'key': {
@@ -1273,7 +1300,15 @@ export class DocController {
             break;
           }
         }
+        if (this.extending.on && e.key === 'Escape') {
+          this.extending.end();
+          break;
+        }
         const c = keyToCommand(e);
+        if (this.extending.on && c) {
+          if (c.cmd === 'move') c.extend = true;
+          else this.extending.end();
+        }
         if (c?.cmd === 'move' && (c.motion === 'pageDown' || c.motion === 'pageUp')) {
           void this.moveScreen(c.motion === 'pageDown', !!c.extend);
           break;

@@ -190,7 +190,7 @@ export function TablePenControls({
 }
 
 /** Lines of the ready-made pens: a row of Border Styles each. */
-const PRESET_LINES: [style: string, size: number][] = [
+export const PRESET_LINES: [style: string, size: number][] = [
   ['single', 4],
   ['single', 12],
   ['single', 18],

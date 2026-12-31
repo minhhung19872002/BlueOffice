@@ -216,7 +216,16 @@ describe('a copy of another window', () => {
         writeHtml: async () => {},
         writeItems: async (i: ClipboardItems) => void written.push(i),
       } as unknown as ClipboardAccess;
-      const c = new DocController(engine, { refresh: () => {}, setSelection: () => {} }, clipboard);
+      const c = new DocController(
+        engine,
+        { refresh: () => {}, setSelection: () => {} },
+        clipboard,
+        () => {},
+        (e) => {
+          throw e;
+        },
+      );
+      c.history = new ClipboardHistory(memoryStorage());
       await c.copy();
       expect(written).toHaveLength(1);
       expect(!!written[0]?.html).toBe(!object);

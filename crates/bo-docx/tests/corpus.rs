@@ -381,17 +381,33 @@ fn special_notes_are_named_in_the_settings() {
         let mut all = parts(&write_docx(doc).unwrap());
         String::from_utf8(all.remove("/word/settings.xml").unwrap()).unwrap()
     };
-    let named = r#"<w:footnotePr><w:numFmt w:val="lowerRoman"/><w:footnote w:id="-1"/><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>"#;
+    let named = r#"<w:numFmt w:val="lowerRoman"/><w:footnote w:id="-1"/><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>"#;
     // A new document: notes from 2, as in the file, leave 1 to the notice.
     let mut doc = read_docx(&file).unwrap();
     doc.source = None;
+    // Only the format of the numbers: the file also has a place and a restart of its own.
+    doc.footnote_pr = bo_model::NoteProps::default();
     doc.footnote_pr.fmt = Some(bo_model::NumFormat::parse("lowerRoman"));
     let first = *doc.footnotes.keys().next().unwrap();
     assert!(first > 1);
     doc.endnotes.insert(1, doc.footnotes[&first].clone());
+    // A note no text refers to is not written.
+    let mark = bo_model::Run {
+        content: vec![RunContent::EndnoteRef(1)],
+        ..Default::default()
+    };
+    doc.sections[0]
+        .blocks
+        .push(Block::Paragraph(bo_model::Paragraph::new(
+            bo_model::ParaProps::default(),
+            vec![mark],
+        )));
     let xml = settings(&doc);
     let ends = r#"<w:endnotePr><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr>"#;
-    assert!(xml.contains(&format!("{named}{ends}")), "{xml}");
+    assert!(
+        xml.contains(&format!("<w:footnotePr>{named}{ends}")),
+        "{xml}"
+    );
     // Notes changed in a file that names others: the names follow the part written anew.
     let other = with_part(&file, "/word/settings.xml", |x| {
         let from = x.find("<w:footnotePr>").unwrap();
@@ -403,9 +419,8 @@ fn special_notes_are_named_in_the_settings() {
         )
     });
     let mut doc = read_docx(&other).unwrap();
-    let last = doc.footnotes[&first].clone();
-    let next = doc.footnotes.keys().max().unwrap() + 1;
-    doc.footnotes.insert(next, last);
+    let more = doc.footnotes[&first].clone();
+    doc.footnotes.entry(first).or_default().extend(more);
     let xml = settings(&doc);
     assert_eq!(xml.matches("<w:footnotePr>").count(), 1);
     assert!(xml.contains(named), "{xml}");
@@ -413,8 +428,8 @@ fn special_notes_are_named_in_the_settings() {
 
 /// The package with the text of one part changed.
 fn with_part(file: &[u8], name: &str, change: impl Fn(&str) -> String) -> Vec<u8> {
-    let mut pkg = Package::read(file, &Limits::default()).unwrap();
-    let old = String::from_utf8(pkg.part(name).unwrap().data.clone()).unwrap();
+    let mut pkg = Package::read(file, &Limits::default()).expect("package");
+    let old = String::from_utf8(pkg.part(name).expect("part").data.clone()).expect("text");
     pkg.put_part(name, change(&old).into_bytes());
-    pkg.write().unwrap()
+    pkg.write().expect("written")
 }

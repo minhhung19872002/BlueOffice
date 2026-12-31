@@ -1923,6 +1923,7 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
 17. **Độ cao của chỉ số trên, dưới** (25 phông × 12/24/36 pt): 0,34 em và 0,085 em, nhưng không quá độ dời phông tự ghi (`OS/2`): Cambria, Georgia,
    Century, Book Antiqua, Palatino Linotype chỉ nâng 0,25–0,28 em. Chưa khớp: Garamond (bản đối chiếu nâng 0,35 dù phông ghi 0,23), Segoe UI và
    Ebrima (0,38–0,41), cỡ chữ nhỏ của Garamond, Palatino, Sylfaen, Impact (0,53–0,60 thay vì 0,65).
+18. **Ảnh GIF, BMP, TIFF khi xuất PDF**: trước đây ra ô xám (gồm cả dấu đầu dòng bằng hình); nay ghi điểm ảnh, trên màn hình vốn đã đúng.
 
 Bộ mới thứ tám chưa từng dùng để sửa (16 tệp do chính bản đối chiếu ghi, kiểu thông báo hành chính, 4.162 dòng): 97,07 % dòng khớp cả chữ lẫn trang,
 16/16 tệp đúng số trang trước khi sửa mục 13–16.

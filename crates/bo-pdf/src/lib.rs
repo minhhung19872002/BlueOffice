@@ -1489,7 +1489,22 @@ fn load_image(data: &[u8]) -> Option<ImageData> {
     if data.starts_with(b"\x89PNG") {
         return decode_png(data);
     }
-    None
+    // GIF, BMP and TIFF pictures have no filter of their own in PDF: their samples are written.
+    let d = bo_raster::picfx::decode_rgba(data)?;
+    let mut rgb = Vec::with_capacity(d.pixels.len() / 4 * 3);
+    let mut alpha = Vec::with_capacity(d.pixels.len() / 4);
+    for px in d.pixels.chunks_exact(4) {
+        rgb.extend_from_slice(&px[..3]);
+        alpha.push(px[3]);
+    }
+    let clear = alpha.iter().any(|&a| a < 255);
+    Some(ImageData::Raw {
+        rgb,
+        gray: false,
+        alpha: clear.then_some(alpha),
+        width: d.width,
+        height: d.height,
+    })
 }
 
 fn write_image(pdf: &mut Pdf, alloc: &mut dyn FnMut() -> Ref, id: Ref, img: &ImageData) {
@@ -1833,6 +1848,30 @@ mod tests {
         assert!(s.contains("/SMask"));
         assert!(s.contains("/ca 0.5"));
         assert!(s.trim_end().ends_with("%%EOF"));
+    }
+
+    /// A picture that is neither PNG nor JPEG is written as its samples, not left out.
+    #[test]
+    fn a_bitmap_picture_is_written_as_samples() {
+        // BMP file: 2 × 1 pixels of 24 bits (blue, green, red), padded to four bytes.
+        let mut bmp = b"BM".to_vec();
+        for v in [62u32, 0, 54, 40, 2, 1, 1 | 24 << 16, 0, 8, 0, 0, 0, 0] {
+            bmp.extend(v.to_le_bytes());
+        }
+        bmp.extend([0, 0, 255, 255, 0, 0, 0, 0]);
+        let Some(ImageData::Raw {
+            rgb,
+            gray,
+            alpha,
+            width,
+            height,
+        }) = load_image(&bmp)
+        else {
+            panic!("not read");
+        };
+        assert_eq!(rgb, [255, 0, 0, 0, 0, 255]);
+        assert_eq!((gray, alpha, width, height), (false, None, 2, 1));
+        assert!(load_image(b"no picture").is_none());
     }
 
     #[test]

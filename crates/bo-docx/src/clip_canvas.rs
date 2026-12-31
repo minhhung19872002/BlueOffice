@@ -39,6 +39,11 @@ fn num(el: Option<&XmlElement>, attr: &str) -> Option<i64> {
     el?.attr(attr)?.parse().ok()
 }
 
+/// The properties `own`, then those `below` it.
+fn nearest<'e>(own: Option<&'e XmlElement>, below: &[&'e XmlElement]) -> Vec<&'e XmlElement> {
+    own.into_iter().chain(below.iter().copied()).collect()
+}
+
 /// The names §17.18.97 ST_ThemeColor gives the colours of §20.1.10.54.
 fn theme_name(scheme: &str) -> Option<&'static str> {
     Some(match scheme {
@@ -273,19 +278,25 @@ impl Look<'_> {
         };
         let _ = write!(out, "<w:jc w:val=\"{jc}\"/>");
         let below: Vec<&XmlElement> = props.iter().filter_map(|p| kid(p, "defRPr")).collect();
-        let of = |r: Option<&XmlElement>| -> Vec<&XmlElement> {
-            r.into_iter().chain(below.iter().copied()).collect()
-        };
-        let mark = self.run(&of(kid(p, "endParaRPr")), font);
+        let mark = self.run(&nearest(kid(p, "endParaRPr"), &below), font);
         let _ = write!(out, "<w:rPr>{mark}</w:rPr></w:pPr>");
         for r in p.elements() {
-            let props = self.run(&of(kid(r, "rPr")), font);
+            let props = self.run(&nearest(kid(r, "rPr"), &below), font);
             match r.local() {
                 "r" | "fld" => {
                     let text = kid(r, "t").map(XmlElement::text).unwrap_or_default();
+                    // §21.1.2.3.5 hlinkClick: the reader left only addresses on the web.
+                    let link = kid(r, "rPr")
+                        .and_then(|p| kid(p, "hlinkClick"))
+                        .and_then(|h| h.attr("r:id"))
+                        .filter(|id| !id.is_empty());
+                    let (open, close) = link.map_or_else(Default::default, |id| {
+                        let open = format!("<w:hyperlink r:id=\"{}\">", esc(id));
+                        (open, "</w:hyperlink>")
+                    });
                     let _ = write!(
                         out,
-                        "<w:r><w:rPr>{props}</w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+                        "{open}<w:r><w:rPr>{props}</w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>{close}",
                         esc(&text)
                     );
                 }
@@ -342,7 +353,7 @@ impl Look<'_> {
             let font = font.filter(|f| f.elements().next().is_some());
             let text = self.paragraphs(&body, font.as_ref());
             let xml = format!(
-                "<w:txbxContent xmlns:w=\"{W_NS}\" xmlns:m=\"{M_NS}\">{text}</w:txbxContent>"
+                "<w:txbxContent xmlns:w=\"{W_NS}\" xmlns:m=\"{M_NS}\" xmlns:r=\"{R_NS}\">{text}</w:txbxContent>"
             );
             if let Ok(mut t) = bo_drawingml::dom::parse(xml.as_bytes(), "/text.xml") {
                 t.attrs.clear();
@@ -666,4 +677,192 @@ fn package(canvas: &Canvas, body: &str, lists: &[String]) -> Option<Document> {
         .ok()?;
     pkg.set_relationships("/word/document.xml", &rels);
     crate::read_docx(&pkg.write().ok()?).ok()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use bo_model::{Block, Image, Paragraph, RunContent};
+
+    const FRAME: &str = r#"<a:spPr><a:xfrm><a:off x="X" y="Y"/><a:ext cx="900000" cy="450000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></a:spPr>"#;
+
+    fn sp(at: (i64, i64), text: &str) -> String {
+        let frame = FRAME
+            .replace('X', &at.0.to_string())
+            .replace('Y', &at.1.to_string());
+        format!(
+            r#"<a:sp><a:nvSpPr><a:cNvPr id="2" name="Box 1" descr="d"/><a:cNvSpPr/></a:nvSpPr>{frame}<a:txSp><a:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/>{text}</a:txBody><a:useSpRect/></a:txSp></a:sp>"#
+        )
+    }
+
+    fn canvas(items: &[String]) -> Canvas {
+        let one = |x: &String| {
+            let end = x.find('>').unwrap();
+            let xml = format!(
+                "{} xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\" xmlns:m=\"{M_NS}\"{}",
+                &x[..end],
+                &x[end..]
+            );
+            let mut el = bo_drawingml::dom::parse(xml.as_bytes(), "x").unwrap();
+            el.attrs.clear();
+            el
+        };
+        Canvas {
+            items: items.iter().map(one).collect(),
+            ..Canvas::default()
+        }
+    }
+
+    fn read(items: &[String]) -> Document {
+        document_of_canvas(&canvas(items), 5_943_600).unwrap()
+    }
+
+    fn images(doc: &Document) -> Vec<&Image> {
+        let mut out = Vec::new();
+        for b in &doc.sections[0].blocks {
+            let Block::Paragraph(p) = b else { continue };
+            for c in p.runs.iter().flat_map(|r| &r.content) {
+                if let RunContent::Image(i) = c {
+                    out.push(&**i);
+                }
+            }
+        }
+        out
+    }
+
+    fn text(i: &Image) -> Vec<&Paragraph> {
+        let blocks = i.shape.as_ref().unwrap().text.as_ref().unwrap();
+        (blocks.iter())
+            .filter_map(|b| match b {
+                Block::Paragraph(p) => Some(p),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // source: measured with copies of own decks pasted by the reference: a shape floats at its
+    // distance from the corner of the copy, in its size.
+    #[test]
+    fn shapes_float_where_they_were_with_their_text() {
+        let t = r#"<a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="2400" b="1" i="1" u="sng"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><a:t>Đậm &amp; đỏ</a:t></a:r></a:p>"#;
+        let doc = read(&[
+            sp((1_000_000, 500_000), t),
+            sp((3_000_000, 700_000), "<a:p/>"),
+        ]);
+        let all = images(&doc);
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|i| i.shape.is_some()));
+        assert_eq!((all[0].width.0, all[0].height.0), (900_000, 450_000));
+        let p = text(all[0]);
+        assert_eq!(p[0].plain_text(), "Đậm & đỏ");
+        let r = &p[0].runs[0].props;
+        assert_eq!((r.bold, r.italic), (Some(true), Some(true)));
+    }
+
+    // §21.1.2.4 buChar, buAutoNum; §21.1.2.3.5 hlinkClick.
+    #[test]
+    fn lists_and_links_of_a_text_stay() {
+        let t = r#"<a:p><a:pPr marL="342900" indent="-342900"><a:buChar char="•"/></a:pPr><a:r><a:rPr/><a:t>one</a:t></a:r></a:p><a:p><a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:rPr><a:hlinkClick r:id="rId1"/></a:rPr><a:t>two</a:t></a:r></a:p>"#;
+        let mut c = canvas(&[sp((0, 0), t)]);
+        c.rels.push(Relationship {
+            id: "rId1".into(),
+            rel_type: format!("{R_NS}/hyperlink"),
+            target: "https://example.com/".into(),
+            mode: TargetMode::External,
+        });
+        let doc = document_of_canvas(&c, 5_943_600).unwrap();
+        let all = images(&doc);
+        let p = text(all[0]);
+        assert_eq!(p.len(), 2);
+        assert!(p.iter().all(|p| p.props.num.is_some()));
+        assert_ne!(p[0].props.num, p[1].props.num);
+        assert_eq!(p[1].plain_text(), "two");
+        assert_eq!(
+            p[1].runs[0].props.link.as_deref(),
+            Some("https://example.com/")
+        );
+    }
+
+    // §22.1.2.77 oMath in the text of a shape ([MS-ODRAWXML] a14:m).
+    #[test]
+    fn an_equation_stays_one() {
+        let t = r#"<a:p><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a:p>"#;
+        let doc = read(&[sp((0, 0), t)]);
+        let all = images(&doc);
+        let p = text(all[0]);
+        assert!(
+            (p[0].runs.iter().flat_map(|r| &r.content))
+                .any(|c| matches!(c, RunContent::Markup(m) if m.xml.contains("oMath"))),
+            "{:?}",
+            p[0]
+        );
+    }
+
+    // §21.1.3.13 tbl: gridSpan with hMerge, rowSpan with vMerge.
+    #[test]
+    fn a_table_becomes_a_table() {
+        let cell = |a: &str, t: &str| {
+            format!(
+                "<a:tc{a}><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{t}</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>"
+            )
+        };
+        let rows = format!(
+            "<a:tr h=\"370840\">{}{}{}</a:tr><a:tr h=\"370840\">{}{}{}</a:tr>",
+            cell(" gridSpan=\"2\"", "wide"),
+            cell(" hMerge=\"1\"", ""),
+            cell(" rowSpan=\"2\"", "high"),
+            cell("", "b1"),
+            cell("", "b2"),
+            cell(" vMerge=\"1\"", ""),
+        );
+        let col = "<a:gridCol w=\"1270000\"/>".repeat(3);
+        let frame = format!(
+            r#"<a:graphicFrame><a:nvGraphicFramePr><a:cNvPr id="4" name="T"/><a:cNvGraphicFramePr/></a:nvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid>{col}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic><a:xfrm><a:off x="0" y="0"/><a:ext cx="3810000" cy="741680"/></a:xfrm></a:graphicFrame>"#
+        );
+        let doc = read(&[frame]);
+        let Some(Block::Table(t)) = doc.sections[0].blocks.first() else {
+            panic!("no table");
+        };
+        let of = |r: usize| -> Vec<String> {
+            let text = |b: &Block| match b {
+                Block::Paragraph(p) => p.plain_text(),
+                _ => String::new(),
+            };
+            (t.rows[r].cells.iter())
+                .map(|c| c.blocks.iter().map(text).collect())
+                .collect()
+        };
+        assert_eq!(of(0), ["wide", "high"]);
+        assert_eq!(of(1), ["b1", "b2", ""]);
+    }
+
+    #[test]
+    fn links_and_equations_in_a_group_keep_their_text() {
+        let t = r#"<a:p><a:r><a:rPr><a:hlinkClick r:id="rId1"/></a:rPr><a:t>linked</a:t></a:r><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></a:p>"#;
+        let g = format!(
+            r#"<a:grpSp><a:nvGrpSpPr><a:cNvPr id="5" name="G"/><a:cNvGrpSpPr/></a:nvGrpSpPr><a:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900000" cy="450000"/><a:chOff x="0" y="0"/><a:chExt cx="900000" cy="450000"/></a:xfrm></a:grpSpPr>{}</a:grpSp>"#,
+            sp((0, 0), t)
+        );
+        let mut c = canvas(&[g]);
+        c.rels.push(Relationship {
+            id: "rId1".into(),
+            rel_type: format!("{R_NS}/hyperlink"),
+            target: "https://example.com/".into(),
+            mode: TargetMode::External,
+        });
+        let doc = document_of_canvas(&c, 5_943_600).unwrap();
+        let all = images(&doc);
+        assert_eq!(all.len(), 1);
+        let media = String::from_utf8_lossy(&doc.media[&all[0].media]).into_owned();
+        assert!(media.contains("linked") && media.contains("x+1"), "{media}");
+    }
+
+    #[test]
+    fn nothing_gives_no_document() {
+        assert!(document_of_canvas(&Canvas::default(), 5_943_600).is_none());
+        // Neither does a shape without a place.
+        let c = canvas(&["<a:sp><a:spPr/></a:sp>".to_owned()]);
+        assert!(document_of_canvas(&c, 5_943_600).is_none());
+    }
 }

@@ -4,6 +4,7 @@
 // Tests may unwrap: a panic is a test failure.
 #![allow(clippy::unwrap_used)]
 
+use bo_engine::slide_edit::SlideCommand;
 use bo_engine::Engine;
 use bo_model::{Block, Document, RunContent};
 use bo_opc::{Limits, Package, TargetMode};
@@ -265,4 +266,169 @@ fn a_payload_of_nonsense_makes_no_broken_file() {
             assert_eq!(faults(&saved), Vec::<String>::new(), "{n}");
         }
     }
+}
+
+fn deck(name: &str) -> Engine {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/corpus/slide/");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(
+        &std::fs::read(format!("{dir}{name}.pptx")).unwrap(),
+        "a.pptx",
+    )
+    .unwrap();
+    e
+}
+
+fn slide(e: &mut Engine, c: SlideCommand) -> bo_engine::slide_edit::SlideEditResult {
+    let r = e.slide_command(c).unwrap();
+    assert_eq!(r.error, None);
+    r
+}
+
+/// The first slide of a deck as the drawing office programs share, base64.
+fn drawing_of(name: &str) -> String {
+    let mut e = deck(name);
+    slide(&mut e, SlideCommand::SelectAll);
+    let r = slide(&mut e, SlideCommand::Copy);
+    r.clipboard.unwrap().drawing.expect(name)
+}
+
+fn read_drawing(base64: &str) -> bo_drawingml::clipboard::Canvas {
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, base64);
+    bo_drawingml::clipboard::read_canvas(&bytes.unwrap()).unwrap()
+}
+
+/// The texts (§21.1.2.3.11 t) of a drawing.
+fn texts(el: &bo_model::slide::XmlElement, out: &mut Vec<String>) {
+    if matches!(el.name.as_str(), "a:t" | "m:t") {
+        out.push(el.text());
+    }
+    // A picture for programs that do not know the first choice says it again.
+    for c in el.elements().filter(|c| c.local() != "Fallback") {
+        texts(c, out);
+    }
+}
+
+/// What another program copied from a slide comes into a document as what it is, with all its
+/// text, is saved whole, and goes on from there into a deck.
+#[test]
+fn the_shapes_of_ten_decks_come_into_a_document_and_leave_it() {
+    let mut wrong = Vec::new();
+    for name in [
+        "slide-shapes-presets",
+        "slide-shapes-groups",
+        "slide-text-bullets",
+        "slide-tables-merge",
+        "slide-charts-column",
+        "slide-smartart-process",
+        "slide-images-crop",
+        "slide-equation",
+        "slide-media-video",
+        "slide-anim-fly-wipe",
+    ] {
+        let drawing = drawing_of(name);
+        let canvas = read_drawing(&drawing);
+        let mut want: BTreeMap<&str, usize> = BTreeMap::new();
+        for i in &canvas.items {
+            let kind = match i.local() {
+                "pic" => "picture",
+                "grpSp" => "group",
+                "graphicFrame" => {
+                    let mut uri = String::new();
+                    for g in i.elements().filter(|g| g.local() == "graphic") {
+                        for d in g.elements() {
+                            uri = d.attr("uri").unwrap_or_default().to_owned();
+                        }
+                    }
+                    match uri.rsplit('/').next().unwrap() {
+                        "chart" => "chart",
+                        "diagram" => "diagram",
+                        _ => "table",
+                    }
+                }
+                _ => "shape",
+            };
+            *want.entry(kind).or_default() += 1;
+        }
+        let mut to = blank();
+        let forms = cmd(&mut to, &json!({"cmd":"clipForms","drawing":drawing}));
+        assert_ne!(forms["clip"]["internal"], "", "{name}");
+        paste(&mut to, &forms["clip"], None);
+        let saved = to.save_docx().unwrap();
+        wrong.extend(faults(&saved).iter().map(|f| format!("{name}: {f}")));
+        let is = content(opened(&saved).document().unwrap());
+        for (k, n) in &want {
+            let got = is.get(k).copied().unwrap_or(0);
+            if got != *n {
+                wrong.push(format!("{name}: {k} {n} -> {got} ({is:?})"));
+            }
+        }
+        let pkg = Package::read(&saved, &Limits::default()).unwrap();
+        let all: String = (pkg.parts().iter())
+            .filter(|p| p.name.ends_with(".xml"))
+            .map(|p| String::from_utf8_lossy(&p.data).into_owned())
+            .collect();
+        let mut said = Vec::new();
+        for i in &canvas.items {
+            texts(i, &mut said);
+        }
+        for t in said.iter().filter(|t| !t.trim().is_empty()) {
+            if !all.contains(&bo_opc::xml::escape(t)[..]) {
+                wrong.push(format!("{name}: the text {t:?} is gone"));
+            }
+        }
+        // And out of the document again.
+        let clip = copy_all(&mut to);
+        let out = cmd(
+            &mut to,
+            &json!({"cmd":"clipForms","internal":clip["internal"]}),
+        );
+        let Some(out) = out["clip"]["drawing"].as_str() else {
+            if !want.contains_key("table") {
+                wrong.push(format!("{name}: nothing goes out"));
+            }
+            continue;
+        };
+        let back = read_drawing(out);
+        if back.items.len() != canvas.items.len() {
+            let n = (canvas.items.len(), back.items.len());
+            wrong.push(format!("{name}: {n:?} objects go out"));
+        }
+        let mut b = deck("slide-text-bullets");
+        let before = b.presentation().unwrap().slides[0].data.shapes.len();
+        slide(
+            &mut b,
+            SlideCommand::TakeDrawing {
+                drawing: out.to_owned(),
+            },
+        );
+        slide(&mut b, SlideCommand::Paste { keep_source: false });
+        let shapes = &b.presentation().unwrap().slides[0].data.shapes;
+        if shapes.len() - before != back.items.len() {
+            let n = shapes.len() - before;
+            wrong.push(format!("{name}: {n} shapes come into a deck"));
+        }
+        let live = |k: &str| want.get(k).copied().unwrap_or(0);
+        let frames = (shapes[before..].iter())
+            .filter(|s| matches!(s, bo_model::slide::ShapeNode::Frame(_)))
+            .count();
+        if frames != live("chart") + live("diagram") {
+            wrong.push(format!("{name}: {frames} charts and diagrams stay live"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A copy with text in it has no drawing: the drawing would win over the text elsewhere.
+#[test]
+fn text_beside_a_chart_is_not_lost_to_a_drawing() {
+    let mut e = opened(&corpus("r13-23-bieu-do.docx"));
+    let clip = copy_all(&mut e);
+    assert!(!clip["text"].as_str().unwrap().trim().is_empty());
+    let forms = cmd(
+        &mut e,
+        &json!({"cmd":"clipForms","internal":clip["internal"]}),
+    );
+    assert!(forms["clip"].get("drawing").is_none());
+    assert!(forms["clip"]["rtf"].is_string());
 }

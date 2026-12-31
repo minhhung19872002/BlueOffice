@@ -129,8 +129,7 @@ fn shape(el: &XmlElement) -> Option<XmlElement> {
             "p:spPr" => out.child(renamed(c, "a:spPr")),
             "p:blipFill" => out.child(renamed(c, "a:blipFill")),
             // §20.1.2.2.41 txSp: the text in the box of the shape itself.
-            "p:txBody" => out,
-            "p:style" => out,
+            "p:txBody" | "p:style" => out,
             _ => continue,
         };
         // The order is that of a slide but for the text, which comes before the style there.

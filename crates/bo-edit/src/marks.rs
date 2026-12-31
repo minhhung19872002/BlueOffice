@@ -601,18 +601,16 @@ impl Session {
                         (RunContent::CommentStart(id), _) => {
                             open.insert(format!("c{id}"), (0, true));
                         }
-                        (RunContent::CommentEnd(id), _) => {
-                            if whole(open.remove(&format!("c{id}"))) {
-                                comments.insert(*id);
-                            }
+                        (RunContent::CommentEnd(id), _)
+                            if whole(open.remove(&format!("c{id}"))) =>
+                        {
+                            comments.insert(*id);
                         }
                         (_, Some((id, Some(_)))) => {
                             open.insert(format!("b{id}"), (0, true));
                         }
-                        (_, Some((id, None))) => {
-                            if whole(open.remove(&format!("b{id}"))) {
-                                bookmarks.insert(id.to_owned());
-                            }
+                        (_, Some((id, None))) if whole(open.remove(&format!("b{id}"))) => {
+                            bookmarks.insert(id.to_owned());
                         }
                         _ => {}
                     }

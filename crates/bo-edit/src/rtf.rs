@@ -67,7 +67,7 @@ pub fn from_clip(
     let mut groups = HashMap::new();
     let mut objects = to_draw(&doc, &blocks, true);
     each_aside(&mut doc.clone(), &mut |_, b| {
-        objects.extend(to_draw(&doc, b, true))
+        objects.extend(to_draw(&doc, b, true));
     });
     if !objects.is_empty() {
         let mut drawn = draw(&doc, &objects);

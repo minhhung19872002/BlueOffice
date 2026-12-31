@@ -263,6 +263,37 @@ pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
+/// Largest PNG picture taken into a document (pixels), and the bytes it may unpack to.
+const MAX_PNG: u64 = 200_000_000;
+const MAX_PNG_BYTES: usize = 800_000_000;
+
+/// Room for the pixels of the PNG picture `reader` stands on. A few bytes can declare a picture
+/// of gigabytes (PNG specification, §11.2.2 IHDR), and memory that cannot be had ends the
+/// program.
+pub(crate) fn png_room<R: std::io::BufRead + std::io::Seek>(
+    reader: &png::Reader<R>,
+) -> Result<Vec<u8>, String> {
+    let (w, h) = reader.info().size();
+    let size = reader.output_buffer_size().filter(|n| *n <= MAX_PNG_BYTES);
+    if u64::from(w) * u64::from(h) > MAX_PNG {
+        return Err("the picture is too large".into());
+    }
+    Ok(vec![0; size.ok_or("the picture is too large")?])
+}
+
+/// A PNG picture of a few bytes that says it has 65 500 × 65 500 pixels.
+#[cfg(test)]
+pub(crate) fn huge_png() -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, 65_500, 65_500);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        let _ = e.write_header().expect("header");
+    }
+    out
+}
+
 /// A picture to place: JPEG or PNG file bytes.
 #[derive(Debug, Clone, Copy)]
 pub struct NewImage<'a>(pub &'a [u8]);
@@ -1218,12 +1249,12 @@ impl PdfDocument {
         }
         let dec = png::Decoder::new(std::io::Cursor::new(b));
         let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
-        let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG size")?];
+        let mut buf = png_room(&reader)?;
         let frame = reader
             .next_frame(&mut buf)
             .map_err(|e| format!("PNG: {e}"))?;
         let (w, h) = (frame.width as usize, frame.height as usize);
-        if w == 0 || h == 0 || w * h > 1 << 28 {
+        if w == 0 || h == 0 {
             return Err("PNG size".into());
         }
         let data = &buf[..frame.buffer_size()];

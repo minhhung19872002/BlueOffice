@@ -108,6 +108,7 @@ mod security10;
 mod sfnt;
 mod shapes11;
 mod sigappear;
+mod sizes41;
 mod sound36;
 mod source;
 mod stamps12;

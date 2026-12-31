@@ -103,6 +103,8 @@ interface Found {
   png?: string;
   xml?: string;
   document?: string;
+  drawing?: string;
+  slides?: string;
   own?: ClipboardOwn[];
 }
 
@@ -133,7 +135,7 @@ export class DesktopClipboard extends BrowserClipboard {
   }
 
   override async writeItems(items: ClipboardItems): Promise<void> {
-    const { text, html, png, rtf, own } = items;
+    const { text, html, png, rtf, drawing, slides, own } = items;
     try {
       await this.call('clipboard_write', {
         content: {
@@ -141,6 +143,8 @@ export class DesktopClipboard extends BrowserClipboard {
           html,
           png: png && toBase64(png),
           rtf: rtf && toBase64(rtf),
+          drawing: drawing && toBase64(drawing),
+          slides: slides && toBase64(slides),
           own: own ?? [],
         },
       });
@@ -182,6 +186,8 @@ export class DesktopClipboard extends BrowserClipboard {
     if (f.rtf) out.rtf = fromBase64(f.rtf);
     if (f.xml) out.xml = fromBase64(f.xml);
     if (f.document) out.document = fromBase64(f.document);
+    if (f.drawing) out.drawing = fromBase64(f.drawing);
+    if (f.slides) out.slides = fromBase64(f.slides);
     if (f.own?.length) out.own = f.own;
     return out;
   }

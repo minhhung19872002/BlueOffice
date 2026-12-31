@@ -814,6 +814,12 @@ impl<'a> Page<'a> {
         own().or_else(drawn)
     }
 
+    /// The package of the chart or diagram `i`, where it can stand.
+    fn package(&self, i: &Image) -> Option<std::sync::Arc<Vec<u8>>> {
+        let d = self.drawn?.get(&bo_model::fingerprint(i))?;
+        (d.package.clone()).filter(|p| !self.in_code && p.len() <= MAX_PACKAGE)
+    }
+
     /// A picture as data of the page itself, when browsers can show its kind, else the one that
     /// was drawn for it.
     fn picture(&mut self, i: &Image, out: &mut String) {
@@ -830,7 +836,23 @@ impl<'a> Page<'a> {
         let mut shape = String::new();
         // Not in a comment of its own there: the code of a field.
         let floats = i.anchor.as_ref().filter(|_| !self.in_code);
-        if let Some(style) = floats
+        if let Some(p) = self.package(i) {
+            // The chart or diagram itself (ECMA-376 Part 4, §19.2.2.6 gfxdata). Word processors
+            // show nothing for a package they do not take.
+            let style = floats.map_or_else(
+                || format!("width:{:.2}pt;height:{:.2}pt", pt(i.width), pt(i.height)),
+                |a| float_style(a, (i.width, i.height), (i.width, i.height)),
+            );
+            let wrap = floats.map(wrap_of).unwrap_or_default();
+            self.floats += 1;
+            let n = self.floats;
+            out.push_str(&format!(
+                "<!--[if gte vml 1]><v:shape id=\"bo_{n}\" type=\"#_x0000_t75\" alt=\"{}\" style=\"{style};visibility:visible\" o:gfxdata=\"{}\"><v:imagedata src=\"{data}\"/>{wrap}</v:shape><![endif]--><![if !vml]>",
+                esc(&i.description),
+                gfxdata(&p),
+            ));
+            shape = format!(" v:shapes=\"bo_{n}\"");
+        } else if let Some(style) = floats
             .filter(|_| data.len() <= MAX_FLOAT)
             .map(|a| float_style(a, (i.width, i.height), (width, height)))
         {
@@ -999,6 +1021,29 @@ const MAX_FLOAT: usize = 8 << 20;
 /// Highest place in the order of floating pictures, and what those behind the text are lower.
 const Z_TOP: u32 = 1_000_000_000;
 const Z_BELOW: i64 = Z_TOP as i64 + 1;
+
+/// Largest package in a page.
+const MAX_PACKAGE: usize = 8 << 20;
+
+fn pt(v: Emu) -> f64 {
+    v.0 as f64 / 12_700.0
+}
+
+/// A package as the text of an attribute. Word processors take a chart from it only when its
+/// lines have 76 characters and the last one ends like the others (RFC 2045, §6.8).
+fn gfxdata(package: &[u8]) -> String {
+    const END: &str = "&#13;&#10;";
+    let text = STANDARD.encode(package);
+    let mut out = String::with_capacity(text.len() + text.len() / 76 * END.len() + END.len());
+    let mut rest = text.as_str();
+    while !rest.is_empty() {
+        let (line, more) = rest.split_at(rest.len().min(76));
+        out.push_str(line);
+        out.push_str(END);
+        rest = more;
+    }
+    out
+}
 
 /// The order of the objects; those behind the text are below 0.
 fn z_index(a: &Anchor) -> i64 {

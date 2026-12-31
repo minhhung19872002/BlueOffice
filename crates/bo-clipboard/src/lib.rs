@@ -44,6 +44,12 @@ pub struct Forms {
     /// The document a word processor puts there with its copy ("Embed Source"): a compound file
     /// around a package; only read.
     pub document: Option<Vec<u8>>,
+    /// Shapes, pictures, charts and tables as office programs share them: a package with a
+    /// drawing ("Art::GVML ClipFormat").
+    pub drawing: Option<Vec<u8>>,
+    /// Whole slides as presentation programs share them: a small presentation ("PowerPoint 14.0
+    /// Slides Package").
+    pub slides: Option<Vec<u8>>,
     /// Own formats: media type and content.
     pub own: Vec<(String, String)>,
 }
@@ -244,6 +250,8 @@ mod tests {
             dib: None,
             xml: None,
             document: None,
+            drawing: Some(b"PK drawing".to_vec()),
+            slides: Some(b"PK slides".to_vec()),
             own: vec![(mime.into(), "{\"a\":\"ế\"}".into())],
         };
         write(&forms).expect("write");
@@ -251,6 +259,8 @@ mod tests {
         assert_eq!(back.text, forms.text);
         assert!(back.html.is_some_and(|h| h.contains("<p>Tiếng Việt</p>")));
         assert_eq!(back.own, forms.own);
+        assert!(back.drawing.is_some_and(|d| d.starts_with(b"PK drawing")));
+        assert!(back.slides.is_some_and(|d| d.starts_with(b"PK slides")));
         assert!(back.rtf.is_some_and(|r| r.starts_with(b"{\\rtf1 x}")));
         assert!(back.picture.is_some_and(|p| p.starts_with(b"\x89PNG")));
         // A copy without a form leaves none of the one before.

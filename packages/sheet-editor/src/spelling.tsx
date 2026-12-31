@@ -1,7 +1,7 @@
 /**
  * Spelling and grammar in BlueSheet (CORE-SPELL-006): wavy lines under the misspelt words of the
  * text being typed (cell editor and formula bar) with corrections on a right click, and the F7
- * check of every text cell (`ProofWalkDialog`). Checking runs in the engine
+ * check of every text cell (`ProofWalkDialog`). The lines are off until somebody turns them on. Checking runs in the engine
  * (`bo_engine::sheet::spell_cmd`, the BlueDoc checker); corrections of cells are one undoable
  * engine edit. The proofing language is a BlueOffice preference per workbook (SpreadsheetML has
  * no language for cell text), kept by this browser / app.
@@ -61,11 +61,12 @@ export function saveSheetLang(file: string, lang: string): void {
   }
 }
 
+/** Off until somebody turns it on: the reference marks nothing while a cell is typed. */
 function loadOn(): boolean {
   try {
-    return localStorage.getItem(ON_KEY) !== '0';
+    return localStorage.getItem(ON_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 }
 

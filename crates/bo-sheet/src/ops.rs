@@ -712,7 +712,7 @@ pub fn shift_cells(
 pub(crate) fn adjust_formulas_with(
     wb: &mut Workbook,
     changed: &str,
-    adjust: &dyn Fn(&str, Option<&str>) -> Option<String>,
+    adjust: &(dyn Fn(&str, Option<&str>) -> Option<String> + Sync),
 ) {
     let apply = |text: &mut String, host: Option<&str>| {
         if let Some(n) = adjust(text, host) {
@@ -743,7 +743,7 @@ pub(crate) fn adjust_formulas_with(
 /// The part of [`adjust_formulas_with`] for the formulas a sheet holds.
 pub(crate) fn adjust_sheet_formulas(
     ws: &mut Worksheet,
-    adjust: &dyn Fn(&str, Option<&str>) -> Option<String>,
+    adjust: &(dyn Fn(&str, Option<&str>) -> Option<String> + Sync),
 ) {
     let apply = |text: &mut String, host: Option<&str>| {
         if let Some(n) = adjust(text, host) {
@@ -752,11 +752,15 @@ pub(crate) fn adjust_sheet_formulas(
     };
     let host = ws.name.clone();
     let host = Some(host.as_str());
-    for cell in ws.cells.values_mut() {
-        if let Some(f) = &mut cell.formula {
-            if !f.text.is_empty() {
-                apply(&mut f.text, host);
-            }
+    let mut texts: Vec<&mut String> = (ws.cells.values_mut())
+        .filter_map(|cell| cell.formula.as_mut())
+        .map(|f| &mut f.text)
+        .filter(|text| !text.is_empty())
+        .collect();
+    let new = crate::formula::map_in_parts(&texts, |text| adjust(text, host));
+    for (text, new) in texts.iter_mut().zip(new) {
+        if let Some(new) = new {
+            **text = new;
         }
     }
     for s in [&mut ws.print_area, &mut ws.print_titles]

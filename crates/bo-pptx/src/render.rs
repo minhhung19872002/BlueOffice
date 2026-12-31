@@ -724,12 +724,43 @@ fn paint_fill(
         }
     };
     if let Some(p) = paint {
+        if let Some(cmds) = rectangles(fill, &p, segs, aff, (w, h)) {
+            out.extend(cmds);
+            return;
+        }
         out.push(Command::Path {
             segs: segs.to_vec(),
             fill: Some(p),
             stroke: None,
         });
     }
+}
+
+/// §20.1.8.46 path `rect`, and `shape` on a rectangle: the lines of one colour are rectangles, with
+/// the stops of the round gradient `paint`.
+fn rectangles(
+    fill: &Fill,
+    paint: &Paint,
+    segs: &[PathSeg],
+    aff: Aff,
+    (w, h): (f64, f64),
+) -> Option<Vec<Command>> {
+    let (Fill::Gradient(g), Paint::Radial { stops, .. }) = (fill, paint) else {
+        return None;
+    };
+    let Some(bo_model::slide::GradientShade::Path { path, fill_to }) = &g.shade else {
+        return None;
+    };
+    let straight = |s: &PathSeg| matches!(s, PathSeg::M(..) | PathSeg::L(..) | PathSeg::Z);
+    if path != "rect" && !(path == "shape" && segs.len() <= 6 && segs.iter().all(straight)) {
+        return None;
+    }
+    let inner = fill_to.unwrap_or([50_000; 4]);
+    let frame = bo_render::pathgrad::Frame {
+        corners: [(0.0, 0.0), (w, 0.0), (0.0, h)].map(|(x, y)| aff.apply(x, y)),
+        inner: inner.map(|v| f64::from(v) / 100_000.0),
+    };
+    bo_render::pathgrad::fill(segs, &frame, stops)
 }
 
 /// Blend `fg` over `bg` with coverage `k` (0..1).
@@ -1531,6 +1562,7 @@ fn line_deco(
                 cy,
                 r,
                 stops: stops(v),
+                rect: None,
             }),
             Paint::Solid { .. } => None,
         },

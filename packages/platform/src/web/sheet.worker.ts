@@ -59,7 +59,7 @@ function dispatch(e: WasmSheet, method: SheetMethod, a: unknown[]): unknown {
       );
     case 'contentSize': {
       const r = e.contentSize(n(a[0]));
-      return [r[0] ?? 0, r[1] ?? 0];
+      return [r[0] ?? 0, r[1] ?? 0, r[2] ?? 0];
     }
     case 'cell':
       return parse(e.cell(n(a[0]), n(a[1]), n(a[2])));

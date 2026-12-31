@@ -8,7 +8,6 @@
 use crate::geometry::{Rect, SheetGeometry};
 use bo_model::sheet::{CellRef, PaneState, Worksheet};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the user is looking at.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -146,17 +145,9 @@ pub struct ViewLayout {
     pub rtl: bool,
 }
 
-static LEFT_TO_RIGHT: AtomicBool = AtomicBool::new(false);
-
-/// From now on every sheet of this process is drawn from the left, also those that run right to
-/// left: for a user interface that finds cells and handles that way. Files keep the direction.
-pub fn draw_from_the_left() {
-    LEFT_TO_RIGHT.store(true, Ordering::Relaxed);
-}
-
 /// `sheetView/@rightToLeft` (§18.3.1.87) of a sheet.
 pub fn right_to_left(ws: &Worksheet) -> bool {
-    !LEFT_TO_RIGHT.load(Ordering::Relaxed) && ws.views.first().is_some_and(|v| v.right_to_left)
+    ws.views.first().is_some_and(|v| v.right_to_left)
 }
 
 /// Frozen rows/columns of a sheet (`pane` with state `frozen` / `frozenSplit`).

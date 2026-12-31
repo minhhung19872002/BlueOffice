@@ -591,6 +591,64 @@ fn a_trend_label_stands_where_measured() {
     near(&[y], &[68.2], 1.5);
 }
 
+/// A trend line that ends above its plot has its label 6 pt under the upper end.
+#[test]
+fn a_trend_label_stays_in_the_plot() {
+    let v = [3.0, 4.1, 8.0, 13.0, 30.0, 40.0, 130.0, 140.0];
+    let cats = ["1", "2", "3", "4", "5", "6", "7", "8"];
+    let mut c = chart("column", &cats, &[&v]);
+    c.legend = None;
+    c.axes.max = Some(140.0);
+    c.plots[0].series[0].trendlines = vec![bo_model::sheet::Trendline {
+        kind: "exp".into(),
+        disp_eq: true,
+        disp_r2: true,
+        ..bo_model::sheet::Trendline::default()
+    }];
+    let (cmds, texts) = drawn(&c);
+    // The last column is as high as the plot.
+    let bars = shapes(&cmds, default_color(None, 0));
+    let top = bars.iter().fold(f64::MAX, |t, b| t.min(b[1]));
+    let t = texts.iter().find(|t| t.0.starts_with("y = ")).unwrap();
+    // The middle of the first of two lines of 11 pt in a box of 24.97 pt.
+    let y = f64::midpoint(t.1[1], t.1[3]) - top;
+    near(&[y], &[6.0 + 1.5 + 5.5], 1.0);
+}
+
+/// Marks and names on an axis in the middle of the plot are drawn after the bars under it.
+#[test]
+fn names_stand_over_the_bars_below_the_axis() {
+    let mut c = chart("column", &["a", "b"], &[&[4.0, -3.0]]);
+    c.legend = None;
+    c.axes.cat.major_tick = Some("cross".into());
+    let last_bar = |cmds: &[Command]| {
+        let bar = |x: &Command| !shapes(std::slice::from_ref(x), default_color(None, 0)).is_empty();
+        cmds.iter().rposition(bar).unwrap()
+    };
+    let (cmds, _) = drawn(&c);
+    assert!(last_bar(&cmds) + 1 < cmds.len());
+    // At the lower edge they come first.
+    c.plots[0].series[0].values = vec![Some(4.0), Some(3.0)];
+    let (cmds, _) = drawn(&c);
+    assert_eq!(last_bar(&cmds) + 1, cmds.len());
+}
+
+/// An axis of powers starts at 1 or under it, and shows its small powers in full.
+#[test]
+fn powers_start_at_one_or_less() {
+    let ticks = |v: &[f64]| -> Vec<String> {
+        let mut c = chart("column", &["a", "b", "c"], &[v]);
+        c.axes.log_base = Some(10.0);
+        let texts = drawn(&c).1;
+        let number = |t: Text| t.0.parse::<f64>().is_ok().then_some(t.0);
+        texts.into_iter().filter_map(number).collect()
+    };
+    assert_eq!(ticks(&[20.0, 45.0, 60.0]), ["1", "10", "100"]);
+    assert_eq!(ticks(&[12.0, 300.0, 1000.0]), ["1", "10", "100", "1000"]);
+    let small = ["0.0001", "0.001", "0.01", "0.1", "1", "10"];
+    assert_eq!(ticks(&[0.0002, 0.03, 4.0]), small);
+}
+
 /// Standard errors of a column chart: 34.9 pt high, caps included, around the tops of the columns.
 #[test]
 fn error_bars_have_the_measured_length() {

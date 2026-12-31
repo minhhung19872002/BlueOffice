@@ -19,6 +19,8 @@ pub(crate) struct Packing {
     pub(crate) sec: crate::security::FileSecurity,
     pub(crate) signed: Option<crate::signed_file::SignedFile>,
     pub(crate) password: Option<String>,
+    /// A recovery copy: what the original has that was not read.
+    pub(crate) losses: Option<String>,
 }
 
 impl Packing {
@@ -103,6 +105,10 @@ impl PendingSave {
                     .map_err(|e| EngineError::Sheet(e.to_string()))?;
                 // From now on a change copies nothing.
                 drop(wb);
+                let bytes = match &p.losses {
+                    Some(list) => crate::sheet::recovery::with_list(&bytes, list)?,
+                    None => bytes,
+                };
                 p.finish(bytes)?
             }
         };
@@ -121,6 +127,7 @@ impl crate::Engine {
             sec: self.sec.clone(),
             signed: self.signed.clone(),
             password: self.save_password.clone(),
+            losses: None,
         }
     }
 
@@ -152,6 +159,14 @@ impl crate::SheetEngine {
             e.refresh_for_file();
             e.shared()
         })
+    }
+
+    /// The same as a recovery copy, which knows what the original has that was not read
+    /// (`save("recovery")`).
+    pub fn save_recovery_later(&mut self) -> Result<PendingSave> {
+        let mut later = self.save_later()?;
+        later.packing.losses = self.unread_list();
+        Ok(later)
     }
 }
 

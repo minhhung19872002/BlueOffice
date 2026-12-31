@@ -753,9 +753,9 @@ impl SheetWindow {
             Some([r0, c0, _, c1]) if r == r0 && c >= c0 && c <= c1 => None,
             _ => Some(self.table_filter_at(r, c).filter(|t| t[0] == r)?),
         };
-        let [_, top, right, bottom] = self.view.cell_box(r, c)?;
-        let size = (bottom - top - 3.0).clamp(self.px(8.0), self.px(16.0));
-        (x >= right - size - 2.0).then_some((c, table))
+        let cell = self.view.cell_box(r, c)?;
+        let size = (cell[3] - cell[1] - 3.0).clamp(self.px(8.0), self.px(16.0));
+        self.view.at_cell_end(x, cell, size).then_some((c, table))
     }
 
     /// Open the drop-down of AutoFilter column `col` (of the table filter `table` when
@@ -866,7 +866,12 @@ impl SheetWindow {
         let cell = self.view.cell_box(r0, col).unwrap_or([0.0; 4]);
         let w = (W * k).round();
         let h = (FilterDrop::height() * k).round();
-        let x = cell[0]
+        let x = if self.view.rtl() {
+            cell[2] - w
+        } else {
+            cell[0]
+        };
+        let x = x
             .max(self.px(2.0))
             .min(self.size.0 - w - self.px(2.0))
             .max(0.0);

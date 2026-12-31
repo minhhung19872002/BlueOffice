@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use super::math::{ifs_mask, paired_numbers, resized_range};
+use super::math::{ifs_matches, ifs_target, ifs_values, numbers_at, paired_numbers};
 use super::{cell_count, f, flatten, gather, m, num, numbers, opt_num, s, FnSpec, Gather, VAR};
 use crate::eval::{Ctx, R};
 use crate::value::{num_eq, text_to_number, ErrorKind, Value};
@@ -192,38 +192,21 @@ fn averagea(ctx: &mut Ctx, args: &[Value]) -> R {
     num(mean(&gather(ctx, args, A_MODE)?)?)
 }
 
-fn masked_numbers(values: &[Value], mask: &[bool]) -> Vec<f64> {
-    values
-        .iter()
-        .zip(mask)
-        .filter_map(|(v, m)| match (v, m) {
-            (Value::Number(n), true) => Some(*n),
-            _ => None,
-        })
-        .collect()
-}
-
 fn averageif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, &args[..2])?;
-    let target = match args.get(2) {
-        Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v)?,
-        _ => flatten(ctx, &args[0])?,
-    };
-    num(mean(&masked_numbers(&target, &mask))?)
+    let (at, _) = ifs_matches(ctx, &args[..2])?;
+    let values = ifs_target(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn averageifs(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
-    if super::shape(ctx, &args[0]) != shp {
-        return Err(ErrorKind::Value);
-    }
-    num(mean(&masked_numbers(&flatten(ctx, &args[0])?, &mask))?)
+    let (values, at) = ifs_values(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn count(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut n = 0usize;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| match v {
+        ctx.for_each_filled(a, &mut |v, in_range| match v {
             Value::Number(_) => n += 1,
             Value::Bool(_) if !in_range => n += 1,
             Value::Text(s) if !in_range && text_to_number(s, ctx.date_system).is_some() => n += 1,
@@ -236,7 +219,7 @@ fn count(ctx: &mut Ctx, args: &[Value]) -> R {
 fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut n = 0usize;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| {
+        ctx.for_each_filled(a, &mut |v, in_range| {
             if !(in_range && matches!(v, Value::Empty)) {
                 n += 1;
             }
@@ -248,7 +231,7 @@ fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
 fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
     // Counted from the cells that are not blank: only those of a very large area are visited.
     let mut n = cell_count(ctx, &args[0]);
-    ctx.for_each_value(&args[0], &mut |v, _| {
+    ctx.for_each_filled(&args[0], &mut |v, _| {
         if !(matches!(v, Value::Empty) || matches!(v, Value::Text(s) if s.is_empty())) {
             n = n.saturating_sub(1);
         }
@@ -257,8 +240,8 @@ fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn countif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, args)?;
-    Ok(Value::Number(mask.iter().filter(|m| **m).count() as f64))
+    let (at, _) = ifs_matches(ctx, args)?;
+    Ok(Value::Number(at.len() as f64))
 }
 
 fn countifs(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -297,14 +280,8 @@ fn mina(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn extreme_ifs(ctx: &Ctx, args: &[Value], largest: bool) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
-    if super::shape(ctx, &args[0]) != shp {
-        return Err(ErrorKind::Value);
-    }
-    num(extreme(
-        &masked_numbers(&flatten(ctx, &args[0])?, &mask),
-        largest,
-    ))
+    let (values, at) = ifs_values(ctx, args)?;
+    num(extreme(&numbers_at(&values, &at), largest))
 }
 
 fn maxifs(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -703,7 +680,7 @@ fn count_nonblank(ctx: &Ctx, args: &[Value], opt: Gather) -> f64 {
                 }
             });
         } else {
-            ctx.for_each_value(a, &mut |v, in_range| {
+            ctx.for_each_filled(a, &mut |v, in_range| {
                 if !(in_range && matches!(v, Value::Empty) || opt.skip_errors && v.is_error()) {
                     n += 1;
                 }

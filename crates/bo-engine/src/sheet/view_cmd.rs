@@ -626,7 +626,8 @@ impl SheetEngine {
             return Ok(Value::Null);
         }
         let c = g.hit_test(sx, sy);
-        Ok(json!({ "row": c.row, "col": c.col }))
+        // How far into the cell from the side its text starts at.
+        Ok(json!({ "row": c.row, "col": c.col, "x": sx - g.col_x(c.col) }))
     }
 }
 

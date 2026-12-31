@@ -22,12 +22,12 @@
 
 use super::{EngineError, Result, SheetEngine, ViewRequest, MAX_COLS, MAX_ROWS};
 use bo_model::sheet::{
-    letters_to_col, CellRange, CellRef, CellValue, RawAttr, Workbook, Worksheet,
+    letters_to_col, Cell, CellRange, CellRef, CellValue, Fill, RawAttr, Workbook, Worksheet,
 };
 use bo_render::{Command, DisplayList, PageList, Paint, Rgba};
 use bo_sheet::geometry::{SheetGeometry, PT_PER_PX};
 use bo_sheet::headerfooter::{self as hf, HfAlign, HfBase, HfContext, HfFormat};
-use bo_sheet::render::{render_viewport, RenderOptions};
+use bo_sheet::render::{format_cell, render_viewport, RenderOptions};
 use bo_sheet::viewport::{right_to_left, Viewport};
 
 /// Printed pages of every visible sheet plus (sheet name, first page index).
@@ -419,61 +419,7 @@ fn print_areas(
         }
     }
     let mut r = ws.used_range();
-    // Charts, slicers and timelines: the cells under their anchors.
-    let frames = ws
-        .charts
-        .iter()
-        .filter(|c| c.in_group.is_none())
-        .map(|c| {
-            (
-                c.from,
-                c.to.map_or(CellRef::new(c.from.row + 15, c.from.col + 8), |t| {
-                    // The cell its edge is in, when it reaches into it.
-                    CellRef::new(
-                        t.row + u32::from(c.to_off.1 > 0),
-                        t.col + u32::from(c.to_off.0 > 0),
-                    )
-                }),
-            )
-        })
-        .chain(ws.slicers.iter().map(|s| {
-            (
-                s.from,
-                s.to.unwrap_or(CellRef::new(s.from.row + 10, s.from.col + 2)),
-            )
-        }))
-        .chain(ws.timelines.iter().map(|t| {
-            (
-                t.from,
-                t.to.unwrap_or(CellRef::new(t.from.row + 7, t.from.col + 6)),
-            )
-        }));
-    let frames = frames.map(|(from, to)| {
-        CellRange::new(
-            from,
-            CellRef::new(
-                to.row.saturating_sub(1).max(from.row),
-                to.col.saturating_sub(1).max(from.col),
-            ),
-        )
-    });
-    // Shapes and pictures: the cells they lie on, even in part (§20.5.2.33 twoCellAnchor).
-    let shapes = ws.shape_groups.iter().filter(|s| !s.hidden).map(|s| {
-        let b = bo_sheet::shapes::shape_box(s, geom);
-        let end = |from: f64, size: f64| (from + size - 0.01).max(from);
-        CellRange::new(
-            CellRef::new(geom.rows.index_at(b.y), geom.cols.index_at(b.x)),
-            CellRef::new(
-                geom.rows.index_at(end(b.y, b.h)),
-                geom.cols.index_at(end(b.x, b.w)),
-            ),
-        )
-    });
-    // Notes that print as they are shown (measured: the pages reach their boxes).
-    let shown = attr(&ws.page_setup.attrs, "cellComments") == Some("asDisplayed");
-    let notes = super::notes_cmd::shown_cells(ws).filter(|_| shown);
-    let controls = super::formctl_print::printed_cells(ws, geom);
-    for cr in frames.chain(shapes).chain(notes).chain(controls) {
+    for cr in object_areas(ws, geom) {
         r = Some(match r {
             Some(u) => CellRange::new(
                 CellRef::new(u.first.row.min(cr.first.row), u.first.col.min(cr.first.col)),
@@ -487,6 +433,65 @@ fn print_areas(
     r.map(|r| CellRange::new(CellRef::new(0, 0), r.last))
         .into_iter()
         .collect()
+}
+
+/// The cells under everything that lies over the sheet `ws` and is printed.
+fn object_areas(ws: &Worksheet, geom: &SheetGeometry) -> Vec<CellRange> {
+    // Charts, slicers, timelines and SmartArt: the cells under their anchors. An edge exactly between two
+    // cells is in the second one (measured black-box: a chart that ends with column J needs the
+    // page of K, one 0.6 pt narrower does not).
+    let charts = ws.charts.iter().filter(|c| c.in_group.is_none());
+    let frames = (charts.map(|c| (c.from, c.to, (14, 7))))
+        .chain((ws.slicers.iter()).map(|s| (s.from, s.to, (9, 1))))
+        .chain((ws.timelines.iter()).map(|t| (t.from, t.to, (6, 5))))
+        .chain((ws.diagrams.iter()).map(|d| (d.from, d.to, (0, 0))))
+        .map(|(from, to, (rows, cols))| {
+            let to = to.unwrap_or(CellRef::new(from.row + rows, from.col + cols));
+            CellRange::new(
+                from,
+                CellRef::new(to.row.max(from.row), to.col.max(from.col)),
+            )
+        });
+    // Shapes and pictures: the cells they lie on, even in part (§20.5.2.33 twoCellAnchor).
+    let shapes = ws.shape_groups.iter().filter(|s| !s.hidden).map(|s| {
+        let b = bo_sheet::shapes::shape_box(s, geom);
+        let end = |from: f64, size: f64| from + size.max(0.0) + 0.01;
+        CellRange::new(
+            CellRef::new(geom.rows.index_at(b.y), geom.cols.index_at(b.x)),
+            CellRef::new(
+                geom.rows.index_at(end(b.y, b.h)),
+                geom.cols.index_at(end(b.x, b.w)),
+            ),
+        )
+    });
+    // Notes that print as they are shown (measured: the pages reach their boxes).
+    let shown = attr(&ws.page_setup.attrs, "cellComments") == Some("asDisplayed");
+    let notes = super::notes_cmd::shown_cells(ws).filter(|_| shown);
+    let controls = super::formctl_print::printed_cells(ws, geom);
+    (frames.chain(shapes).chain(notes).chain(controls)).collect()
+}
+
+/// Takes the pages after the last one with something on it from the end of `p`: without a print
+/// area the reference does not print them (measured in its PDF files, in both page orders: values
+/// in A1, A60 and L1 make three pages, in L60 instead of L1 four). A fill or a border is something;
+/// gridlines, headings, headers and footers are not. Empty pages before it are printed.
+fn drop_blank_end(p: &mut Pagination, over_then_down: bool, marks: impl Iterator<Item = CellRef>) {
+    let span = |spans: &[(u32, u32)], at: u32| {
+        let i = spans.partition_point(|s| s.1 < at);
+        i.min(spans.len().saturating_sub(1))
+    };
+    let (across, down) = (p.cols.len(), p.rows.len());
+    let last = marks
+        .map(|m| {
+            let (c, r) = (span(&p.cols, m.col), span(&p.rows, m.row));
+            if over_then_down {
+                r * across + c
+            } else {
+                c * down + r
+            }
+        })
+        .max();
+    p.order.truncate(last.map_or(1, |i| i + 1));
 }
 
 /// End of `span` grown by the next columns / rows while their total size stays within
@@ -581,22 +586,47 @@ fn black_and_white(commands: &mut [Command]) {
     }
 }
 
+/// Cells begin 4 dots of 600 dpi inside the margins, below and beside the headings too
+/// (measured black-box, with and without grid lines).
+const INSET: f64 = 0.48;
+
 impl SheetEngine {
     /// Rows and columns of `sheet` as the pages have them.
     pub(super) fn print_geometry(&mut self, sheet: usize) -> Result<SheetGeometry> {
-        // Rows in whole pixels of the web editor's screen are nothing for paper.
-        let own = if self.screen_ppp.is_some() && self.display_ppp.is_none() {
-            None
-        } else {
+        let own = if self.display_ppp.is_some() {
             Some(self.printing(|e| e.geometry(sheet).cloned())?)
+        } else {
+            self.print_geometry.get(sheet).cloned().flatten()
         };
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
             .get(sheet)
             .ok_or(EngineError::PageOutOfRange(sheet))?;
-        let g = own.unwrap_or_else(|| SheetGeometry::new(ws, &wb.styles, &mut self.fonts));
-        Ok(g.for_print(ws, &wb.styles, &mut self.fonts))
+        if let (Some(g), None) = (&own, self.display_ppp) {
+            return Ok(g.clone());
+        }
+        let screen = own.unwrap_or_else(|| {
+            // Without a screen of its own (and on the web, whose rows follow the browser's):
+            // the rows of the screen the widths in the file were set on.
+            let locale = self.locale;
+            let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+            let ppp = bo_sheet::geometry::page_ppp(ws, &wb.styles, &mut self.fonts);
+            SheetGeometry::for_display(
+                ws,
+                &wb.styles,
+                &mut self.fonts,
+                ppp,
+                &text_of,
+                &mut self.row_fits,
+            )
+        });
+        let g = screen.for_print(ws, &wb.styles, &mut self.fonts);
+        if self.display_ppp.is_none() {
+            self.print_geometry.resize_with(wb.sheets.len(), || None);
+            self.print_geometry[sheet] = Some(g.clone());
+        }
+        Ok(g)
     }
 
     fn render_band(
@@ -632,9 +662,8 @@ impl SheetEngine {
 
     /// Width of the printed row numbers up to `last_row` (0-based) and height of the printed
     /// column letters: room for three digits at least with the padding of a column (§18.3.1.13),
-    /// a row of the first font, and half a line (measured black-box in Calibri 11 and 16).
+    /// a row of the first font, and [`INSET`] (measured black-box in Calibri 11 and 16).
     fn heading_box(&mut self, sheet: usize, last_row: u32) -> Result<(f64, f64)> {
-        const HALF: f64 = 0.48;
         let row = self.print_geometry(sheet)?.metrics.default_row_height_pt;
         let (name, size) = self.base_font();
         #[allow(clippy::cast_possible_truncation)]
@@ -646,7 +675,7 @@ impl SheetEngine {
         let padding = 2.0 * (digit / PT_PER_PX / 4.0).ceil() + 1.0;
         #[allow(clippy::cast_precision_loss)]
         let width = digits as f64 * digit + padding * PT_PER_PX;
-        Ok((width + HALF, row + HALF))
+        Ok((width + INSET, row + INSET))
     }
 
     /// Values for `&D` `&T` `&Z` `&F` `&A` (from the engine clock, file and sheet names).
@@ -751,7 +780,7 @@ impl SheetEngine {
             let last = titles_rows.map_or(r1, |(_, b)| b.max(r1));
             self.heading_box(sheet, last)?
         } else {
-            (0.0, 0.0)
+            (INSET, INSET)
         };
         let bw = width(c0, c1);
         let bh = height(r0, r1);
@@ -760,12 +789,15 @@ impl SheetEngine {
         let rtl = right_to_left(self.sheet(sheet)?);
         let mut x0 = if rtl { pw - mr - whole } else { ml };
         let mut y0 = mt;
+        // Cells in the middle of a page stand 0.36 pt before it at any scale (measured black-box
+        // at 100 and 200 %, from the left and from the right): this much counts after them.
+        let after = 0.72 + INSET * scale;
         if st.center_h {
-            let free = ((aw0 - whole) / 2.0).max(0.0);
+            let free = ((aw0 - whole - after) / 2.0).max(0.0);
             x0 += if rtl { -free } else { free };
         }
         if st.center_v {
-            y0 += ((ah0 - (bh + th + hh) * scale) / 2.0).max(0.0);
+            y0 += ((ah0 - (bh + th + hh) * scale - after) / 2.0).max(0.0);
         }
         Ok(FrameBox {
             right: rtl.then_some(x0 + whole),
@@ -919,6 +951,90 @@ impl SheetEngine {
         Ok(out)
     }
 
+    /// The last cells of everything a page of `ws` shows: values with the text running over
+    /// their edge, fills and borders, coloured ranges and objects. Rather one too many: a page is
+    /// left out only when it is empty for certain.
+    fn marks(
+        &mut self,
+        sheet: usize,
+        geom: &SheetGeometry,
+        pages: &[(u32, u32)],
+    ) -> Result<Vec<CellRef>> {
+        let locale = self.locale;
+        let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+        let ws = (wb.sheets.get(sheet)).ok_or(EngineError::PageOutOfRange(sheet))?;
+        let styles = &wb.styles;
+        // Styles that show on an empty cell.
+        let shown: Vec<bool> = (styles.cell_xfs.iter())
+            .map(|x| {
+                let fill = styles.fills.get(x.fill_id as usize);
+                let border = styles.borders.get(x.border_id as usize);
+                fill.is_some_and(|f| match f {
+                    Fill::Pattern(p) => p.pattern.as_deref().is_some_and(|p| p != "none"),
+                    Fill::Gradient(_) => true,
+                }) || border.is_some_and(|b| {
+                    [&b.left, &b.right, &b.top, &b.bottom, &b.diagonal]
+                        .into_iter()
+                        .any(|e| e.style.as_deref().is_some_and(|s| s != "none"))
+                })
+            })
+            .collect();
+        let mut marks: Vec<CellRef> = object_areas(ws, geom).iter().map(|r| r.last).collect();
+        marks.extend(ws.tables.iter().map(|t| t.range.last));
+        marks.extend(ws.pivots.iter().map(|p| p.location.last));
+        marks.extend(
+            (ws.sparkline_groups.iter())
+                .flat_map(|g| &g.sparklines)
+                .map(|s| s.location),
+        );
+        // Colours by a rule may be on empty cells as well, as far as cells were used.
+        if let Some(used) = ws.used_range() {
+            let rules = ws.conditional_formats.iter().flat_map(|c| &c.sqref);
+            marks.extend(
+                rules
+                    .filter(|r| r.first.row <= used.last.row && r.first.col <= used.last.col)
+                    .map(|r| {
+                        CellRef::new(r.last.row.min(used.last.row), r.last.col.min(used.last.col))
+                    }),
+            );
+        }
+        for (&(row, col), cell) in &ws.cells {
+            let looks = shown.get(cell.style as usize).copied().unwrap_or(false);
+            let chars = match &cell.value {
+                CellValue::Empty if !looks => continue,
+                CellValue::Text(t) => t.chars().count(),
+                CellValue::RichText(runs) => runs.iter().map(|r| r.text.chars().count()).sum(),
+                _ => 0,
+            };
+            let mut last = CellRef::new(row, col);
+            // Letters are not wider than high: most texts need no measuring.
+            let xf = styles.xf(cell.style);
+            let size = xf
+                .and_then(|x| styles.fonts.get(x.font_id as usize)?.size)
+                .unwrap_or(11.0);
+            let at = |reach: f64| geom.cols.index_at(geom.col_x(col) + reach).max(col);
+            let same = |c: u32| pages.iter().any(|p| p.0 <= col && c <= p.1);
+            let turned = xf
+                .and_then(|x| x.alignment.as_ref())
+                .is_some_and(|a| a.wrap_text || a.text_rotation.is_some_and(|r| r != 0));
+            if chars > 0 && !turned && !same(at(chars as f64 * size * 1.2 + 6.0)) {
+                let own = geom.col_width(col);
+                let fonts = &mut self.fonts;
+                let (w, _) =
+                    bo_sheet::render::measure_cell(wb, cell, fonts, &locale, geom.metrics, own);
+                last.col = at(w);
+            }
+            marks.push(last);
+        }
+        marks.extend(
+            ws.merges
+                .iter()
+                .filter(|m| ws.cells.contains_key(&(m.first.row, m.first.col)))
+                .map(|m| m.last),
+        );
+        Ok(marks)
+    }
+
     /// Pages of one sheet in print order (cells pages, then comments pages).
     fn frames(&mut self, sheet: usize, st: &Settings) -> Result<Vec<Frame>> {
         self.frames_for(sheet, st, false)
@@ -975,6 +1091,15 @@ impl SheetEngine {
                             });
                         }
                     }
+                }
+            }
+        } else if self.sheet(sheet)?.print_area.is_none() {
+            // Repeated titles are on every page.
+            if self.sheet(sheet)?.print_titles.is_none() {
+                let g = self.print_geometry(sheet)?;
+                for (_, p) in &mut pags {
+                    let marks = self.marks(sheet, &g, &p.cols)?;
+                    drop_blank_end(p, st.over_then_down, marks.into_iter());
                 }
             }
         }
@@ -1169,8 +1294,8 @@ impl SheetEngine {
                 }
                 if opts.paper && (st.gridlines || st.headings) {
                     // Printed grid lines and headings have a frame of 8 dots of 600 dpi around them, its
-                    // far edges 3 dots past the last line (measured black-box).
-                    let (t, past) = (0.96, 0.36);
+                    // far edges 4 dots past the last line (measured black-box).
+                    let (t, past) = (0.96, INSET);
                     let w = (hw + tw + bw) * scale + past;
                     let h = (hh + th + bh) * scale + past;
                     for (x, y, w, h) in [
@@ -1446,6 +1571,7 @@ impl SheetEngine {
         let n = printed(&frames);
         let mut opts = self.print_options(&st);
         opts.paper = !layout;
+        opts.pivot_buttons = layout.then_some(true);
         if layout && !st.gridlines {
             // §18.3.1.87 sheetView/@showGridLines decides, as in the normal view.
             opts.gridlines = None;
@@ -1559,6 +1685,7 @@ impl SheetEngine {
         let n = printed(&frames);
         let mut opts = self.print_options(&st);
         opts.paper = false;
+        opts.pivot_buttons = Some(true);
         if !st.gridlines {
             opts.gridlines = None;
         }

@@ -18,6 +18,8 @@ bo-opc.workspace = true
 bo-sheet.workspace = true
 bo-formula.workspace = true
 bo-pdfread = { path = "../bo-pdfread" }
+# To Word, Excel and PowerPoint.
+bo-pdfconv = { path = "../bo-pdfconv" }
 # Converting To PDF choices (tagged PDF, bookmarks) for office files.
 bo-pdf.workspace = true
 # BlueEditor signs PDFs with certificates from .p12 / .pfx files.

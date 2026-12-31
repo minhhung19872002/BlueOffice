@@ -675,10 +675,21 @@ fn lies(c: &Chart) -> bool {
         .is_some_and(|p| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"))
 }
 
-/// Axis titles added to `c` since it had the titles `had` (under the plot, beside it) get the size
-/// of the chart's text, or 10 pt: a title without a size is 18 pt in every application.
+/// Size of a new axis title in hundredths of a point: 10 pt beside the 9 pt text of a new chart of a
+/// sheet or a document and 13.3 pt beside the 11.97 pt of a slide (read in new charts of all three
+/// reference applications), else that of the chart's text, or 10 pt.
+pub fn new_axis_title_size(c: &Chart) -> u32 {
+    match c.format.font_size {
+        None | Some(900) => 1_000,
+        Some(1_197) => 1_330,
+        Some(own) => own,
+    }
+}
+
+/// Axis titles added to `c` since it had the titles `had` (under the plot, beside it) get their
+/// size ([`new_axis_title_size`]): a title without one is 18 pt in every application.
 pub fn size_axis_titles(c: &mut Chart, had: (bool, bool)) {
-    let size = Some(c.format.font_size.unwrap_or(1_000));
+    let size = Some(new_axis_title_size(c));
     let (under, beside) = if lies(c) {
         (&mut c.axes.val, &mut c.axes.cat)
     } else {

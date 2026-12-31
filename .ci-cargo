@@ -1,0 +1,3 @@
+windows: clippy -p bo-drawingml -p bo-docx -p bo-pptx -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings
+linux: test -p bo-drawingml -p bo-docx -p bo-pptx -p bo-edit -p bo-engine --no-fail-fast
+web: typecheck

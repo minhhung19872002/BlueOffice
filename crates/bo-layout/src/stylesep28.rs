@@ -80,7 +80,7 @@ pub(crate) fn append(
     props.indent_first_line = Some(Twips(((end_x - left) * 20.0).round() as i32));
     let label = props
         .num
-        .and_then(|n| crate::style::next_label(&mut ctx.lists, ctx.doc, n));
+        .and_then(|n| crate::style::file_label(&mut ctx.lists, ctx.doc, n));
     let source = LineSource::Body(ctx.next_id - ctx.id_origin);
     ctx.next_id += 1;
     let nb = para_block(ctx, next, props, label, source, width, None, false, &[])?;

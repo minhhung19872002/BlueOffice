@@ -105,11 +105,41 @@ pub fn is_ruby_xml(xml: &str) -> bool {
     name.rsplit(':').next() == Some("ruby")
 }
 
+/// The symbol character verbatim run content holds (ECMA-376 Part 1, §17.3.3.30 sym): its font
+/// and character. One of a symbol font may be written with or without the private use offset
+/// U+F000; `None` for anything else.
+#[must_use]
+pub fn symbol_char(xml: &str) -> Option<(String, char)> {
+    let tag = xml.trim_start().strip_prefix('<')?.split('>').next()?;
+    let name = tag.split(|c: char| c.is_whitespace() || c == '/').next()?;
+    if name.rsplit(':').next() != Some("sym") {
+        return None;
+    }
+    let attr = |key: &str| {
+        let rest = &tag[tag.find(key)? + key.len()..];
+        let rest = rest.trim_start().strip_prefix('=')?.trim_start();
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        rest[1..].split(quote).next()
+    };
+    let font = attr(":font")?.replace("&amp;", "&");
+    let code = u32::from_str_radix(attr(":char")?.trim(), 16).ok()?;
+    let c = char::from_u32(code).filter(|c| !c.is_control())?;
+    let lower = font.to_ascii_lowercase();
+    let of_signs = lower == "symbol" || lower == "webdings" || lower.starts_with("wingdings");
+    let c = match code {
+        0x20..=0xFF if of_signs => char::from_u32(0xF000 + code)?,
+        _ => c,
+    };
+    Some((font, c))
+}
+
 /// Index-text representation of one content item.
 pub fn item_text(c: &RunContent) -> String {
     match c {
         RunContent::Markup(r) if is_math_xml(&r.xml) => OBJECT.to_string(),
-        RunContent::Opaque(r) if is_ruby_xml(&r.xml) => OBJECT.to_string(),
+        RunContent::Opaque(r) if is_ruby_xml(&r.xml) || symbol_char(&r.xml).is_some() => {
+            OBJECT.to_string()
+        }
         RunContent::Opaque(r) if align_tab(&r.xml).is_some() => "\t".into(),
         RunContent::Text(t) => t.clone(),
         RunContent::Tab => "\t".into(),
@@ -458,6 +488,28 @@ mod tests {
     use super::*;
     use crate::write::{Image, Run, RunProps, Section, Table};
     use crate::{Emu, Twips};
+
+    /// §17.3.3.30 sym: one object of the text; its code may lack the private use offset.
+    #[test]
+    fn symbol_characters_are_read() {
+        let of = |xml: &str| symbol_char(xml);
+        let sym =
+            |font: &str, code: &str| of(&format!("<w:sym w:font=\"{font}\" w:char=\"{code}\"/>"));
+        assert_eq!(
+            sym("Wingdings", "F0A8"),
+            Some(("Wingdings".into(), '\u{F0A8}'))
+        );
+        assert_eq!(
+            sym("Wingdings 2", "0052"),
+            Some(("Wingdings 2".into(), '\u{F052}'))
+        );
+        assert_eq!(sym("Arial", "00D7"), Some(("Arial".into(), '\u{D7}')));
+        assert_eq!(sym("Arial", "zz"), None);
+        assert_eq!(of("<w:sym/>"), None);
+        assert_eq!(of("<w:symbol w:font=\"A\" w:char=\"41\"/>"), None);
+        let raw = crate::Raw::new("<w:sym w:char=\"F0A8\" w:font=\"Wingdings\"/>", 0);
+        assert_eq!(item_text(&RunContent::Opaque(raw)), "\u{FFFC}");
+    }
 
     #[test]
     fn linked_story_root_uses_body_offsets_and_avoids_ambiguous_defaults() {

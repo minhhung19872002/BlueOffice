@@ -641,8 +641,19 @@ pub fn next_label(
     doc: &Document,
     n: NumRef,
 ) -> Option<(String, RunProps, String)> {
+    let (label, rpr, suffix) = file_label(lists, doc, n)?;
+    let label = symbol_font_text(&label, rpr.font.as_deref());
+    Some((label, rpr, suffix))
+}
+
+/// [`next_label`] with the text as the file has it: the signs of a symbol font are drawn with
+/// that font where it is installed.
+pub(crate) fn file_label(
+    lists: &mut ListCounters,
+    doc: &Document,
+    n: NumRef,
+) -> Option<(String, RunProps, String)> {
     let (label, level) = lists.next(&doc.numbering, n)?;
-    let label = symbol_font_text(&label, level.rpr.font.as_deref());
     Some((label, level.rpr.clone(), level.suffix.clone()))
 }
 
@@ -698,40 +709,204 @@ pub(crate) fn symbol_font_text(text: &str, font: Option<&str>) -> String {
     if !text.chars().any(|c| ('\u{F020}'..='\u{F0FF}').contains(&c)) {
         return text.to_owned();
     }
-    let wingdings = font.is_some_and(|f| f.to_ascii_lowercase().contains("wingdings"));
-    text.chars()
-        .map(|c| {
-            let u = u32::from(c);
-            if !(0xF020..=0xF0FF).contains(&u) {
-                return c;
-            }
-            let b = u - 0xF000;
-            if wingdings {
-                match b {
-                    0x6C => '\u{25CF}', // black circle
-                    0x6E => '\u{25A0}', // black square
-                    0x71 => '\u{2751}', // shadowed white square
-                    0x76 => '\u{2756}', // black diamond minus white X
-                    0xA7 => '\u{25AA}', // small black square
-                    0xD8 => '\u{27A2}', // arrowhead
-                    0xFC => '\u{2714}', // heavy check mark
-                    _ => '\u{2022}',
-                }
-            } else {
-                // Symbol font encoding; 0xB7 (and anything else) is the bullet.
-                match b {
-                    0xA7 => '\u{2663}', // club
-                    0xA8 => '\u{2666}', // diamond
-                    0xA9 => '\u{2665}', // heart
-                    0xAA => '\u{2660}', // spade
-                    0xB0 => '\u{00B0}', // degree
-                    0x2D => '\u{2212}', // minus
-                    0x20..=0x7E => char::from_u32(b).unwrap_or('\u{2022}'),
-                    _ => '\u{2022}',
-                }
-            }
-        })
-        .collect()
+    let font = font.map(str::to_ascii_lowercase);
+    let sign: fn(u32) -> char = match font.as_deref() {
+        Some("wingdings 2") => wingdings2_sign,
+        Some(f) if f.contains("wingdings") => wingdings_sign,
+        Some("symbol") => symbol_sign,
+        // The Symbol font's bullet is the usual one.
+        _ => |b| match b {
+            0xA7..=0xAA | 0xB0 | 0x2D => symbol_sign(b),
+            0x20..=0x7E => char::from_u32(b).unwrap_or('\u{2022}'),
+            _ => '\u{2022}',
+        },
+    };
+    let own = |c: char| {
+        u32::from(c)
+            .checked_sub(0xF000)
+            .filter(|b| (0x20..=0xFF).contains(b))
+    };
+    text.chars().map(|c| own(c).map_or(c, sign)).collect()
+}
+
+/// The Unicode character nearest to a sign of the Wingdings font.
+fn wingdings_sign(b: u32) -> char {
+    match b {
+        0x28 => '\u{260E}',        // black telephone
+        0x4A => '\u{263A}',        // white smiling face
+        0x4C => '\u{2639}',        // white frowning face
+        0x6C => '\u{25CF}',        // black circle
+        0x6E => '\u{25A0}',        // black square
+        0x6F | 0xA8 => '\u{25A1}', // white square
+        0x71 => '\u{2751}',        // lower right shadowed white square
+        0x72 => '\u{2752}',        // upper right shadowed white square
+        0x75 => '\u{25C6}',        // black diamond
+        0x76 => '\u{2756}',        // black diamond minus white x
+        0x78 => '\u{2327}',        // x in a rectangle box
+        0xA4 => '\u{25C9}',        // fisheye
+        0xA5 => '\u{25CE}',        // bullseye
+        0xA7 => '\u{25AA}',        // black small square
+        0xAB => '\u{2605}',        // black star
+        0xD8 => '\u{27A2}',        // three-d top-lighted rightwards arrowhead
+        0xDF => '\u{2190}',        // leftwards arrow
+        0xE0 => '\u{2192}',        // rightwards arrow
+        0xE1 => '\u{2191}',        // upwards arrow
+        0xE2 => '\u{2193}',        // downwards arrow
+        0xE8 => '\u{2794}',        // heavy wide-headed rightwards arrow
+        0xEF => '\u{21E6}',        // leftwards white arrow
+        0xF0 => '\u{21E8}',        // rightwards white arrow
+        0xF1 => '\u{21E7}',        // upwards white arrow
+        0xF2 => '\u{21E9}',        // downwards white arrow
+        0xFB => '\u{2717}',        // ballot x
+        0xFC => '\u{2714}',        // heavy check mark
+        0xFD => '\u{2612}',        // ballot box with x
+        0xFE => '\u{2611}',        // ballot box with check
+        _ => '\u{2022}',
+    }
+}
+
+/// The Unicode character nearest to a sign of the Wingdings 2 font.
+fn wingdings2_sign(b: u32) -> char {
+    match b {
+        0x4F => '\u{2717}',               // ballot x
+        0x50 => '\u{2713}',               // check mark
+        0x51 | 0x53 | 0x54 => '\u{2612}', // ballot box with x
+        0x52 => '\u{2611}',               // ballot box with check
+        0xA3 => '\u{25A1}',               // white square
+        _ => '\u{2022}',
+    }
+}
+
+/// A character of the Symbol font (its published encoding vector).
+fn symbol_sign(b: u32) -> char {
+    match b {
+        0x22 => '\u{2200}', // for all
+        0x24 => '\u{2203}', // there exists
+        0x27 => '\u{220B}', // contains as member
+        0x2A => '\u{2217}', // asterisk operator
+        0x2D => '\u{2212}', // minus sign
+        0x40 => '\u{2245}', // approximately equal to
+        0x41 => '\u{0391}', // greek capital letter alpha
+        0x42 => '\u{0392}', // greek capital letter beta
+        0x43 => '\u{03A7}', // greek capital letter chi
+        0x44 => '\u{0394}', // greek capital letter delta
+        0x45 => '\u{0395}', // greek capital letter epsilon
+        0x46 => '\u{03A6}', // greek capital letter phi
+        0x47 => '\u{0393}', // greek capital letter gamma
+        0x48 => '\u{0397}', // greek capital letter eta
+        0x49 => '\u{0399}', // greek capital letter iota
+        0x4A => '\u{03D1}', // greek theta symbol
+        0x4B => '\u{039A}', // greek capital letter kappa
+        0x4C => '\u{039B}', // greek capital letter lamda
+        0x4D => '\u{039C}', // greek capital letter mu
+        0x4E => '\u{039D}', // greek capital letter nu
+        0x4F => '\u{039F}', // greek capital letter omicron
+        0x50 => '\u{03A0}', // greek capital letter pi
+        0x51 => '\u{0398}', // greek capital letter theta
+        0x52 => '\u{03A1}', // greek capital letter rho
+        0x53 => '\u{03A3}', // greek capital letter sigma
+        0x54 => '\u{03A4}', // greek capital letter tau
+        0x55 => '\u{03A5}', // greek capital letter upsilon
+        0x56 => '\u{03C2}', // greek small letter final sigma
+        0x57 => '\u{03A9}', // greek capital letter omega
+        0x58 => '\u{039E}', // greek capital letter xi
+        0x59 => '\u{03A8}', // greek capital letter psi
+        0x5A => '\u{0396}', // greek capital letter zeta
+        0x5C => '\u{2234}', // therefore
+        0x5E => '\u{22A5}', // up tack
+        0x61 => '\u{03B1}', // greek small letter alpha
+        0x62 => '\u{03B2}', // greek small letter beta
+        0x63 => '\u{03C7}', // greek small letter chi
+        0x64 => '\u{03B4}', // greek small letter delta
+        0x65 => '\u{03B5}', // greek small letter epsilon
+        0x66 => '\u{03C6}', // greek small letter phi
+        0x67 => '\u{03B3}', // greek small letter gamma
+        0x68 => '\u{03B7}', // greek small letter eta
+        0x69 => '\u{03B9}', // greek small letter iota
+        0x6A => '\u{03D5}', // greek phi symbol
+        0x6B => '\u{03BA}', // greek small letter kappa
+        0x6C => '\u{03BB}', // greek small letter lamda
+        0x6D => '\u{03BC}', // greek small letter mu
+        0x6E => '\u{03BD}', // greek small letter nu
+        0x6F => '\u{03BF}', // greek small letter omicron
+        0x70 => '\u{03C0}', // greek small letter pi
+        0x71 => '\u{03B8}', // greek small letter theta
+        0x72 => '\u{03C1}', // greek small letter rho
+        0x73 => '\u{03C3}', // greek small letter sigma
+        0x74 => '\u{03C4}', // greek small letter tau
+        0x75 => '\u{03C5}', // greek small letter upsilon
+        0x76 => '\u{03D6}', // greek pi symbol
+        0x77 => '\u{03C9}', // greek small letter omega
+        0x78 => '\u{03BE}', // greek small letter xi
+        0x79 => '\u{03C8}', // greek small letter psi
+        0x7A => '\u{03B6}', // greek small letter zeta
+        0x7E => '\u{223C}', // tilde operator
+        0xA1 => '\u{03D2}', // greek upsilon with hook symbol
+        0xA2 => '\u{2032}', // prime
+        0xA3 => '\u{2264}', // less-than or equal to
+        0xA4 => '\u{2044}', // fraction slash
+        0xA5 => '\u{221E}', // infinity
+        0xA6 => '\u{0192}', // latin small letter f with hook
+        0xA7 => '\u{2663}', // black club suit
+        0xA8 => '\u{2666}', // black diamond suit
+        0xA9 => '\u{2665}', // black heart suit
+        0xAA => '\u{2660}', // black spade suit
+        0xAB => '\u{2194}', // left right arrow
+        0xAC => '\u{2190}', // leftwards arrow
+        0xAD => '\u{2191}', // upwards arrow
+        0xAE => '\u{2192}', // rightwards arrow
+        0xAF => '\u{2193}', // downwards arrow
+        0xB0 => '\u{00B0}', // degree sign
+        0xB1 => '\u{00B1}', // plus-minus sign
+        0xB2 => '\u{2033}', // double prime
+        0xB3 => '\u{2265}', // greater-than or equal to
+        0xB4 => '\u{00D7}', // multiplication sign
+        0xB5 => '\u{221D}', // proportional to
+        0xB6 => '\u{2202}', // partial differential
+        0xB8 => '\u{00F7}', // division sign
+        0xB9 => '\u{2260}', // not equal to
+        0xBA => '\u{2261}', // identical to
+        0xBB => '\u{2248}', // almost equal to
+        0xBC => '\u{2026}', // horizontal ellipsis
+        0xBF => '\u{21B5}', // downwards arrow with corner leftwards
+        0xC0 => '\u{2135}', // alef symbol
+        0xC1 => '\u{2111}', // black-letter capital i
+        0xC2 => '\u{211C}', // black-letter capital r
+        0xC3 => '\u{2118}', // script capital p
+        0xC4 => '\u{2297}', // circled times
+        0xC5 => '\u{2295}', // circled plus
+        0xC6 => '\u{2205}', // empty set
+        0xC7 => '\u{2229}', // intersection
+        0xC8 => '\u{222A}', // union
+        0xC9 => '\u{2283}', // superset of
+        0xCA => '\u{2287}', // superset of or equal to
+        0xCB => '\u{2284}', // not a subset of
+        0xCC => '\u{2282}', // subset of
+        0xCD => '\u{2286}', // subset of or equal to
+        0xCE => '\u{2208}', // element of
+        0xCF => '\u{2209}', // not an element of
+        0xD0 => '\u{2220}', // angle
+        0xD1 => '\u{2207}', // nabla
+        0xD2 => '\u{00AE}', // registered sign
+        0xD3 => '\u{00A9}', // copyright sign
+        0xD4 => '\u{2122}', // trade mark sign
+        0xD5 => '\u{220F}', // n-ary product
+        0xD6 => '\u{221A}', // square root
+        0xD7 => '\u{22C5}', // dot operator
+        0xD8 => '\u{00AC}', // not sign
+        0xD9 => '\u{2227}', // logical and
+        0xDA => '\u{2228}', // logical or
+        0xDB => '\u{21D4}', // left right double arrow
+        0xDC => '\u{21D0}', // leftwards double arrow
+        0xDD => '\u{21D1}', // upwards double arrow
+        0xDE => '\u{21D2}', // rightwards double arrow
+        0xDF => '\u{21D3}', // downwards double arrow
+        0xE0 => '\u{25CA}', // lozenge
+        0xE5 => '\u{2211}', // n-ary summation
+        0xF2 => '\u{222B}', // integral
+        0x20..=0x7E => char::from_u32(b).unwrap_or('\u{2022}'),
+        _ => '\u{2022}',
+    }
 }
 
 #[cfg(test)]
@@ -745,6 +920,15 @@ mod symbol_font_tests {
         assert_eq!(symbol_font_text("\u{F0D8}", Some("Wingdings")), "\u{27A2}");
         assert_eq!(symbol_font_text("o", Some("Courier New")), "o");
         assert_eq!(symbol_font_text("%1.", None), "%1.");
+        assert_eq!(
+            symbol_font_text("\u{F0FE}\u{F0A8}", Some("Wingdings")),
+            "\u{2611}\u{25A1}"
+        );
+        assert_eq!(
+            symbol_font_text("\u{F061}\u{F0B3}", Some("Symbol")),
+            "\u{03B1}\u{2265}"
+        );
+        assert_eq!(symbol_font_text("\u{F061}", None), "a");
     }
 }
 

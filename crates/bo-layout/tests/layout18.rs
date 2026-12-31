@@ -355,6 +355,99 @@ fn text_of_a_new_page_flows_around_an_object_anchored_below() {
     }
 }
 
+/// §17.3.3.30 sym: the character shows, as a letter of its word (measured, layout round 20: 40
+/// characters of 7 fonts); without its font as the nearest Unicode character.
+#[test]
+fn symbol_characters_are_shown() {
+    let sym = |font: &str, code: &str| {
+        let xml = format!("<w:sym w:font=\"{font}\" w:char=\"{code}\"/>");
+        let raw = bo_model::Raw::new(xml, 0);
+        Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Opaque(raw)],
+        }
+    };
+    let mut p = para("a", Vec::new());
+    p.runs.push(sym("Wingdings", "F0FE"));
+    p.runs.push(sym("Wingdings", "00FE"));
+    p.runs.push(sym("Symbol", "F061"));
+    p.runs.push(sym("Courier New", "00D7"));
+    p.runs.push(Run::text("b", RunProps::default()));
+    let l = lay(vec![Block::Paragraph(p.clone())], 15);
+    let text = |l: &Line| -> String { l.fragments.iter().map(|f| f.text.as_str()).collect() };
+    assert_eq!(
+        text(&l.pages[0].lines[0]),
+        "a\u{2611}\u{2611}\u{03B1}\u{D7}b"
+    );
+    // No line ends beside it.
+    for n in 60..90 {
+        let mut q = p.clone();
+        q.runs.insert(
+            0,
+            Run::text(format!("{} ", "x".repeat(n)), q.runs[0].props.clone()),
+        );
+        let l = lay(vec![Block::Paragraph(q)], 15);
+        let last = text(l.pages[0].lines.last().unwrap());
+        assert!(
+            last.ends_with("a\u{2611}\u{2611}\u{03B1}\u{D7}b"),
+            "{n} {last}"
+        );
+    }
+}
+
+/// On a page with footnotes the space after its last paragraph keeps clear of them (28 series of
+/// 100 places measured, layout round 20); contextual spacing leaves it out.
+#[test]
+fn space_after_keeps_clear_of_footnotes() {
+    // The largest gap in steps of a point that leaves the last paragraph on the page.
+    let most = |mode: u16, note_at: Option<usize>, change: &dyn Fn(&mut [Paragraph; 3])| {
+        let fits = |h: i32| {
+            let mut ps = ["first", "head", "last"].map(|t| para(t, Vec::new()));
+            ps[1].props.line_spacing = Some(LineSpacing::Exact(Twips(h * 20)));
+            change(&mut ps);
+            if let Some(i) = note_at {
+                ps[i].runs[0].content.push(RunContent::FootnoteRef(1));
+            }
+            let mut doc = Document {
+                sections: vec![Section::new(ps.map(Block::Paragraph).to_vec())],
+                compat_mode: Some(mode),
+                ..Document::default()
+            };
+            doc.sections[0].blocks.push(plain("next"));
+            doc.footnotes.insert(1, vec![plain("note")]);
+            let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+            starts(&l, "last")[0].0 == 0
+        };
+        (400..800).rev().find(|h| fits(*h)).unwrap()
+    };
+    let spaced = |p: &mut [Paragraph; 3]| p[2].props.space_after = Some(Twips(200));
+    let context = |p: &mut [Paragraph; 3]| {
+        p[2].props.space_after = Some(Twips(200));
+        p[2].props.contextual_spacing = Some(true);
+    };
+    let kept = |p: &mut [Paragraph; 3]| {
+        p[2].props.space_after = Some(Twips(200));
+        p[2].props.keep_lines = Some(true);
+        p[1].props.keep_next = Some(true);
+    };
+    for (mode, note_at, own, contextual) in [
+        (15, None, 0, 0),
+        (15, Some(0), 10, 0),
+        (15, Some(2), 10, 0),
+        (14, None, 0, 0),
+        (14, Some(0), 0, 0),
+        (14, Some(2), 10, 0),
+    ] {
+        let none = most(mode, note_at, &|_| {});
+        let case = format!("{mode} {note_at:?}");
+        assert_eq!(none - most(mode, note_at, &spaced), own, "{case}");
+        assert_eq!(none - most(mode, note_at, &context), contextual, "{case}");
+        if mode == 15 {
+            assert_eq!(none - most(mode, note_at, &kept), own, "{case}");
+        }
+    }
+}
+
 /// §17.9.9 lvlPicBulletId: the picture stands on the baseline, 2 pt lower than the number's
 /// font size when the file gives it its natural size; another size scales it.
 #[test]

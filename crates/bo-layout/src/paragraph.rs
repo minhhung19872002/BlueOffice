@@ -1438,6 +1438,9 @@ fn layout_uncached(
     // showingPlcHdr), and the grey variants of the run styles placeholder text is shown in.
     let mut controls: Vec<bool> = Vec::new();
     let mut placeholder_styles: HashMap<usize, usize> = HashMap::new();
+    // §17.3.3.30 sym: the run styles in the fonts of its symbol characters.
+    let mut sign_styles: HashMap<(usize, String), usize> = HashMap::new();
+    let mut signs: Vec<(usize, usize)> = Vec::new();
     // A deletion shown as a caret / hash: one symbol per run of deleted text.
     let mut in_symbol = false;
     for sp in &spans {
@@ -1488,6 +1491,48 @@ fn layout_uncached(
                 }
                 push_style(&mut styles, st)
             });
+        }
+        let mut sign = None;
+        if let RunContent::Opaque(raw) = item {
+            if let Some((font, c)) = bo_model::index::symbol_char(&raw.xml) {
+                if let Some(at) = sign_styles.get(&(style, font.clone())) {
+                    style = *at;
+                } else {
+                    let own = RunProps {
+                        font: Some(font.clone()),
+                        font_h_ansi: None,
+                        font_east_asia: None,
+                        font_cs: None,
+                        theme_ascii: None,
+                        theme_h_ansi: None,
+                        theme_east_asia: None,
+                        theme_cs: None,
+                        ..run_rps[sp.run].clone()
+                    };
+                    let of = run_style(doc, fonts, &own).ok_or(LayoutError::NoFonts)?;
+                    let st = RunStyle {
+                        face: of.face,
+                        faces: of.faces,
+                        stand_in: of.stand_in,
+                        line: of.line,
+                        line_ea: of.line_ea,
+                        small: None,
+                        caps: false,
+                        ..styles[style].clone()
+                    };
+                    let at = push_style(&mut styles, st);
+                    sign_styles.insert((style, font.clone()), at);
+                    style = at;
+                }
+                let own = c.to_string();
+                sign = Some(if fonts.draws_signs(styles[style].face, &own) {
+                    own
+                } else {
+                    crate::style::symbol_font_text(&own, Some(&font))
+                });
+                // It is a letter of the word it stands in (measured, layout round 20).
+                signs.push((sp.start, sp.end));
+            }
         }
         let math = match item {
             RunContent::Markup(raw) if bo_model::index::is_math_xml(&raw.xml) => {
@@ -1590,6 +1635,7 @@ fn layout_uncached(
             continue;
         }
         let (text, object, image, note) = match item {
+            RunContent::Opaque(_) if sign.is_some() => (sign.unwrap_or_default(), true, None, None),
             RunContent::Image(img) => (String::new(), true, Some((**img).clone()), None),
             RunContent::Markup(_) | RunContent::Opaque(_) | RunContent::Text(_)
                 if math.is_some() =>
@@ -1730,7 +1776,13 @@ fn layout_uncached(
                 ..special_piece(Kind::Tab, si, &styles, 0, true)
             });
         } else if !label.is_empty() {
-            pieces.extend(label_pieces(label, rtl, si, &styles, fonts));
+            // The signs of a symbol font that is not installed show as Unicode characters.
+            let text = if fonts.draws_signs(styles[si].face, label) {
+                label.clone()
+            } else {
+                crate::style::symbol_font_text(label, lrp.font.as_deref())
+            };
+            pieces.extend(label_pieces(&text, rtl, si, &styles, fonts));
         }
         match suffix.as_str() {
             "space" => {
@@ -1815,11 +1867,9 @@ fn layout_uncached(
     // A footnote / endnote reference (§17.11.14, §17.11.7) sticks to the text it touches: the
     // reference word processor never breaks between "dung." and its mark (r13-28, docs/ui/
     // REPORT.md "Dàn trang vòng 13"); the object character would allow a break on both sides.
-    let notes: Vec<(usize, usize)> = atoms
-        .iter()
-        .filter(|a| a.note.is_some())
-        .map(|a| (a.start, a.end))
-        .collect();
+    let notes = atoms.iter().filter(|a| a.note.is_some());
+    let notes = notes.map(|a| (a.start, a.end));
+    let notes: Vec<(usize, usize)> = notes.chain(signs).collect();
     let glued = |i: usize| {
         let b = index_text.as_bytes();
         notes.iter().any(|&(s, e)| {
@@ -2660,7 +2710,7 @@ fn layout_uncached(
                             ..g
                         }));
                         last.width = dx + gx;
-                        last.text.push_str(&p.text);
+                        last.text.push_str(&readable(fonts, p.face, &p.text));
                         continue;
                     }
                 }
@@ -2678,7 +2728,7 @@ fn layout_uncached(
                     },
                     strike: st.strike && !hyphen,
                     double_strike: st.double_strike && !hyphen,
-                    text: p.text.clone(),
+                    text: readable(fonts, p.face, &p.text).into_owned(),
                     glyphs,
                     link: st.link.clone(),
                     fx: st.fx.clone(),
@@ -4099,6 +4149,18 @@ pub(crate) fn shape_run(
 }
 
 /// Add a style; that of its lower-case letters follows a small caps one.
+/// `text` drawn with `face` for searching and copying: the signs of a symbol font as Unicode
+/// characters (of the same length, so that the glyphs' clusters stay).
+fn readable<'a>(fonts: &FontManager, face: FaceId, text: &'a str) -> std::borrow::Cow<'a, str> {
+    if text.bytes().any(|b| b == 0xEF) {
+        let sign = crate::style::symbol_font_text(text, Some(&fonts.info(face).family));
+        if sign.len() == text.len() && sign != text {
+            return sign.into();
+        }
+    }
+    text.into()
+}
+
 fn push_style(styles: &mut Vec<RunStyle>, st: RunStyle) -> usize {
     let small = crate::style::small_caps_style(&st);
     styles.push(st);

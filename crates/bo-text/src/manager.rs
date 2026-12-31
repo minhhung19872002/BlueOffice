@@ -134,8 +134,19 @@ struct Face {
     /// Printable ASCII characters the face has a glyph for (bit per code point): ASCII text
     /// it covers is itemized without parsing the face again.
     ascii: [u64; 2],
+    /// A font of signs: its characters are in the private use range from U+F020 on (OpenType
+    /// `cmap` platform 3, encoding 0).
+    signs: bool,
     /// Loaded for the glyphs of other fonts' text only: used after every other face.
     extra: bool,
+}
+
+/// The `cmap` table of a font of signs (OpenType `cmap`: platform 3, encoding 0).
+fn signs_table<'a>(face: &ttf_parser::Face<'a>) -> Option<ttf_parser::cmap::Subtable<'a>> {
+    let tables = face.tables().cmap?.subtables.into_iter();
+    let mut signs =
+        tables.filter(|t| t.platform_id == ttf_parser::PlatformId::Windows && t.encoding_id == 0);
+    signs.next()
 }
 
 /// Bits of the printable ASCII characters `face` maps to a glyph.
@@ -397,6 +408,7 @@ impl FontManager {
                 index,
                 info,
                 ascii,
+                signs: signs_table(&face).is_some(),
                 extra: false,
             });
             ids.push(id);
@@ -699,6 +711,31 @@ impl FontManager {
         self.face(id).is_some_and(|f| f.glyph_index(c).is_some())
     }
 
+    /// Whether `face` is a font of signs with a glyph for every character of `text`, written in
+    /// the private use range (U+F020–U+F0FF) or without its offset (U+0020–U+00FF).
+    pub fn draws_signs(&self, face: FaceId, text: &str) -> bool {
+        if !self.faces.get(face.0 as usize).is_some_and(|f| f.signs)
+            || text.chars().all(char::is_whitespace)
+        {
+            return false;
+        }
+        let Some(f) = self.face(face) else {
+            return false;
+        };
+        let Some(table) = signs_table(&f) else {
+            return false;
+        };
+        text.chars().all(|c| {
+            let u = u32::from(c);
+            let code = match u {
+                0x20..=0xFF => u + 0xF000,
+                0xF020..=0xF0FF => u,
+                _ => return false,
+            };
+            table.glyph_index(code).is_some_and(|g| g.0 != 0)
+        })
+    }
+
     /// The font file of a face, shared, and its index in it.
     pub(crate) fn face_data(&self, id: FaceId) -> (Arc<Vec<u8>>, u32) {
         let f = &self.faces[id.0 as usize];
@@ -728,6 +765,9 @@ impl FontManager {
                     };
                 }
             }
+        }
+        if self.draws_signs(primary, text) {
+            return vec![(0..text.len(), primary)];
         }
         let mut out: Vec<(std::ops::Range<usize>, FaceId)> = Vec::new();
         let style = {

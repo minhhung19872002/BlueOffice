@@ -1924,6 +1924,12 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
    Century, Book Antiqua, Palatino Linotype chỉ nâng 0,25–0,28 em. Chưa khớp: Garamond (bản đối chiếu nâng 0,35 dù phông ghi 0,23), Segoe UI và
    Ebrima (0,38–0,41), cỡ chữ nhỏ của Garamond, Palatino, Sylfaen, Impact (0,53–0,60 thay vì 0,65).
 18. **Ảnh GIF, BMP, TIFF khi xuất PDF**: trước đây ra ô xám (gồm cả dấu đầu dòng bằng hình); nay ghi điểm ảnh, trên màn hình vốn đã đúng.
+19. **Khoảng sau của đoạn cuối trang có chú thích** (28 kiểu × 100 vị trí, thêm 22 × 90): từ chế độ 15 phải nằm trên vùng chú thích, nếu không cả đoạn (theo
+   quy tắc dòng mồ côi) sang trang sau; ở chế độ 14 chỉ khi chính dòng cuối gọi chú thích. Trang không có chú thích thì khoảng này vẫn được tràn lề dưới.
+   `contextualSpacing` bỏ khoảng này thì không tính.
+20. **Ký tự chèn từ bảng ký hiệu** (§17.3.3.30 sym, 40 ký tự của 7 phông): trước đây **không hiện gì**. Nay hiện bằng đúng phông ký hiệu nếu máy có, không
+   thì ký tự Unicode gần nhất (☐ ☑ ✔ ➢ α ≥ …); là một chữ của từ chứa nó, không tạo chỗ ngắt dòng. Dấu đầu dòng Wingdings / Symbol cũng dùng phông thật
+   (trước đây lấy ký tự emoji rộng hơn nên chữ sau bị đẩy sang mốc tab kế tiếp).
 
 Bộ mới thứ tám chưa từng dùng để sửa (16 tệp do chính bản đối chiếu ghi, kiểu thông báo hành chính, 4.162 dòng): 97,07 % dòng khớp cả chữ lẫn trang,
 16/16 tệp đúng số trang trước khi sửa mục 13–16.

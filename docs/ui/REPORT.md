@@ -1902,14 +1902,14 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
    Canh số (§17.9.7 lvlJc, 252 số, như nhau ở chế độ 14 và 15): canh phải thì số kết thúc ở thụt lề dòng đầu, canh giữa thì có tâm ở đó, dấu cách
    sau số (`suff` space) được tính vào bề rộng; tab sau số được dừng ngay ở thụt lề trái mà số vừa chạm. Đoạn phải sang trái chưa đo.
    Dấu cách sau số lấy phông Arial khi cấp không nêu phông, dù số ở phông nào (84 số).
-7. **Chú thích cuối trang của đoạn giữ liền** (§17.3.1.14 keepLines, §17.3.1.15 keepNext, §17.11; 1.752 chỗ mỗi chế độ 14 và 15, khớp hết; trước
+11. **Chú thích cuối trang của đoạn giữ liền** (§17.3.1.14 keepLines, §17.3.1.15 keepNext, §17.11; 1.752 chỗ mỗi chế độ 14 và 15, khớp hết; trước
    khi sửa lệch 420): đoạn giữ nguyên dòng phải vừa trang cùng chú thích của nó, riêng chú thích cuối cùng được chia (ít nhất hai dòng). Đoạn
    giữ với đoạn sau tính cả chú thích ở các dòng đầu mà đoạn sau phải giữ; chế độ 14 đòi chú thích của tiêu đề nằm trọn, chế độ 15 cho chia.
    Khi đoạn và chú thích vừa nhưng đoạn sau không vừa: chế độ 15 chỉ đưa hai dòng cuối sang trang, chế độ 14 đưa cả đoạn.
    Chú thích trong mục 2–3 cột có một, hai chú thích: 304 trên 304 trường hợp khớp.
    Để ngỏ, không đoán: (a) `ww-16`, trang 9 chỉ gồm một chuỗi tiêu đề giữ liền dài hơn trang; ở đó cả chú thích sang trang sau, bỏ keepLines
    thì trở lại bình thường (8 biến thể); (b) `fb-47`, `fb-50`, `ft-47`, mục nhiều cột có từ mười chú thích: bản đối chiếu dừng trang sớm hơn.
-8. **Hình đặt ngoài ô** (§20.4.2.3 anchor@layoutInCell tắt, 112 bảng mỗi chế độ): trước chế độ 15 hình tính từ cột chữ (ngang) và từ chỗ đoạn neo
+12. **Hình đặt ngoài ô** (§20.4.2.3 anchor@layoutInCell tắt, 112 bảng mỗi chế độ): trước chế độ 15 hình tính từ cột chữ (ngang) và từ chỗ đoạn neo
    khi chưa bị đẩy (dọc); hàng nào chạm hình thì xuống dưới hình, kể cả hàng phía trên, chữ quanh bảng chảy quanh hình. Hình không bao chỉ lấy gốc
    ngang của cột. Từ chế độ 15 thuộc tính này không có tác dụng và hình có chữ chảy quanh không lên quá mép trên của ô.
    Chưa đo: bảng lồng, bảng nổi, bảng trong đầu trang.

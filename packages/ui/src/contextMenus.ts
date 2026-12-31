@@ -57,7 +57,7 @@ const LINK_COMMENT = [
 ] as const;
 /** Synonyms (added by the editor before) translate, reading, the link commands, a new comment. */
 const TEXT_END = ['review.translate', 'review.readAloud', '-', ...LINK_COMMENT] as const;
-const TABLE_LOOK = ['menu.borderStyles', 'table.textDirection', 'table.properties'] as const;
+const TABLE_LOOK = ['menu.borderStyles', 'table.textDirectionDialog', 'table.properties'] as const;
 
 /** What a menu has after the clipboard where the text has a comment. */
 export const DOC_COMMENT_LINES = [
@@ -209,13 +209,12 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
     '-',
     'menu.tableInsert',
     'table.deleteTable',
-    'table.mergeCells',
     'table.distributeRows',
     'table.distributeColumns',
     '-',
     'menu.borderStyles',
     'menu.autoFit',
-    'table.textDirection',
+    'table.textDirectionDialog',
     'references.insertCaption',
     'table.properties',
     '-',

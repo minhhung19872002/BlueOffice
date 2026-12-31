@@ -471,7 +471,7 @@ import {
   type ToClient,
 } from './ControlInPlace';
 import { AdminFormatDialog, TemplateDialog } from './TemplateDialogs';
-import { ConvertDialog, FormulaDialog, SortDialog } from './TableToolDialogs';
+import { CellDirectionDialog, ConvertDialog, FormulaDialog, SortDialog } from './TableToolDialogs';
 import {
   EnvelopeDialog,
   FinishDialog,
@@ -765,6 +765,14 @@ function docMenuContext(s: EditorState): DocMenuContext {
   if (f?.reference) return 'field';
   return f?.numbering ? 'list' : 'text';
 }
+
+/** Commands with a picture of their own in the right-click menu. */
+const MENU_PICTURES: Record<string, string> = {
+  'format.fontDialog': 'doc.fontDialog',
+  'format.paragraphDialog': 'doc.paragraphDialog',
+  'table.deleteTable': 'doc.deleteTable',
+  'table.textDirectionDialog': 'doc.textDirection',
+};
 
 let painterClickAt = 0;
 /** Whether this Format Painter click follows the previous one closely (double click). */
@@ -5384,6 +5392,7 @@ function EditorInner({
       ['table.insertCells', 'insertCells', inTable],
       ['table.deleteCells', 'deleteCells', inTable],
       ['table.sort', 'tableSort', inTable],
+      ['table.textDirectionDialog', 'cellDirection', inTable],
       ['table.formula', 'tableFormula', inTable],
       ['table.toText', 'tableToText', inTable],
       ['table.fromText', 'textToTable', (s) => hasDoc(s) && !s.edit?.story],
@@ -8037,7 +8046,7 @@ function EditorInner({
       const other = (id === 'insert.link' && onLink && 'editLink') || (noteName(id) ?? id);
       const key = `contextMenu.${other.replace(/\./g, '_')}`;
       if (!e) return e;
-      const picture = e.iconName ?? id;
+      const picture = MENU_PICTURES[id] ?? e.iconName ?? id;
       return {
         ...e,
         ...(hasIcon(picture) ? { icon: <Icon name={picture} size={16} /> } : {}),
@@ -8731,6 +8740,9 @@ function EditorInner({
             )}
             {state.dialog === 'tableSort' && (
               <SortDialog table={fs?.table} run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'cellDirection' && (
+              <CellDirectionDialog table={fs?.table} run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'tableFormula' && (
               <FormulaDialog table={fs?.table} run={runCommand} onClose={closeDialog} />

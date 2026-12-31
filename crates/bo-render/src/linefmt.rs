@@ -57,7 +57,9 @@ pub fn commands(
                 out.push(Command::PopClip);
             }
         }
-        Some(PathPaint::Radial { cx, cy, r, stops }) => {
+        Some(PathPaint::Radial {
+            cx, cy, r, stops, ..
+        }) => {
             // Outer rings first; each inner disc draws over the rings outside it.
             let (cx, cy, r) = (x + cx, y + cy, r.max(0.01));
             for i in (0..BANDS).rev() {

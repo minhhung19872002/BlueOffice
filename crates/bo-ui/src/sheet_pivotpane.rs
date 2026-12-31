@@ -754,7 +754,8 @@ impl SheetWindow {
         let k = self.scale / 1.25;
         let [fx, fy, fw, fh] = self.view.grid_frame();
         p.push_clip(fx, fy, fw, fh);
-        let (x0, y0, x1, y1) = (a[0], a[1], b[0] + b[2], b[1] + b[3]);
+        let (x0, x1) = (a[0].min(b[0]), (a[0] + a[2]).max(b[0] + b[2]));
+        let (y0, y1) = (a[1], b[1] + b[3]);
         p.fill_rect(x0, y0, x1 - x0, y1 - y0, Rgba(0xA6, 0xA6, 0xA6, 255));
         p.fill_rect(x0 + 1.0, y0 + 1.0, x1 - x0 - 2.0, y1 - y0 - 2.0, WHITE);
         let ts = TextStyle {

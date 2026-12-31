@@ -29,6 +29,38 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("MAKEARRAY", 3, 3, makearray),
 ];
 
+/// The value of `v` for row `r` and column `c` of a result of several cells.
+fn at(v: &Value, r: usize, c: usize) -> Result<&Value, ErrorKind> {
+    elem(v, r, c).ok_or(ErrorKind::NA)
+}
+
+/// A result as large as the largest of `parts`, made value by value.
+pub(super) fn spread(parts: &[&Value], one: impl Fn(usize, usize) -> R) -> R {
+    let size = |f: fn(&Array) -> usize| {
+        let of = |v: &&Value| match v {
+            Value::Array(a) => f(a),
+            _ => 1,
+        };
+        parts.iter().map(of).max().unwrap_or(1)
+    };
+    let (rows, cols) = (size(Array::rows), size(Array::cols));
+    let mut data = Vec::with_capacity(array_cells(rows, cols)?);
+    for r in 0..rows {
+        for c in 0..cols {
+            data.push(one(r, c).unwrap_or_else(Value::Error));
+        }
+    }
+    Ok(Array::new(rows, cols, data).into())
+}
+
+fn all_values(ctx: &mut Ctx, args: &[Expr]) -> Vec<Value> {
+    let value = |e| {
+        let v = ctx.eval(e);
+        ctx.deref(v)
+    };
+    args.iter().map(value).collect()
+}
+
 fn if_fn(ctx: &mut Ctx, args: &[Expr]) -> R {
     let cond = ctx.eval(&args[0]);
     let cond = ctx.deref(cond);
@@ -39,25 +71,16 @@ fn if_fn(ctx: &mut Ctx, args: &[Expr]) -> R {
             Some(e) => ctx.eval(e),
         }
     };
-    if let Value::Array(a) = &cond {
-        let t = branch(ctx, 1);
-        let t = ctx.deref(t);
-        let e = branch(ctx, 2);
-        let e = ctx.deref(e);
-        let rows = a.rows();
-        let cols = a.cols();
-        let mut data = Vec::with_capacity(rows * cols);
-        for r in 0..rows {
-            for c in 0..cols {
-                let v = match ctx.boolean(a.get(r, c)) {
-                    Ok(true) => elem(&t, r, c).cloned(),
-                    Ok(false) => elem(&e, r, c).cloned(),
-                    Err(err) => Some(Value::Error(err)),
-                };
-                data.push(v.unwrap_or(Value::Error(ErrorKind::NA)));
-            }
-        }
-        return Ok(Array::new(rows, cols, data).into());
+    if matches!(cond, Value::Array(_)) {
+        let branches = [1, 2].map(|i| {
+            let v = branch(ctx, i);
+            ctx.deref(v)
+        });
+        let [t, e] = &branches;
+        return spread(&[&cond, t, e], |r, c| {
+            let one = if ctx.boolean(at(&cond, r, c)?)? { t } else { e };
+            Ok(at(one, r, c)?.clone())
+        });
     }
     if ctx.boolean(&cond)? {
         Ok(branch(ctx, 1))
@@ -72,6 +95,18 @@ fn ifs(ctx: &mut Ctx, args: &[Expr]) -> R {
     }
     for pair in args.chunks(2) {
         let c = ctx.eval(&pair[0]);
+        let c = ctx.deref(c);
+        if matches!(c, Value::Array(_)) {
+            let vals = all_values(ctx, args);
+            return spread(&vals.iter().collect::<Vec<_>>(), |r, c| {
+                for pair in vals.chunks(2) {
+                    if ctx.boolean(at(&pair[0], r, c)?)? {
+                        return Ok(at(&pair[1], r, c)?.clone());
+                    }
+                }
+                Err(ErrorKind::NA)
+            });
+        }
         if ctx.boolean(&c)? {
             return Ok(ctx.eval(&pair[1]));
         }
@@ -84,7 +119,7 @@ fn logicals(ctx: &Ctx, args: &[Value]) -> Result<Vec<bool>, ErrorKind> {
     let mut out = Vec::new();
     let mut err = None;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| {
+        ctx.for_each_filled(a, &mut |v, in_range| {
             if err.is_some() {
                 return;
             }
@@ -174,24 +209,46 @@ fn ifna(ctx: &mut Ctx, args: &[Expr]) -> R {
     on_error(ctx, args, true)
 }
 
+/// Whether a case of `SWITCH` is its value: numbers never equal texts.
+fn is_case(case: &Value, v: &Value) -> bool {
+    std::mem::discriminant(case) == std::mem::discriminant(v) && compare_values(case, v).is_eq()
+}
+
 fn switch(ctx: &mut Ctx, args: &[Expr]) -> R {
     let v = ctx.eval(&args[0]);
-    let v = ctx.scalar(&v);
+    let v = ctx.deref(v);
     if let Value::Error(e) = v {
         return Err(e);
     }
     let rest = &args[1..];
-    let pairs = rest.len() / 2;
-    for i in 0..pairs {
-        let candidate = ctx.eval(&rest[2 * i]);
-        let candidate = ctx.scalar(&candidate);
-        if let Value::Error(e) = candidate {
-            return Err(e);
+    let mut many = matches!(v, Value::Array(_));
+    for pair in rest.chunks_exact(2) {
+        if many {
+            break;
         }
-        let same_type = std::mem::discriminant(&candidate) == std::mem::discriminant(&v);
-        if same_type && compare_values(&candidate, &v).is_eq() {
-            return Ok(ctx.eval(&rest[2 * i + 1]));
+        let case = ctx.eval(&pair[0]);
+        match ctx.deref(case) {
+            Value::Error(e) => return Err(e),
+            Value::Array(_) => many = true,
+            case if is_case(&case, &v) => return Ok(ctx.eval(&pair[1])),
+            _ => {}
         }
+    }
+    if many {
+        let vals = all_values(ctx, args);
+        return spread(&vals.iter().collect::<Vec<_>>(), |r, c| {
+            let v = at(&vals[0], r, c)?;
+            let pairs = vals[1..].chunks_exact(2);
+            let other = pairs.remainder().first();
+            for pair in pairs {
+                match at(&pair[0], r, c)? {
+                    Value::Error(e) => return Err(*e),
+                    case if is_case(case, v) => return Ok(at(&pair[1], r, c)?.clone()),
+                    _ => {}
+                }
+            }
+            Ok(at(other.ok_or(ErrorKind::NA)?, r, c)?.clone())
+        });
     }
     if rest.len() % 2 == 1 {
         return Ok(ctx.eval(&rest[rest.len() - 1]));

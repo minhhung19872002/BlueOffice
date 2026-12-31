@@ -2,35 +2,35 @@
 
 use std::f64::consts::PI;
 
-use super::math::{ifs_mask, paired_numbers, resized_range};
-use super::{cell_count, f, flatten, gather, num, numbers, opt_num, s, FnSpec, Gather, VAR};
+use super::math::{ifs_matches, ifs_target, ifs_values, numbers_at, paired_numbers};
+use super::{cell_count, f, flatten, gather, m, num, numbers, opt_num, s, FnSpec, Gather, VAR};
 use crate::eval::{Ctx, R};
 use crate::value::{num_eq, text_to_number, ErrorKind, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("AVERAGE", 1, VAR, average),
     f("AVERAGEA", 1, VAR, averagea),
-    f("AVERAGEIF", 2, 3, averageif),
-    f("AVERAGEIFS", 3, VAR, averageifs),
+    m("AVERAGEIF", 2, 3, 0b10, averageif),
+    m("AVERAGEIFS", 3, VAR, 0x5555_5554, averageifs),
     f("COUNT", 1, VAR, count),
     f("COUNTA", 1, VAR, counta),
     f("COUNTBLANK", 1, 1, countblank),
-    f("COUNTIF", 2, 2, countif),
-    f("COUNTIFS", 2, VAR, countifs),
+    m("COUNTIF", 2, 2, 0b10, countif),
+    m("COUNTIFS", 2, VAR, 0xAAAA_AAAA, countifs),
     f("MAX", 1, VAR, max),
     f("MAXA", 1, VAR, maxa),
     f("MIN", 1, VAR, min),
     f("MINA", 1, VAR, mina),
-    f("MAXIFS", 3, VAR, maxifs),
-    f("MINIFS", 3, VAR, minifs),
+    m("MAXIFS", 3, VAR, 0x5555_5554, maxifs),
+    m("MINIFS", 3, VAR, 0x5555_5554, minifs),
     f("MEDIAN", 1, VAR, median),
     f("MODE", 1, VAR, mode),
     f("MODE.SNGL", 1, VAR, mode),
-    f("LARGE", 2, 2, large),
-    f("SMALL", 2, 2, small),
-    f("RANK", 2, 3, rank_eq),
-    f("RANK.EQ", 2, 3, rank_eq),
-    f("RANK.AVG", 2, 3, rank_avg),
+    m("LARGE", 2, 2, 0b10, large),
+    m("SMALL", 2, 2, 0b10, small),
+    m("RANK", 2, 3, 0b101, rank_eq),
+    m("RANK.EQ", 2, 3, 0b101, rank_eq),
+    m("RANK.AVG", 2, 3, 0b101, rank_avg),
     f("STDEV", 1, VAR, stdev_s),
     f("STDEV.S", 1, VAR, stdev_s),
     f("STDEVP", 1, VAR, stdev_p),
@@ -41,19 +41,19 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("VARP", 1, VAR, var_p),
     f("VAR.P", 1, VAR, var_p),
     f("VARA", 1, VAR, vara),
-    f("PERCENTILE", 2, 2, percentile_inc),
-    f("PERCENTILE.INC", 2, 2, percentile_inc),
-    f("PERCENTILE.EXC", 2, 2, percentile_exc),
-    f("QUARTILE", 2, 2, quartile_inc),
-    f("QUARTILE.INC", 2, 2, quartile_inc),
-    f("QUARTILE.EXC", 2, 2, quartile_exc),
+    m("PERCENTILE", 2, 2, 0b10, percentile_inc),
+    m("PERCENTILE.INC", 2, 2, 0b10, percentile_inc),
+    m("PERCENTILE.EXC", 2, 2, 0b10, percentile_exc),
+    m("QUARTILE", 2, 2, 0b10, quartile_inc),
+    m("QUARTILE.INC", 2, 2, 0b10, quartile_inc),
+    m("QUARTILE.EXC", 2, 2, 0b10, quartile_exc),
     f("CORREL", 2, 2, correl),
     f("PEARSON", 2, 2, correl),
     f("RSQ", 2, 2, rsq),
     f("SLOPE", 2, 2, slope),
     f("INTERCEPT", 2, 2, intercept),
-    f("FORECAST", 3, 3, forecast),
-    f("FORECAST.LINEAR", 3, 3, forecast),
+    m("FORECAST", 3, 3, 1, forecast),
+    m("FORECAST.LINEAR", 3, 3, 1, forecast),
     f("COVAR", 2, 2, covariance_p),
     f("COVARIANCE.P", 2, 2, covariance_p),
     f("COVARIANCE.S", 2, 2, covariance_s),
@@ -70,8 +70,8 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
     f("HARMEAN", 1, VAR, harmean),
     f("AVEDEV", 1, VAR, avedev),
     f("DEVSQ", 1, VAR, devsq),
-    f("SUBTOTAL", 2, VAR, subtotal),
-    f("AGGREGATE", 3, VAR, aggregate),
+    m("SUBTOTAL", 2, VAR, 1, subtotal),
+    m("AGGREGATE", 3, VAR, 0b11, aggregate),
 ];
 
 const A_MODE: Gather = Gather {
@@ -192,38 +192,21 @@ fn averagea(ctx: &mut Ctx, args: &[Value]) -> R {
     num(mean(&gather(ctx, args, A_MODE)?)?)
 }
 
-fn masked_numbers(values: &[Value], mask: &[bool]) -> Vec<f64> {
-    values
-        .iter()
-        .zip(mask)
-        .filter_map(|(v, m)| match (v, m) {
-            (Value::Number(n), true) => Some(*n),
-            _ => None,
-        })
-        .collect()
-}
-
 fn averageif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, &args[..2])?;
-    let target = match args.get(2) {
-        Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v)?,
-        _ => flatten(ctx, &args[0])?,
-    };
-    num(mean(&masked_numbers(&target, &mask))?)
+    let (at, _) = ifs_matches(ctx, &args[..2])?;
+    let values = ifs_target(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn averageifs(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
-    if super::shape(ctx, &args[0]) != shp {
-        return Err(ErrorKind::Value);
-    }
-    num(mean(&masked_numbers(&flatten(ctx, &args[0])?, &mask))?)
+    let (values, at) = ifs_values(ctx, args)?;
+    num(mean(&numbers_at(&values, &at))?)
 }
 
 fn count(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut n = 0usize;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| match v {
+        ctx.for_each_filled(a, &mut |v, in_range| match v {
             Value::Number(_) => n += 1,
             Value::Bool(_) if !in_range => n += 1,
             Value::Text(s) if !in_range && text_to_number(s, ctx.date_system).is_some() => n += 1,
@@ -236,7 +219,7 @@ fn count(ctx: &mut Ctx, args: &[Value]) -> R {
 fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut n = 0usize;
     for a in args {
-        ctx.for_each_value(a, &mut |v, in_range| {
+        ctx.for_each_filled(a, &mut |v, in_range| {
             if !(in_range && matches!(v, Value::Empty)) {
                 n += 1;
             }
@@ -248,7 +231,7 @@ fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
 fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
     // Counted from the cells that are not blank: only those of a very large area are visited.
     let mut n = cell_count(ctx, &args[0]);
-    ctx.for_each_value(&args[0], &mut |v, _| {
+    ctx.for_each_filled(&args[0], &mut |v, _| {
         if !(matches!(v, Value::Empty) || matches!(v, Value::Text(s) if s.is_empty())) {
             n = n.saturating_sub(1);
         }
@@ -257,8 +240,8 @@ fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn countif(ctx: &mut Ctx, args: &[Value]) -> R {
-    let (mask, _) = ifs_mask(ctx, args)?;
-    Ok(Value::Number(mask.iter().filter(|m| **m).count() as f64))
+    let (at, _) = ifs_matches(ctx, args)?;
+    Ok(Value::Number(at.len() as f64))
 }
 
 fn countifs(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -297,14 +280,8 @@ fn mina(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn extreme_ifs(ctx: &Ctx, args: &[Value], largest: bool) -> R {
-    let (mask, shp) = ifs_mask(ctx, &args[1..])?;
-    if super::shape(ctx, &args[0]) != shp {
-        return Err(ErrorKind::Value);
-    }
-    num(extreme(
-        &masked_numbers(&flatten(ctx, &args[0])?, &mask),
-        largest,
-    ))
+    let (values, at) = ifs_values(ctx, args)?;
+    num(extreme(&numbers_at(&values, &at), largest))
 }
 
 fn maxifs(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -703,7 +680,7 @@ fn count_nonblank(ctx: &Ctx, args: &[Value], opt: Gather) -> f64 {
                 }
             });
         } else {
-            ctx.for_each_value(a, &mut |v, in_range| {
+            ctx.for_each_filled(a, &mut |v, in_range| {
                 if !(in_range && matches!(v, Value::Empty) || opt.skip_errors && v.is_error()) {
                     n += 1;
                 }

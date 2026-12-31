@@ -64,6 +64,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                         && s.table.is_none()
                         && s.math.is_none())
             });
+            let chart = s.chart.as_ref().and_then(legacy_odp::chart_spec);
             let paint = |p: &bo_odf::Paint| match p {
                 bo_odf::Paint::Inherit => None,
                 bo_odf::Paint::None => Some(Paint::None),
@@ -112,6 +113,11 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 bo_odf::Paint::Inherit => None,
             };
             shapes.push(ShapeSpec {
+                // Those of a master are not all taken: what they hold on to would be another.
+                connector: s.connector.as_ref().map(|_| match master {
+                    Some(_) => odp_connectors::ends(s, list),
+                    None => [None; 2],
+                }),
                 name: if s.name.is_empty() {
                     format!("Shape {}", i + 1)
                 } else {
@@ -127,7 +133,10 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 rot: s.rotation,
                 flip_h: s.flip_h,
                 flip_v: s.flip_v,
-                geometry: known_preset(&s.geometry),
+                geometry: match &*s.geometry {
+                    "chart" if chart.is_none() => "rect".to_owned(),
+                    name => known_preset(name),
+                },
                 adjust: s.adjust.clone(),
                 fill,
                 line,
@@ -153,6 +162,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     .image
                     .as_ref()
                     .filter(|_| s.math.is_none() || legacy_odp::equation(s).is_none())
+                    .filter(|_| chart.is_none())
                     .map(|(data, ext)| Picture {
                         data: data.clone(),
                         ext: ext.clone(),
@@ -186,7 +196,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 insets: s.insets,
                 no_wrap: s.no_wrap,
                 crop: s.crop,
-                chart: s.chart.as_ref().and_then(legacy_odp::chart_spec),
+                chart,
                 ..ShapeSpec::default()
             });
         }
@@ -577,7 +587,8 @@ fn odp_smil(
     match &t.kind {
         None | Some(K::Cut) => ("", "", false, None),
         Some(K::Fade) if matches!(attr("thruBlk"), Some("1" | "true")) => {
-            ("fade", "fadeOverColor", false, Some("000000"))
+            // Not `fadeOverColor`, which the reference application reads as a plain fade.
+            ("fade", "fadeFromColor", false, Some("000000"))
         }
         Some(K::Push) => ("pushWipe", from_side(dir.unwrap_or("l")), false, None),
         Some(K::Cover) => ("slideWipe", from_side(dir.unwrap_or("l")), false, None),
@@ -642,7 +653,7 @@ fn odp_smil(
                     .unwrap_or(&WHEELS[3]);
                 (w.1, w.2, false, None)
             }
-            "plus" => ("fourBoxWipe", "cornersOut", false, None),
+            "plus" => ("starWipe", "fourPoint", false, None),
             "comb" => (
                 "pushWipe",
                 if dir == Some("vert") {
@@ -742,7 +753,13 @@ fn kept_transition(t: &bo_odf::OdpTransition) -> Option<bo_pptx::build::Transiti
         ..bo_model::slide::Transition::default()
     };
     let smil = odp_smil(&model);
-    if (smil.0, smil.1, smil.2) != (t.smil_type.as_str(), t.subtype.as_str(), t.reverse) {
+    // Two are written by other names since 2026-12.
+    let named = match (t.smil_type.as_str(), t.subtype.as_str()) {
+        ("fade", "fadeOverColor") => ("fade", "fadeFromColor"),
+        ("fourBoxWipe", "cornersOut") => ("starWipe", "fourPoint"),
+        n => n,
+    };
+    if (smil.0, smil.1, smil.2) != (named.0, named.1, t.reverse) {
         return None;
     }
     Some(bo_pptx::build::TransitionSpec {
@@ -821,7 +838,7 @@ fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec 
                 WHEELS.iter().find(|w| w.2 == s).map_or("1", |w| w.0),
             ),
         ),
-        ("fourBoxWipe", _) => ("plus".into(), Vec::new()),
+        ("fourBoxWipe", _) | ("starWipe", "fourPoint") => ("plus".into(), Vec::new()),
         ("pushWipe", "combVertical") => ("comb".into(), one("dir", "vert")),
         ("pushWipe", "combHorizontal") => ("comb".into(), one("dir", "horz")),
         ("irisWipe", "rectangle") => (
@@ -1489,6 +1506,7 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         .and_then(|_| f.paragraphs.iter().flat_map(|p| &p.runs).next())
         .and_then(|r| bo_math::mathml::to_mathml(r.omml.as_deref()?));
     bo_odf::OdpShape {
+        connector: f.connector.map(|_| bo_odf::OdpConnector::default()),
         group: f.group.clone(),
         group_looks: (f.group_looks.iter())
             .map(|g| bo_odf::OdpGroup {
@@ -1587,28 +1605,11 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         insets: f.insets,
         no_wrap: f.no_wrap,
         crop: f.crop,
-        ..bo_odf::OdpShape::default()
-    }
-}
-
-/// The master page of a slide: the shapes behind it, its background unless it has its own, and
-/// the placeholders of its layout. The format has no layouts: every layout in use is a master
-/// page, and slides of one that show different things (a date of their own colours, no shapes
-/// of the master) have one each.
-fn odp_master(deck: &bo_pptx::FlatDeck, s: &bo_pptx::FlatSlide) -> bo_odf::OdpMaster {
-    let places = deck.layouts.get(s.layout).map_or(&[][..], Vec::as_slice);
-    let mut background = bo_odf::OdpBackground::default();
-    if !s.own_background {
-        background.color = s.background.map(hex3);
-        background.gradient = s.background_gradient.as_ref().map(odp_gradient);
-        background.picture = s.background_picture.as_ref().map(odp_picture);
-    }
-    bo_odf::OdpMaster {
-        shapes: (s.shapes[..s.behind].iter().chain(places))
-            .map(odp_shape)
-            .collect(),
-        background,
-        ..bo_odf::OdpMaster::default()
+        chart: f.chart.as_ref().and_then(|c| {
+            #[allow(clippy::cast_precision_loss)]
+            let size = (f.cx as f64 / 12_700.0, f.cy as f64 / 12_700.0);
+            crate::odf_chart::to_odf(&c.0, size, &c.1)
+        }),
     }
 }
 
@@ -1617,35 +1618,36 @@ fn odp_master(deck: &bo_pptx::FlatDeck, s: &bo_pptx::FlatSlide) -> bo_odf::OdpMa
 /// a plain shape with explicit paint so no ODF default style shows through; what the master and
 /// the layout put behind a slide goes to its master page.
 pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
-    let mut masters: Vec<bo_odf::OdpMaster> = Vec::new();
+    let mut pages = odp_pages::Pages::new(deck);
     let slides = (1..)
         .zip(&deck.slides)
         .map(|(n, s)| {
-            let master = odp_master(deck, s);
-            let at = masters.iter().position(|m| *m == master);
-            let at = at.unwrap_or_else(|| {
-                masters.push(master);
-                masters.len() - 1
+            let (at, hide_master_shapes) = pages.of(deck, s);
+            let own = odp_pages::background(&bo_pptx::FlatBackground {
+                color: s.background,
+                gradient: s.background_gradient.clone(),
+                picture: s.background_picture.clone(),
+                pattern: s.background_pattern.clone(),
             });
+            let own = if s.own_background {
+                own
+            } else {
+                bo_odf::OdpBackground::default()
+            };
+            let mut shapes: Vec<_> = s.shapes[s.behind..].iter().map(odp_shape).collect();
+            odp_connectors::hold(&s.shapes[s.behind..], &mut shapes);
             bo_odf::OdpSlide {
                 name: page_name(n),
-                background: s.background.filter(|_| s.own_background).map(hex3),
-                background_gradient: s
-                    .background_gradient
-                    .as_ref()
-                    .filter(|_| s.own_background)
-                    .map(odp_gradient),
-                background_picture: s
-                    .background_picture
-                    .as_ref()
-                    .filter(|_| s.own_background)
-                    .map(odp_picture),
+                background: own.color,
+                background_gradient: own.gradient,
+                background_picture: own.picture,
                 transition: s.transition.as_ref().and_then(odp_transition),
                 animations: odp_anims(s),
                 hidden: s.hidden,
                 notes: s.notes.clone(),
-                shapes: s.shapes[s.behind..].iter().map(odp_shape).collect(),
+                shapes,
                 master: Some(at),
+                hide_master_shapes,
                 ..bo_odf::OdpSlide::default()
             }
         })
@@ -1654,9 +1656,14 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
         width: deck.width,
         height: deck.height,
         slides,
-        masters,
+        masters: pages.list,
     }
 }
+
+#[path = "odp_connectors.rs"]
+mod odp_connectors;
+#[path = "odp_pages.rs"]
+mod odp_pages;
 
 #[cfg(test)]
 mod tests {

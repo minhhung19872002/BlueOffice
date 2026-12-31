@@ -2,11 +2,11 @@
 //! whisker, treemap, sunburst). Their places are measured in points on exports of the reference
 //! spreadsheet, on charts of 502 × 290 with labels of 9 pt and a title of 14.
 
-use super::ex_style::{ink, size, spelled, unite, ExFill, Words};
+use super::ex_style::{ink, readable, size, spelled, unite, ExFill, Words};
 use super::{
     auto_layout, automatic_scale, bins, circle, fmt_num, hline, look, polyline, quartiles, rect,
-    squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look, Ser, AXIS,
-    GRID, TEXT,
+    short_num, squarify, text_width_in, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look,
+    Ser, AXIS, GRID, TEXT,
 };
 use crate::numfmt::Locale;
 use bo_model::sheet::{AxisOptions, Chart, ChartKind, ChartPlot};
@@ -680,6 +680,33 @@ fn waterfall(
     plot.names(cx, &s.cats, label, out);
 }
 
+/// The automatic colour of group `i` of a treemap or sunburst: after the six of the palette they
+/// come again darker, lighter and so on (`cs:variation` of a colour style; measured on 36 parts).
+pub(crate) fn varied(color: &ColorFn<'_>, i: usize) -> Rgba {
+    const MODS: [&[(&str, i32)]; 9] = [
+        &[],
+        &[("lumMod", 60_000)],
+        &[("lumMod", 80_000), ("lumOff", 20_000)],
+        &[("lumMod", 80_000)],
+        &[("lumMod", 60_000), ("lumOff", 40_000)],
+        &[("lumMod", 50_000)],
+        &[("lumMod", 70_000), ("lumOff", 30_000)],
+        &[("lumMod", 70_000)],
+        &[("lumMod", 50_000), ("lumOff", 50_000)],
+    ];
+    let own = color(None, i % 6);
+    let mods: Vec<(String, i32)> = (MODS[i / 6 % MODS.len()].iter())
+        .map(|(name, v)| ((*name).to_owned(), *v))
+        .collect();
+    if mods.is_empty() {
+        return own;
+    }
+    let Rgba(r, g, b, a) = own;
+    let rgb = bo_model::sheet::apply_color_mods(u32::from_be_bytes([0, r, g, b]), &mods);
+    let [_, r, g, b] = rgb.to_be_bytes();
+    Rgba(r, g, b, a)
+}
+
 /// Funnel: centred bars with gaps of .06 of their height unless the file says otherwise, the value on
 /// each. A negative value has neither bar nor label (measured in both reference applications).
 fn funnel(
@@ -724,13 +751,12 @@ fn funnel(
         let (font, inside) = of(look, Words::Labels, cx.font, WHITE);
         // A bar lower than a line has none (measured: 9.4 pt without, 12.6 with).
         let text = look.label_text(&s.name, cat, *v, None, cx.locale);
-        if let Some(text) = text.filter(|_| bar >= auto_layout::line(font)) {
-            // Dark beside a bar too short for it.
-            let ink = if text_width_in(label, &text, font, inside) <= w {
-                look.ex.as_ref().map_or(inside, |ex| ex.inside(s.color))
-            } else {
-                of(look, Words::Labels, cx.font, TEXT).1
-            };
+        // Nor has one narrower than the label (measured: 39.0 pt for 40.0; 53.3 for 51.9 has it).
+        let fits = |t: &String| {
+            bar >= auto_layout::line(font) && text_width_in(label, t, font, inside) <= w
+        };
+        if let Some(text) = text.filter(fits) {
+            let ink = (look.ex.as_ref()).map_or(inside, |ex| ex.inside(s.color));
             look::put_label(&text, mid, y, font, ink, label, out);
         }
     }
@@ -768,7 +794,7 @@ fn columns(
             .map(|(i, (a, z, n))| {
                 // The first bin holds its lower bound.
                 let open = if i == 0 { '[' } else { '(' };
-                let name = format!("{open}{}, {}]", fmt_num(a, locale), fmt_num(z, locale));
+                let name = format!("{open}{}, {}]", short_num(a, locale), short_num(z, locale));
                 (name, n as f64)
             })
             .unzip()
@@ -973,7 +999,7 @@ fn treemap(
     let deep = s.levels.len() > 1;
     let banner = cx.chart.format.ex.banner && deep;
     for ((g, name, ix), mut cell) in groups.iter().zip(squarify(&sums, [l, t, r - l, b - t])) {
-        let c = color(None, *g);
+        let c = varied(color, *g);
         if banner && cell[3] > 2.0 * BAND * font {
             let band = [cell[0], cell[1], cell[2], BAND * font];
             cell[1] += band[3];
@@ -1109,7 +1135,7 @@ fn sunburst(
                 .position(|g| g.1.contains(&part[0]))
                 .unwrap_or(0);
             let own = s.own(part);
-            let fill = own.unwrap_or_else(|| color(None, group));
+            let fill = own.unwrap_or_else(|| varied(color, group));
             let line = look.part_line.around(fill);
             let segs = wedge(mx, my, inner + ring, inner, from, sweep);
             match look.ex.as_ref().filter(|_| own.is_none()) {
@@ -1145,13 +1171,16 @@ fn sunburst(
             } else {
                 f64::MAX
             };
-            if lines.is_empty() || half > free {
+            // Not on the line around the part either (measured: a name in a corner 6.0 pt high is left
+            // out, in one of 6.7 drawn).
+            if lines.is_empty() || half + 0.75 > free {
                 continue;
             }
             let ink = match look.ex.as_ref().filter(|_| own.is_none()) {
                 Some(ex) => ex.inside(color(None, 0)),
                 None => ink,
             };
+            let ink = readable(ink, fill);
             // Outwards on the right, inwards on the left.
             let turn = mid
                 + std::f64::consts::FRAC_PI_2

@@ -3,22 +3,22 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use super::{f, l, opt_bool, opt_num, FnSpec, VAR};
+use super::{f, l, m, opt_bool, opt_num, FnSpec, VAR};
 use crate::ast::Expr;
 use crate::criteria::{has_wildcards, wildcard_match};
-use crate::eval::{array_cells, Ctx, R};
+use crate::eval::{array_cells, elem, Ctx, R};
 use crate::parser::{parse_with, ParseOptions, RefStyle};
 use crate::reference::{col_to_letters, CellAddr, MAX_COLS, MAX_ROWS};
 use crate::value::{compare_values, Area, Array, ErrorKind, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
-    f("VLOOKUP", 3, 4, vlookup),
-    f("HLOOKUP", 3, 4, hlookup),
-    f("LOOKUP", 2, 3, lookup),
-    f("INDEX", 2, 4, index),
-    f("MATCH", 2, 3, match_fn),
-    f("XLOOKUP", 3, 6, xlookup),
-    f("XMATCH", 2, 4, xmatch),
+    m("VLOOKUP", 3, 4, 0b1101, vlookup),
+    m("HLOOKUP", 3, 4, 0b1101, hlookup),
+    m("LOOKUP", 2, 3, 1, lookup),
+    m("INDEX", 2, 4, 0b1110, index),
+    m("MATCH", 2, 3, 0b101, match_fn),
+    m("XLOOKUP", 3, 6, 0b11_0001, xlookup),
+    m("XMATCH", 2, 4, 0b1101, xmatch),
     l("CHOOSE", 2, VAR, choose),
     f("OFFSET", 3, 5, offset).volatile(),
     f("INDIRECT", 1, 2, indirect).volatile(),
@@ -165,7 +165,10 @@ fn indexed_exact(
     wildcards: bool,
     reverse: bool,
 ) -> Option<Found> {
-    let a = keys?;
+    let a = match needle {
+        Value::Empty => keys?,
+        _ => ctx.used_rows(&keys?),
+    };
     if a.rows().max(a.cols()) < INDEX_MIN_LEN || (a.rows() > 1 && a.cols() > 1) {
         return None;
     }
@@ -178,6 +181,14 @@ fn indexed_exact(
     Some(Found(ix.find(needle, reverse)))
 }
 
+/// What the classic lookups search: an empty cell counts as 0, and no empty cell is found.
+fn classic_value(ctx: &Ctx, v: &Value) -> Result<Value, ErrorKind> {
+    Ok(match lookup_value(ctx, v)? {
+        Value::Empty => Value::Number(0.0),
+        v => v,
+    })
+}
+
 fn lookup_value(ctx: &Ctx, v: &Value) -> Result<Value, ErrorKind> {
     match ctx.scalar(v) {
         Value::Error(e) => Err(e),
@@ -188,7 +199,9 @@ fn lookup_value(ctx: &Ctx, v: &Value) -> Result<Value, ErrorKind> {
 /// A 2-D source (reference or array) with element access.
 struct Grid {
     area: Option<Area>,
+    /// The values, without blank rows below the used ones of the sheet.
     arr: Arc<Array>,
+    rows: usize,
 }
 
 impl Grid {
@@ -200,28 +213,47 @@ impl Grid {
             _ => None,
         };
         let arr = match area {
-            Some(a) => ctx.to_array(Value::Ref(a))?,
+            Some(a) => ctx.to_array(Value::Ref(ctx.used_rows(&a)))?,
             None => ctx.to_array(v.clone())?,
         };
-        Ok(Grid { area, arr })
+        let rows = area.map_or(arr.rows(), |a| a.rows() as usize);
+        Ok(Grid { area, arr, rows })
     }
 
     fn rows(&self) -> usize {
-        self.arr.rows()
+        self.rows
     }
 
     fn cols(&self) -> usize {
         self.arr.cols()
     }
 
-    fn column(&self, c: usize) -> Vec<Value> {
-        (0..self.rows())
+    /// The values of a column in which `needle` is looked for: only a blank one needs the blank
+    /// cells below the used rows.
+    fn column(&self, c: usize, needle: &Value) -> Vec<Value> {
+        let mut out: Vec<Value> = (0..self.arr.rows())
             .map(|r| self.arr.get(r, c).clone())
-            .collect()
+            .collect();
+        if matches!(needle, Value::Empty) {
+            out.resize(self.rows, Value::Empty);
+        }
+        out
     }
 
     fn row(&self, r: usize) -> Vec<Value> {
-        self.arr.row_slice(r).to_vec()
+        if r < self.arr.rows() {
+            self.arr.row_slice(r).to_vec()
+        } else {
+            vec![Value::Empty; self.cols()]
+        }
+    }
+
+    fn value(&self, r: usize, c: usize) -> Value {
+        if r < self.arr.rows() {
+            self.arr.get(r, c).clone()
+        } else {
+            Value::Empty
+        }
     }
 
     /// Sub-block as a reference (when backed by one) or an array.
@@ -262,10 +294,10 @@ impl Grid {
         self.area.filter(|a| a.rows() == 1 || a.cols() == 1)
     }
 
-    /// Values of a 1-D vector, or `None` when 2-D.
-    fn vector(&self) -> Option<Vec<Value>> {
+    /// Values of a 1-D vector to look for `needle` in, or `None` when 2-D.
+    fn vector(&self, needle: &Value) -> Option<Vec<Value>> {
         if self.cols() == 1 {
-            Some(self.column(0))
+            Some(self.column(0, needle))
         } else if self.rows() == 1 {
             Some(self.row(0))
         } else {
@@ -277,7 +309,7 @@ impl Grid {
 // ------------------------------------------------------------ classic lookups
 
 fn v_or_h_lookup(ctx: &Ctx, args: &[Value], vertical: bool) -> R {
-    let needle = lookup_value(ctx, &args[0])?;
+    let needle = classic_value(ctx, &args[0])?;
     let grid = Grid::new(ctx, &args[1])?;
     let idx = ctx.num(&args[2])?.trunc();
     let approx = super::opt_bool(ctx, args, 3, true)?;
@@ -298,7 +330,7 @@ fn v_or_h_lookup(ctx: &Ctx, args: &[Value], vertical: bool) -> R {
         p
     } else {
         let keys = if vertical {
-            grid.column(0)
+            grid.column(0, &needle)
         } else {
             grid.row(0)
         };
@@ -310,9 +342,9 @@ fn v_or_h_lookup(ctx: &Ctx, args: &[Value], vertical: bool) -> R {
     }
     .ok_or(ErrorKind::NA)?;
     Ok(if vertical {
-        grid.arr.get(pos, idx).clone()
+        grid.value(pos, idx)
     } else {
-        grid.arr.get(idx, pos).clone()
+        grid.value(idx, pos)
     })
 }
 
@@ -325,19 +357,22 @@ fn hlookup(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn lookup(ctx: &mut Ctx, args: &[Value]) -> R {
-    let needle = lookup_value(ctx, &args[0])?;
+    let needle = classic_value(ctx, &args[0])?;
     let grid = Grid::new(ctx, &args[1])?;
     let (keys, results) = match args.get(2) {
         Some(r) => {
-            let keys = grid.vector().ok_or(ErrorKind::NA)?;
+            let keys = grid.vector(&needle).ok_or(ErrorKind::NA)?;
             let rg = Grid::new(ctx, r)?;
-            (keys, rg.vector().ok_or(ErrorKind::NA)?)
+            (keys, rg.vector(&Value::Empty).ok_or(ErrorKind::NA)?)
         }
         None => {
             if grid.cols() > grid.rows() {
                 (grid.row(0), grid.row(grid.rows() - 1))
             } else {
-                (grid.column(0), grid.column(grid.cols() - 1))
+                (
+                    grid.column(0, &needle),
+                    grid.column(grid.cols() - 1, &Value::Empty),
+                )
             }
         }
     };
@@ -346,7 +381,7 @@ fn lookup(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn match_fn(ctx: &mut Ctx, args: &[Value]) -> R {
-    let needle = lookup_value(ctx, &args[0])?;
+    let needle = classic_value(ctx, &args[0])?;
     let grid = Grid::new(ctx, &args[1])?;
     let kind = opt_num(ctx, args, 2, 1.0)?;
     if kind == 0.0 {
@@ -356,7 +391,7 @@ fn match_fn(ctx: &mut Ctx, args: &[Value]) -> R {
                 .ok_or(ErrorKind::NA);
         }
     }
-    let vals = grid.vector().ok_or(ErrorKind::NA)?;
+    let vals = grid.vector(&needle).ok_or(ErrorKind::NA)?;
     let pos = if kind == 0.0 {
         find_exact(&needle, &vals, true, false)
     } else if kind > 0.0 {
@@ -431,7 +466,7 @@ fn xlookup(ctx: &mut Ctx, args: &[Value]) -> R {
         if let Some(Found(p)) = x_find_indexed(ctx, &keys_grid, &needle, match_mode, search_mode) {
             p
         } else {
-            let keys = keys_grid.vector().ok_or(ErrorKind::Value)?;
+            let keys = keys_grid.vector(&needle).ok_or(ErrorKind::Value)?;
             x_find(&needle, &keys, match_mode, search_mode)?
         };
     match found {
@@ -457,7 +492,7 @@ fn xmatch(ctx: &mut Ctx, args: &[Value]) -> R {
             .map(|p| Value::Number((p + 1) as f64))
             .ok_or(ErrorKind::NA);
     }
-    let vals = grid.vector().ok_or(ErrorKind::Value)?;
+    let vals = grid.vector(&needle).ok_or(ErrorKind::Value)?;
     x_find(&needle, &vals, match_mode, search_mode)?
         .map(|p| Value::Number((p + 1) as f64))
         .ok_or(ErrorKind::NA)
@@ -507,29 +542,22 @@ fn index(ctx: &mut Ctx, args: &[Value]) -> R {
 fn choose(ctx: &mut Ctx, args: &[Expr]) -> R {
     let i = ctx.eval(&args[0]);
     let i = ctx.deref(i);
-    if let Value::Array(a) = &i {
-        let options: Vec<Value> = args[1..]
-            .iter()
+    if matches!(i, Value::Array(_)) {
+        let options: Vec<Value> = (args[1..].iter())
             .map(|e| {
                 let v = ctx.eval(e);
                 ctx.deref(v)
             })
             .collect();
-        let data = a
-            .data()
-            .iter()
-            .enumerate()
-            .map(|(k, x)| match ctx.num(x) {
-                Ok(n) if n >= 1.0 && (n as usize) <= options.len() => {
-                    crate::eval::elem(&options[n as usize - 1], k / a.cols(), k % a.cols())
-                        .cloned()
-                        .unwrap_or(Value::Error(ErrorKind::NA))
-                }
-                Ok(_) => Value::Error(ErrorKind::Value),
-                Err(e) => Value::Error(e),
-            })
-            .collect();
-        return Ok(Array::new(a.rows(), a.cols(), data).into());
+        let parts: Vec<&Value> = std::iter::once(&i).chain(&options).collect();
+        return super::logical::spread(&parts, |r, c| {
+            let n = ctx.num(elem(&i, r, c).ok_or(ErrorKind::NA)?)?;
+            if n < 1.0 {
+                return Err(ErrorKind::Value);
+            }
+            let option = options.get(n as usize - 1).ok_or(ErrorKind::Value)?;
+            Ok(elem(option, r, c).ok_or(ErrorKind::NA)?.clone())
+        });
     }
     let n = ctx.num(&i)?.trunc();
     if n < 1.0 || n as usize >= args.len() {
@@ -538,7 +566,7 @@ fn choose(ctx: &mut Ctx, args: &[Expr]) -> R {
     Ok(ctx.eval(&args[n as usize]))
 }
 
-fn offset(ctx: &mut Ctx, args: &[Value]) -> R {
+pub(crate) fn offset(ctx: &mut Ctx, args: &[Value]) -> R {
     let Value::Ref(a) = &args[0] else {
         return Err(args[0].error().unwrap_or(ErrorKind::Value));
     };
@@ -669,23 +697,6 @@ fn columns(_ctx: &mut Ctx, args: &[Value]) -> R {
     }
 }
 
-fn quote_sheet(name: &str) -> String {
-    // An external-book prefix `[Book1]` does not by itself require quotes.
-    let bare = match name.strip_prefix('[').and_then(|r| r.split_once(']')) {
-        Some((book, sheet)) if !book.is_empty() && !sheet.is_empty() => sheet,
-        _ => name,
-    };
-    if bare
-        .chars()
-        .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-        && !bare.starts_with(|c: char| c.is_ascii_digit())
-    {
-        name.to_owned()
-    } else {
-        format!("'{}'", name.replace('\'', "''"))
-    }
-}
-
 fn address(ctx: &mut Ctx, args: &[Value]) -> R {
     let r = ctx.num(&args[0])?.trunc();
     let c = ctx.num(&args[1])?.trunc();
@@ -709,7 +720,7 @@ fn address(ctx: &mut Ctx, args: &[Value]) -> R {
     if let Some(v) = args.get(4) {
         if !matches!(v, Value::Empty) {
             let sheet = ctx.text(v)?;
-            out.push_str(&quote_sheet(&sheet));
+            out.push_str(&crate::quote_sheet(&sheet));
             out.push('!');
         }
     }

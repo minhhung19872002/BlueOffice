@@ -47,8 +47,8 @@ mod ppt_text;
 mod ppt_time;
 mod protect;
 mod rules;
-mod turn;
 pub mod sheet;
+mod turn;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build
 // (WASM) only reads.
@@ -66,17 +66,20 @@ mod xls_pivot_cf;
 mod xls_table;
 pub mod xlsb;
 pub mod xlsb_edit;
+mod xlsb_ext;
 mod xlsb_look;
 mod xlsb_parts;
 mod xlsb_pivot;
+mod xlsb_rule;
+mod xlsb_slicer;
 mod xlsb_table;
 
 pub use doc::{read_doc, read_doc_lost, read_doc_with, DocOptions};
 pub use doc_lost::DocLost;
 pub use ppt::{read_ppt, PptDeck, PptMaster, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
-    PptArrow, PptFill, PptGroup, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,
-    PptRun, PptShadow, PptShape, PptSpacing,
+    PptArrow, PptFill, PptGroup, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder,
+    PptRichText, PptRun, PptShadow, PptShape, PptSpacing,
 };
 pub use ppt_geom::{preset_for, PptPath, PptSeg};
 pub use ppt_objects::{PptComment, PptObject};
@@ -91,6 +94,7 @@ pub use xls::read_xls;
 pub use xls_draw::{Drawn, Object};
 pub use xlsb::{read_xlsb, read_xlsb_package};
 pub use xlsb_pivot::Pivots;
+pub use xlsb_slicer::Slicers;
 
 use std::io::{Cursor, Read};
 

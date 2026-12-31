@@ -29,7 +29,16 @@ export type DocMenuContext =
   | 'comment'
   | 'spelling';
 export type SheetMenuContext =
-  'cell' | 'rowHeader' | 'columnHeader' | 'sheetTab' | 'chart' | 'picture' | 'shape';
+  | 'cell'
+  | 'table'
+  | 'pivot'
+  | 'rowHeader'
+  | 'columnHeader'
+  | 'sheetTab'
+  | 'formulaBar'
+  | 'chart'
+  | 'picture'
+  | 'shape';
 export type SlideMenuContext =
   'shape' | 'text' | 'picture' | 'table' | 'chart' | 'thumbnail' | 'section' | 'canvas';
 
@@ -278,10 +287,19 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
   ],
 };
 
+/** Links of a cell: open and remove are left out where there is no link. */
+const CELL_LINKS = ['insert.link', 'link.open', 'link.remove'] as const;
+const CELL_NOTES = [
+  'review.newComment',
+  'review.newNote',
+  'review.deleteNote',
+  'review.showNote',
+] as const;
+
+/** `menu.*` are side menus, filled by the editor (`sheetMenus.ts`). */
 export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
   cell: [
     ...CLIPBOARD,
-    // Side menus, filled by the editor: the kinds of paste, the filters, the sort orders.
     'menu.paste',
     'edit.pasteSpecial',
     '-',
@@ -291,20 +309,72 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'edit.clear',
     '-',
     'format.quickAnalysis',
+    'menu.sparklines',
     'menu.filter',
     'menu.sort',
     '-',
     'data.fromTable',
     '-',
-    'review.newComment',
-    'review.newNote',
-    'review.deleteNote',
-    'review.showNote',
+    ...CELL_NOTES,
     '-',
     'format.cells',
     'edit.pickFromList',
     'formulas.defineName',
-    'insert.link',
+    '-',
+    ...CELL_LINKS,
+  ],
+  // A cell of a table: its rows and columns instead of those of the sheet.
+  table: [
+    ...CLIPBOARD,
+    'menu.paste',
+    'edit.pasteSpecial',
+    '-',
+    'data.refresh',
+    'menu.tableInsert',
+    'menu.tableDelete',
+    'menu.tableSelect',
+    'edit.clear',
+    '-',
+    'format.quickAnalysis',
+    'menu.sparklines',
+    'menu.sort',
+    'menu.filter',
+    'menu.table',
+    '-',
+    'data.fromTable',
+    '-',
+    ...CELL_NOTES,
+    '-',
+    'format.cells',
+    'edit.pickFromList',
+    '-',
+    ...CELL_LINKS,
+  ],
+  pivot: [
+    'edit.copy',
+    'format.cells',
+    'pivot.valueFormat',
+    '-',
+    'pivot.refresh',
+    '-',
+    'menu.pivotSort',
+    'menu.pivotFilter',
+    'pivot.subtotalField',
+    'menu.pivotExpand',
+    '-',
+    'pivot.groupSelection',
+    'pivot.ungroupSelection',
+    'menu.pivotMove',
+    '-',
+    'pivot.removeField',
+    'menu.pivotSummarize',
+    'menu.pivotShowAs',
+    'pivot.showDetails',
+    '-',
+    'pivot.fieldSettings',
+    'pivot.options',
+    'pivot.delete',
+    'pivot.fieldList',
   ],
   rowHeader: [
     ...CLIPBOARD,
@@ -350,11 +420,19 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'sheet.selectAll',
     'sheet.ungroup',
   ],
+  formulaBar: [...CLIPBOARD, '-', 'format.cells', 'edit.pickFromList', '-', 'view.formulaBar'],
   chart: [
+    ...CLIPBOARD,
+    '-',
     'chart.edit',
     'chart.saveTemplate',
     'chart.selectData',
     'chart.move',
+    '-',
+    'menu.order',
+    '-',
+    'chart.altText',
+    'chart.format',
     '-',
     'chart.delete',
   ],
@@ -365,15 +443,13 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'shape.editText',
     'equation.edit',
     '-',
-    'arrange.group',
-    'arrange.ungroup',
-    '-',
-    'arrange.front',
-    'arrange.forward',
-    'arrange.back',
-    'arrange.backward',
+    'menu.group',
+    'menu.order',
     '-',
     'edit.clear',
+    '-',
+    'shape.altText',
+    'shape.formatPane',
   ],
   picture: [...CLIPBOARD, '-', 'cell.pictureAltText', 'edit.clear', '-', 'format.cells'],
 };
@@ -390,7 +466,8 @@ export const SLIDE_SUBMENUS: Readonly<Record<string, MenuSpec>> = {
     'table.insertRowBelow',
   ],
   'menu.tableDelete': ['table.deleteCols', 'table.deleteRows', 'table.deleteTable'],
-  'menu.tableSelect': ['table.select.table', 'table.select.column', 'table.select.row'],
+  'menu.chartData': ['chart.edit', 'chart.selectData'],
+  'menu.changePicture': ['picture.change', 'picture.changeClipboard', 'picture.changeIcon'],
 };
 
 /** Commands of the BlueSlide menus that are about some objects only: left out where they
@@ -402,10 +479,9 @@ export const SLIDE_MENU_OPTIONAL: ReadonlySet<string> = new Set([
   'shape.editText',
   'shape.editPoints',
   'shape.setDefault',
-  'slide.pasteKeep',
 ]);
 
-const SLIDE_PASTE = [...CLIPBOARD, 'edit.pasteOptions'] as const;
+const SLIDE_PASTE = CLIPBOARD;
 const SLIDE_ORDER = ['menu.group', 'menu.front', 'menu.back'] as const;
 
 export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
@@ -424,9 +500,6 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'shape.savePicture',
     '-',
     'review.translate',
-    '-',
-    'format.fill',
-    'format.line',
     '-',
     'format.altText',
     'shape.setDefault',
@@ -456,7 +529,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
   picture: [
     ...SLIDE_PASTE,
     '-',
-    'picture.change',
+    'menu.changePicture',
     '-',
     ...SLIDE_ORDER,
     ...SLIDE_LINKS,
@@ -485,7 +558,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'table.merge',
     'table.split',
     '-',
-    'menu.tableSelect',
+    'table.select.table',
     '-',
     'format.altText',
     'format.objectPane',
@@ -497,9 +570,10 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     '-',
     'chart.reset',
     '-',
+    'chart.font',
     'chart.changeType',
     'chart.saveTemplate',
-    'chart.edit',
+    'menu.chartData',
     '-',
     ...SLIDE_ORDER,
     '-',
@@ -515,7 +589,8 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'slide.cut',
     'slide.copy',
     'slide.paste',
-    'slide.pasteKeep',
+    '-',
+    'slide.selectAll',
     '-',
     'slide.new',
     'slide.duplicate',
@@ -547,7 +622,6 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
   ],
   canvas: [
     'edit.paste',
-    'edit.pasteOptions',
     '-',
     'slide.new',
     'slide.duplicate',

@@ -1,12 +1,14 @@
 //! Pictures in the line of a `.doc` ([MS-DOC] §2.9.193 PICFAndOfficeArtData, §2.9.192 PICF,
 //! §2.9.194 PICMID; [MS-ODRAW] §2.2.15 OfficeArtInlineSpContainer).
 
-use crate::bytes::{i16_at, i32_at, slice, u16_at};
+use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at};
 use crate::doc::Reader;
 use crate::doc_format::Chp;
 use crate::doc_lost::DocLost;
 use crate::ppt::children;
 use crate::ppt_draw::{blip_picture, fbse_picture, PptPicture, Props};
+use crate::turn::turn;
+use bo_model::picture::PictureFormat;
 use bo_model::{Emu, Image, RunContent};
 use std::sync::Arc;
 
@@ -18,6 +20,8 @@ const PICF: usize = 68;
 pub(crate) struct Art {
     pub props: Props,
     pub picture: Option<PptPicture>,
+    /// §2.2.40 OfficeArtFSP
+    pub flags: u32,
     /// The records of the shape.
     pub shape: Vec<u8>,
 }
@@ -31,8 +35,10 @@ fn art(d: &[u8]) -> Art {
             0xF004 => {
                 out.shape = body.to_vec();
                 for (h, body) in children(body) {
-                    if matches!(h.typ, 0xF00B | 0xF121 | 0xF122) {
-                        out.props.read(&h, body);
+                    match h.typ {
+                        0xF00A => out.flags = u32_at(body, 4).unwrap_or(0),
+                        0xF00B | 0xF121 | 0xF122 => out.props.read(&h, body),
+                        _ => {}
                     }
                 }
             }
@@ -103,16 +109,27 @@ impl Reader {
             height,
             anchor: None,
             crop: crop(&p),
-            // [MS-ODRAW] §2.3.18.5 rotation
-            rotation: rotation(&p),
+            rotation: turn(&p, art.flags).angle(),
             description: p.words(0x0381).unwrap_or_default(),
             shape: None,
-            format: None,
+            format: mirrored(art.flags),
             ole: None,
             label: bo_model::ObjectLabel::read(&p.words(0x0380).unwrap_or_default(), false),
             src: None,
         })
     }
+}
+
+/// The format of a picture with the `flags` of its OfficeArtFSP: fFlipH, fFlipV.
+pub(crate) fn mirrored(flags: u32) -> Option<Box<PictureFormat>> {
+    let (flip_h, flip_v) = (flags & 0x40 != 0, flags & 0x80 != 0);
+    (flip_h || flip_v).then(|| {
+        Box::new(PictureFormat {
+            flip_h,
+            flip_v,
+            ..PictureFormat::default()
+        })
+    })
 }
 
 /// [MS-ODRAW] §2.3.23.1 cropFromTop … cropFromRight: shares of the picture.
@@ -122,10 +139,4 @@ pub(crate) fn crop(p: &Props) -> Option<[i32; 4]> {
         i32::try_from(v * 100_000 / 65_536).unwrap_or(0)
     });
     (edges != [0; 4]).then_some(edges)
-}
-
-/// Clockwise, in 60 000ths of a degree.
-pub(crate) fn rotation(p: &Props) -> i32 {
-    let v = p.get(0x0004).map_or(0, |v| i64::from(v.cast_signed()));
-    i32::try_from((v * 60_000 / 65_536).rem_euclid(21_600_000)).unwrap_or(0)
 }

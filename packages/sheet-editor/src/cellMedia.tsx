@@ -296,14 +296,17 @@ export async function deleteCheckboxes(
   return !!r?.handled;
 }
 
-/** Alternative text of a picture placed in a cell. */
+/** Alternative text of a picture placed in a cell or of an object over the cells. */
 export function CellPictureAltDialog({
   initial,
+  object = false,
   decorative: initialDecorative,
   onClose,
   onApply,
 }: {
   initial: string;
+  /** A shape, picture or chart over the cells. */
+  object?: boolean;
   /** Left out: the dialog does not ask. */
   decorative?: boolean;
   onClose: () => void;
@@ -316,7 +319,7 @@ export function CellPictureAltDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('sheetEditor.cellMedia.altTitle')}
+      title={t(`sheetEditor.cellMedia.${object ? 'altObjectTitle' : 'altTitle'}`)}
       testId="cell-picture-alt-dialog"
       width={400}
       footer={
@@ -336,13 +339,14 @@ export function CellPictureAltDialog({
       }
     >
       <label>
-        {t('sheetEditor.cellMedia.altLabel')}
+        {t(`sheetEditor.cellMedia.${object ? 'altObjectLabel' : 'altLabel'}`)}
         <textarea
           data-testid="cell-picture-alt-text"
           value={alt}
-          rows={3}
+          rows={4}
+          style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4 }}
           disabled={decorative}
-          placeholder={t('sheetEditor.cellMedia.altHint')}
+          placeholder={object ? undefined : t('sheetEditor.cellMedia.altHint')}
           onChange={(e) => setAlt(e.target.value)}
         />
       </label>

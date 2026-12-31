@@ -95,6 +95,8 @@ fn take<R: Runtime>(message: &InvokeMessage<R>) -> Option<Result<PendingSave, St
     if workbook {
         let cell = engines.sheet(&label);
         let taken = match cell.lock() {
+            // A copy put aside is one for recovery.
+            Ok(mut e) if command == COPY_TAKE => e.save_recovery_later().map_err(|e| e.to_string()),
             Ok(mut e) => e.save_later().map_err(|e| e.to_string()),
             Err(e) => Err(e.to_string()),
         };

@@ -697,10 +697,7 @@ pub fn evaluate(
             continue;
         }
         let p = Prepared::new(rule, cf, ws, &m, sheet);
-        let dxf = rule
-            .dxf_id
-            .and_then(|i| wb.styles.dxfs.get(i as usize))
-            .map(|d| dxf_format(d, wb));
+        let dxf = rule.format(&wb.styles).map(|d| dxf_format(d, wb));
         // Cells already formatted by this rule (sqref ranges may overlap).
         let mut done: HashSet<(u32, u32)> = HashSet::new();
         for vr in &visible {

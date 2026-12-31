@@ -67,6 +67,7 @@ fn filled(segs: &[PathCmd], paint: &FxPaint, [l, t, r, b]: [f32; 4]) -> Option<S
                     cy,
                     r: (r - l).hypot(b - t) / 2.0,
                     stops: stops(s),
+                    rect: None,
                 }),
                 ..PathStyle::default()
             },

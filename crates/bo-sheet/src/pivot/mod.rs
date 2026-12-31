@@ -15,6 +15,7 @@ pub mod drill;
 pub(crate) mod formula_info;
 pub use formula_info::{active_field, ActiveField};
 mod group;
+pub mod pages;
 pub mod style;
 mod style_table;
 
@@ -149,6 +150,8 @@ pub struct PivotSpec {
     pub style: Option<PivotStyleInfo>,
     /// Several value fields are listed down the rows (`dataOnRows`, §18.10.1.73).
     pub data_on_rows: bool,
+    /// Place of the values among the row fields; `None` = innermost (`dataPosition`).
+    pub data_position: Option<u32>,
     /// Classic layout (`gridDropZones`): a line for the column area even when it is empty. Read
     /// from the report options, [`PivotSpec::apply`] leaves those alone.
     pub classic: bool,
@@ -172,6 +175,7 @@ impl Default for PivotSpec {
             field_filters: Vec::new(),
             style: None,
             data_on_rows: false,
+            data_position: None,
             classic: false,
             slicer_fields: Vec::new(),
         }
@@ -193,6 +197,7 @@ impl PivotSpec {
             field_filters: pt.field_filters.clone(),
             style: pt.style.clone(),
             data_on_rows: pt.data_on_rows,
+            data_position: pt.data_position,
             classic: pt.options.grid_drop_zones,
             slicer_fields: Vec::new(),
         }
@@ -218,6 +223,7 @@ impl PivotSpec {
         pt.field_filters.clone_from(&self.field_filters);
         pt.style.clone_from(&self.style);
         pt.data_on_rows = self.data_on_rows;
+        pt.data_position = self.data_position;
     }
 
     /// Settings of cache field `f`.
@@ -629,19 +635,18 @@ pub fn value_format(cache: &PivotCache, d: &PivotDataField) -> u32 {
 /// Write the report of pivot `index` of `sheet` into its cells (clearing the
 /// area it occupied before) and update its location.
 /// The report options that change cells (§18.10.1.73): captions of error and empty value
-/// cells, the "Row Labels" / "Column Labels" captions (`showHeaders`) and the compact
+/// cells, the captions of the row and column fields (`showHeaders`) and the compact
 /// indent per level (`indent`).
-pub(crate) fn apply_options(
-    lay: &mut compute::Layout,
-    o: &bo_model::sheet::PivotOptions,
-    labels: &PivotLabels,
-) {
+pub(crate) fn apply_options(lay: &mut compute::Layout, o: &bo_model::sheet::PivotOptions) {
     let pr = lay.page_rows;
     if !o.show_headers {
-        let head = pr..pr + lay.first_data_row;
-        lay.cells.retain(|(r, _, v)| {
-            !(head.contains(r)
-                && matches!(v, CellValue::Text(t) if *t == labels.row_labels || *t == labels.col_labels))
+        // The captions of the row fields stand in the last heading row, those of the column
+        // fields in the first one, when there is more than one; in every layout.
+        let (head, data) = (lay.first_data_row, lay.first_data_col);
+        lay.cells.retain(|(r, c, _)| {
+            let row_caption = *r + 1 == pr + head && *c < data;
+            let col_caption = head > 1 && *r == pr && *c >= data;
+            !(row_caption || col_caption)
         });
     }
     let value_cell = |lay: &compute::Layout, r: u32, c: u32| {
@@ -715,7 +720,7 @@ fn render(
         }
         None => layout_in(cache, &PivotSpec::of_in(wb, &pt), labels, date_system(wb))?,
     };
-    apply_options(&mut lay, &pt.options, labels);
+    apply_options(&mut lay, &pt.options);
     let value_fmt: Vec<u32> = pt.values.iter().map(|d| value_format(cache, d)).collect();
     let label_fmt: Vec<u32> = cache
         .fields
@@ -814,6 +819,11 @@ fn render(
     pt.first_data_row = lay.first_data_row;
     pt.first_data_col = lay.first_data_col;
     pt.data_on_rows = pt.data_on_rows && pt.values.len() > 1;
+    // Innermost is the default place; the row lines written below follow it.
+    let rows = pt.rows.len();
+    pt.data_position = pt
+        .data_position
+        .filter(|p| pt.data_on_rows && (*p as usize) < rows);
     pt.data_caption.clone_from(&labels.values);
     pt.row_items.clone_from(&lay.row_items);
     pt.col_items.clone_from(&lay.col_items);
@@ -835,8 +845,9 @@ fn render(
             },
         );
     }
-    // Report filter names in bold.
-    if lay.page_rows > 0 {
+    // Report filter names in bold, where no style of the workbook says how they look.
+    let own = (style_info.as_ref()).is_some_and(|i| style::own_style(wb, i).is_some());
+    if lay.page_rows > 0 && !own {
         crate::style::apply_patch(
             wb,
             sheet,

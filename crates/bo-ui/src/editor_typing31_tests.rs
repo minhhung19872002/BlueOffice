@@ -225,3 +225,16 @@ fn undo_and_redo_walk_through_mixed_changes() {
     undo(&mut w);
     assert_eq!(text(&w), seen[3]);
 }
+
+#[test]
+fn the_undo_button_takes_typing_back_letter_by_letter() {
+    let mut w = typing(paragraphs_pdf());
+    let before = block(&w).text.clone();
+    put(&mut w, "ab");
+    w.run("edit.undo", &Fixed);
+    assert_eq!(block(&w).text.len(), before.len() + 1);
+    w.run("edit.undo", &Fixed);
+    assert_eq!(block(&w).text, before);
+    w.run("edit.redo", &Fixed);
+    assert_eq!(block(&w).text.len(), before.len() + 1);
+}

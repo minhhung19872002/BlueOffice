@@ -17,7 +17,7 @@ export function withAccessKeys(lines: readonly MenuLine[], keys: MenuKeys): Menu
   const taken = new Set<string>();
   for (const l of lines) {
     const key = isEntry(l) ? (l.accessKey ?? keys[l.id]) : undefined;
-    if (isEntry(l) && key && (l.tile || has(l.label, key))) taken.add(key.toLowerCase());
+    if (isEntry(l) && key && (l.tile || has(l.label, key))) taken.add(key.slice(-1).toLowerCase());
   }
   return lines.map((l) => {
     if (!isEntry(l)) return l;

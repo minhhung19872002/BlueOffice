@@ -432,7 +432,10 @@ export function RecommendedPivotsDialog({
   sheet: number;
   range: SheetRange;
   query: <T>(cmd: SheetCommand) => Promise<T | null>;
-  onInsert: (range: SheetRange, pick: PivotRecommendation) => void | Promise<void>;
+  onInsert: (
+    source: { sheet: number; range: SheetRange },
+    pick: PivotRecommendation,
+  ) => void | Promise<void>;
   /** A pivot table without fields yet. */
   onBlank: () => void;
   onClose: () => void;
@@ -443,7 +446,7 @@ export function RecommendedPivotsDialog({
   useEffect(() => {
     let live = true;
     void query<RecommendPivotsResult>({ cmd: 'recommendPivots', sheet, range }).then((r) => {
-      if (live) setRes(r ?? { range, fields: [], records: 0, pivots: [] });
+      if (live) setRes(r ?? { sheet, range, fields: [], records: 0, pivots: [] });
     });
     return () => {
       live = false;
@@ -465,7 +468,7 @@ export function RecommendedPivotsDialog({
     const pick = pivots[i];
     if (!res || !pick) return;
     onClose();
-    void onInsert(res.range, pick);
+    void onInsert({ sheet: res.sheet, range: res.range }, pick);
   };
   return (
     <Dialog

@@ -395,3 +395,16 @@
 .every input[type='number'] {
   width: 80px;
 }
+
+/* Refresh Status. */
+.status {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.status th,
+.status td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--bo-border);
+  text-align: left;
+}

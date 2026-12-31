@@ -118,7 +118,15 @@ pub fn load_named(
             }
             LegacyKind::Xls => {
                 facts.format = "xls";
-                Loaded::Workbook(bo_binary::read_xls(bytes)?)
+                // Without a password the one built into the format is tried ([MS-XLS] §2.2.10).
+                let pw = password.unwrap_or(bo_crypto::DEFAULT_PASSWORD);
+                let plain = match bo_crypto::decrypt_xls(bytes, pw) {
+                    // Reading says that the file is encrypted.
+                    Err(bo_crypto::CryptoError::WrongPassword) if password.is_none() => None,
+                    plain => plain?,
+                };
+                facts.encrypted = plain.is_some();
+                Loaded::Workbook(bo_binary::read_xls(plain.as_deref().unwrap_or(bytes))?)
             }
             LegacyKind::Ppt => {
                 facts.format = "ppt";
@@ -185,12 +193,6 @@ pub fn load_named(
     }
 }
 
-/// Map a spreadsheet model (`bo_model::sheet`) to the ODF table model:
-/// values, OpenFormula formulas and cell styles (`bo_engine::sheet::workbook_to_ods`).
-pub fn model_to_ods(wb: &bo_model::sheet::Workbook) -> SpreadsheetDoc {
-    bo_engine::sheet::workbook_to_ods(wb, &bo_sheet::numfmt::Locale::VI_VN)
-}
-
 /// Map a `.ppt` deck to the ODF presentation text model.
 pub fn deck_to_presentation(deck: &PptDeck) -> Presentation {
     Presentation {
@@ -249,6 +251,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                             col: c.col,
                             value,
                             formula: c.formula.as_deref().map(bo_odf::to_openformula),
+                            matrix: None,
                             style: None,
                             link: None,
                             link_title: None,
@@ -365,6 +368,27 @@ mod tests {
         let back = bo_odf::read_ods(&bo_odf::write_ods(&ods).unwrap()).unwrap();
         let ws = ods_sheet_to_worksheet(&back.sheets[0]);
         assert_eq!(ws.to_csv(), "1.5\n,\"a,\"\"b\"\"\"\n");
+    }
+
+    /// `binary-xls-02-budget.xls` of the corpus, obfuscated with the password "test" by a script
+    /// written from [MS-OFFCRYPTO] §2.3.7; the reference opens a book of the same script.
+    #[test]
+    fn a_book_obfuscated_with_xor_is_read_with_its_password() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |p: &str| std::fs::read(root.join(p)).unwrap();
+        let locked = read("../bo-crypto/tests/vectors/xor-test.xls");
+        assert!(load(&locked, None).is_err());
+        assert!(load(&locked, Some("wrong")).is_err());
+        let (loaded, facts) = load(&locked, Some("test")).unwrap();
+        assert!(facts.encrypted);
+        let plain = read("../../tests/corpus/sheet/binary-xls-02-budget.xls");
+        let (clear, facts) = load(&plain, Some("test")).unwrap();
+        assert!(!facts.encrypted);
+        let (Loaded::Workbook(a), Loaded::Workbook(b)) = (loaded, clear) else {
+            panic!("expected workbooks");
+        };
+        assert!(b.sheets[0].cells.len() > 1);
+        assert_eq!(a.sheets, b.sheets);
     }
 
     #[test]

@@ -631,10 +631,68 @@ impl Shell {
     }
 
     /// Ask the driver of the printer chosen in the Print dialog for its paper.
+    /// Write the job as a PDF file; of a batch one file per document.
+    fn print_to_file(&mut self, s: &bo_ui::PrintSettings) {
+        let devmode = self.devmodes.get(&s.printer).cloned();
+        let batch = self.window.take_batch();
+        let mut jobs = Vec::new();
+        for i in &batch {
+            if let Some(view) = self.window.view_at_mut(*i) {
+                let all = bo_ui::PrintSettings {
+                    pages: (0..view.page_count()).collect(),
+                    view: None,
+                    ..s.clone()
+                };
+                let name = format!("{} {}", self.window.title(), jobs.len() + 1);
+                let view = self.window.view_at_mut(*i);
+                jobs.extend(view.map(|v| {
+                    (
+                        topdf40::file(v.doc(), &name, &all, devmode.as_deref()),
+                        name,
+                    )
+                }));
+            }
+        }
+        if batch.is_empty() {
+            let name = self.window.title();
+            let view = self.window.view_mut();
+            jobs.extend(view.map(|v| (topdf40::file(v.doc(), &name, s, devmode.as_deref()), name)));
+        }
+        let mut total = 0;
+        for (job, name) in jobs {
+            match job {
+                Ok((bytes, n)) => {
+                    let stem = name.strip_suffix(".pdf").unwrap_or(&name);
+                    // Its own name would offer to replace the document.
+                    let name =
+                        format!("{stem} - {}.pdf", self.window.text("pdfPrint.printed", &[]));
+                    if self.save_bytes(&name, &bytes).is_some() {
+                        total += n;
+                    }
+                }
+                Err(e) => {
+                    let status = self.window.text("pdfPrint.failed", &[("error", &e)]);
+                    self.window.set_status(&status);
+                    return;
+                }
+            }
+        }
+        if total > 0 {
+            let status = self
+                .window
+                .text("pdfPrint.done", &[("n", &total.to_string())]);
+            self.window.set_status(&status);
+        }
+    }
+
     fn ask_paper(&mut self) {
         if let Some(name) = self.window.print_printer() {
             let settings = self.devmodes.get(&name).map(Vec::as_slice);
-            let answer = self.papers.want(&name, settings);
+            let answer = if name == self.window.text("pdfPrint.toFile", &[]) {
+                topdf40::paper()
+            } else {
+                self.papers.want(&name, settings)
+            };
             self.window.set_print_answer(&name, answer);
         }
     }
@@ -642,6 +700,10 @@ impl Shell {
     #[allow(clippy::too_many_lines)]
     /// Print through the Windows print path (GDI): each page rendered as a bitmap.
     fn print_pages(&mut self, s: &bo_ui::PrintSettings) {
+        if topdf40::ours(s, &self.window.text("pdfPrint.toFile", &[])) {
+            self.print_to_file(s);
+            return;
+        }
         let Some(gpu) = self.gpu.as_ref() else {
             return;
         };
@@ -720,7 +782,8 @@ impl Shell {
                 ReaderRequest::Print => {
                     // Our own Print dialog with the installed printers; a window without one
                     // prints through the system's PDF print verb.
-                    let (printers, default) = print::printers();
+                    let (mut printers, default) = print::printers();
+                    printers.push(self.window.text("pdfPrint.toFile", &[]));
                     let m = Measure(self.gpu.as_ref().map(|g| &g.device));
                     if self.window.open_print(printers, default.as_deref(), &m) {
                         // The drivers answer in the background; the dialog shows at once.
@@ -794,6 +857,12 @@ impl Shell {
                         std::path::Path::new("clipboard.bmp"),
                         &dib,
                     );
+                }
+                // From Clipboard with text on it: a document of that text.
+                ReaderRequest::Command(c) if c == "host.clipboardText" => {
+                    let text = win32::read_clipboard().2.unwrap_or_default();
+                    let p = std::path::Path::new("clipboard.txt");
+                    self.window.file_picked("clipboardText", p, text.as_bytes());
                 }
                 // BlueEditor's From Scanner: the system's own scan window.
                 ReaderRequest::Command(c) if c == "host.scan" => self.scan36(),
@@ -1146,6 +1215,8 @@ impl Handler for Shell {
                 self.more |= self.window.select_text(page, a, b);
             }
             self.more |= self.window.set_active(single32::active());
+            let (picture, text) = win32::clipboard_has();
+            self.more |= self.window.set_clipboard(picture, text);
             if let Some(at) = autoscroll::take_anchor() {
                 self.more |= self.window.set_autoscroll(at);
             }
@@ -1371,9 +1442,58 @@ mod recover38;
 mod stamp38;
 #[path = "reader_temp36.rs"]
 mod temp36;
+#[path = "reader_topdf40.rs"]
+mod topdf40;
 #[path = "reader_write39.rs"]
 mod write39;
 use paper32::{page_image, paper_image, printed_page};
+
+/// Size of a page that says nothing about it.
+const NO_SIZE: (f32, f32) = (612.0, 792.0);
+
+fn page_sizes(doc: &PdfDocument) -> Vec<(f32, f32)> {
+    (0..doc.page_count())
+        .map(|i| doc.page_info(i).map_or(NO_SIZE, |p| (p.width, p.height)))
+        .collect()
+}
+
+/// Whether the paper lies on its long side.
+fn landscape(s: &bo_ui::PrintSettings, sizes: &[(f32, f32)]) -> bool {
+    match s.orientation {
+        bo_ui::Orientation::Portrait => false,
+        bo_ui::Orientation::Landscape => true,
+        bo_ui::Orientation::Auto => {
+            let first = s.pages.first().and_then(|&i| sizes.get(i));
+            first.is_some_and(|(w, h)| w > h)
+        }
+    }
+}
+
+/// The sheets of a job on `area` (points).
+fn planned(s: &bo_ui::PrintSettings, sizes: &[(f32, f32)], area: (f32, f32)) -> Vec<bo_ui::Sheet> {
+    let size_of = |i: usize| sizes.get(i).copied().unwrap_or(NO_SIZE);
+    let plan_opts = bo_ui::PlanOptions {
+        scaling: s.scaling,
+        auto_rotate: s.auto_rotate,
+        auto_center: s.auto_center,
+        layout: s.layout,
+        copies: s.copies,
+        collate: s.collate,
+    };
+    // Page Setting margins: the plan fills the area inside them, moved by the top / left.
+    let [mt, mb, ml, mr] = s.margins;
+    let inner = ((area.0 - ml - mr).max(36.0), (area.1 - mt - mb).max(36.0));
+    let mut sheets = bo_ui::print_plan_fitted(&s.pages, &size_of, s.view, inner, &plan_opts);
+    for sheet in &mut sheets {
+        for item in &mut sheet.items {
+            item.dest[0] += ml;
+            item.dest[1] += mt;
+            // Bleed Marks: corner marks at every page's edges.
+            item.cut_marks |= s.bleed;
+        }
+    }
+    sheets
+}
 
 /// Print `s` from `doc` (the GUI's Print dialog and `--print`); `output` writes the job to a
 /// file (print-to-file printers). Returns sheets printed.
@@ -1385,36 +1505,9 @@ fn print_job(
     output: Option<String>,
     devmode: Option<&[u64]>,
 ) -> Result<usize, String> {
-    let sizes: Vec<(f32, f32)> = (0..doc.page_count())
-        .map(|i| {
-            doc.page_info(i)
-                .map_or((612.0, 792.0), |p| (p.width, p.height))
-        })
-        .collect();
-    let size_of = |i: usize| sizes.get(i).copied().unwrap_or((612.0, 792.0));
-    let plan_opts = bo_ui::PlanOptions {
-        scaling: s.scaling,
-        auto_rotate: s.auto_rotate,
-        auto_center: s.auto_center,
-        layout: s.layout,
-        copies: s.copies,
-        collate: s.collate,
-    };
-    // Page Setting margins: the plan fills the area inside them, moved by the top / left.
-    let [mt, mb, ml, mr] = s.margins;
-    let plan = |area: (f32, f32)| {
-        let inner = ((area.0 - ml - mr).max(36.0), (area.1 - mt - mb).max(36.0));
-        let mut sheets = bo_ui::print_plan_fitted(&s.pages, &size_of, s.view, inner, &plan_opts);
-        for sheet in &mut sheets {
-            for item in &mut sheet.items {
-                item.dest[0] += ml;
-                item.dest[1] += mt;
-                // Bleed Marks: corner marks at every page's edges.
-                item.cut_marks |= s.bleed;
-            }
-        }
-        sheets
-    };
+    let sizes = page_sizes(doc);
+    let size_of = |i: usize| sizes.get(i).copied().unwrap_or(NO_SIZE);
+    let plan = |area: (f32, f32)| planned(s, &sizes, area);
     // A page that cannot be drawn must not come out blank unnoticed.
     let mut missing = None;
     let mut render = |i: usize, scale: f32| -> Option<print::PrintPage> {
@@ -1438,14 +1531,7 @@ fn print_job(
             bo_ui::Duplex::ShortEdge => 2,
         },
         output,
-        landscape: match s.orientation {
-            bo_ui::Orientation::Portrait => false,
-            bo_ui::Orientation::Landscape => true,
-            bo_ui::Orientation::Auto => s.pages.first().is_some_and(|&i| {
-                let (w, h) = size_of(i);
-                w > h
-            }),
-        },
+        landscape: landscape(s, &sizes),
         max_dpi: if s.as_image {
             s.image_dpi as f32
         } else {
@@ -1610,7 +1696,15 @@ fn print_tool(args: &[String], doc: &mut PdfDocument, device: &Device) -> Result
         std::path::absolute(out).map_or_else(|_| out.clone(), |p| p.display().to_string())
     });
     let t0 = Instant::now();
-    let sheets = print_job(device, doc, "BlueReader", &s, output, None)?;
+    // The name of our own entry in the printer list, for this tool.
+    let sheets = match &output {
+        Some(path) if topdf40::ours(&s, "PDF file") => {
+            let (bytes, n) = topdf40::file(doc, "BlueReader", &s, None)?;
+            std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
+            n
+        }
+        _ => print_job(device, doc, "BlueReader", &s, output, None)?,
+    };
     println!(
         r#"{{"sheets":{sheets},"ms":{:.0}}}"#,
         t0.elapsed().as_secs_f64() * 1e3

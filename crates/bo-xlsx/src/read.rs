@@ -322,6 +322,7 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
     crate::richdata::resolve(&mut wb);
     crate::richdata::resolve_dynamic(&mut wb);
     crate::extlink::resolve(&mut wb);
+    crate::implicit::mark(&mut wb);
     crate::unused::note(&mut wb, preview, outside);
     Ok(wb)
 }

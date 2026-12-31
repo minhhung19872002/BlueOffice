@@ -572,6 +572,9 @@ pub fn autofill_with(
                 },
             )
         };
+        let copies: Vec<_> = (cells.iter())
+            .map(|c| Some(adj.copies(&c.as_ref()?.formula.as_ref()?.text)))
+            .collect();
         for (k, v) in series.into_iter().enumerate() {
             let src = cells[k % count].clone();
             // The same place in the next repetition of the source block.
@@ -598,7 +601,7 @@ pub fn autofill_with(
             if let Some(f) = &mut cell.formula {
                 // Distance from the source cell the formula is copied from.
                 let (dr, dc) = (i64::from(r) - i64::from(sr), i64::from(c) - i64::from(sc));
-                if let Some(t) = adj.translate(&f.text, dr, dc) {
+                if let Some(t) = copies[k % count].as_ref().and_then(|copy| copy(dr, dc)) {
                     f.text = t;
                 }
             } else {

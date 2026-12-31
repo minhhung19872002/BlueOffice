@@ -23,6 +23,7 @@ mod camera;
 mod cellctl;
 mod cf_ext;
 mod chart;
+pub mod chart_alt;
 #[cfg(test)]
 mod chart_elements_tests;
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub mod extlink;
 pub mod formctl;
 pub mod group;
 pub mod hfpicture;
+pub mod implicit;
 pub mod ink;
 mod notes;
 mod outside;
@@ -54,22 +56,24 @@ mod sheetdata;
 pub mod slicer;
 pub mod sparkline;
 mod styles;
+pub mod table_alt;
 mod threaded;
-mod unused;
 pub mod timeline;
+mod unused;
 mod validation;
 mod write;
 mod xml;
 pub mod xml2003;
 mod xmlpatch;
 
-pub use attach::{attach_chart_sheet, attach_drawing, attach_pivots};
+pub use attach::{attach_chart_sheet, attach_drawing, attach_pivots, attach_slicers, FilterKind};
 pub use autofilter::{auto_filter_xml, parse_auto_filter_xml};
 pub use chart::normalise as normalise_chart;
 pub use csv::{read_csv, write_csv, CsvOptions};
 pub use notes::attach_notes;
 pub use pivot::serial_to_iso;
 pub use read::{read_xlsx, read_xlsx_with_limits, theme_colors};
+pub use styles::dxf_xml;
 pub use styles::{
     add_frame_style, add_table_style, default_table_style, frame_styles, table_styles,
 };

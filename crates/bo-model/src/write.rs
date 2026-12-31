@@ -299,7 +299,7 @@ pub struct Document {
     /// The paragraph of the footnote separator as the file has it (§17.11.23 separator; its rule
     /// is not kept, only what formats it). `None`: a document that has no separator of its own.
     #[serde(skip)]
-    pub note_separator: Option<Paragraph>,
+    pub note_separator: Option<Box<Paragraph>>,
     /// Page colour, theme part and related settings (Design tab).
     #[serde(default)]
     pub design: DocDesign,

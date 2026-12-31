@@ -151,10 +151,12 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
                     doc.footnotes = map;
                     // A separator the settings do not name is not used: the reference shows a
                     // plain one, a single line without space (measured, layout round 20).
-                    doc.note_separator = Some(match separator {
-                        Some((id, own)) if named.contains(&id) => own,
+                    doc.note_separator = Some(Box::new(match separator {
+                        Some((id, own)) if named.contains(&id) => {
+                            Paragraph::new(own.props, Vec::new())
+                        }
                         _ => plain_separator(),
-                    });
+                    }));
                     doc.continuation_notice = notice.filter(|b| {
                         b.iter()
                             .any(|b| b.as_paragraph().is_none_or(|p| !p.plain_text().is_empty()))

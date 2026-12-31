@@ -5361,7 +5361,8 @@ pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32, f32), Layou
     if ctx.doc.footnotes.is_empty() && ctx.doc.endnotes.is_empty() {
         return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0, 0.0));
     }
-    let p = ctx.doc.note_separator.clone().unwrap_or_else(|| {
+    let own = ctx.doc.note_separator.as_deref().cloned();
+    let p = own.unwrap_or_else(|| {
         Paragraph::new(
             bo_model::ParaProps {
                 space_after: Some(Twips(0)),

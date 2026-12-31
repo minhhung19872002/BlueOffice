@@ -1355,6 +1355,10 @@ fn a_kept_paragraph_counts_its_footnotes() {
         let mut blocks: Vec<Block> = (0..35 - room).map(|_| lines_of("f", 1, false)).collect();
         let mut para = lines_of("p", 4, true);
         if let Block::Paragraph(p) = &mut para {
+            // Room for the reference in the last line.
+            if let Some(RunContent::Text(t)) = p.runs[0].content.first_mut() {
+                t.truncate(t.len() - 5);
+            }
             p.runs[0].content.push(RunContent::FootnoteRef(1));
             p.props.keep_lines = lines.then_some(true);
             p.props.keep_next = (!lines).then_some(true);
@@ -1462,7 +1466,7 @@ fn an_object_outside_its_cell_pushes_the_rows() {
             row("a", [&[false], &[false]]),
             row("b", [&[false], &[false]]),
         ];
-        let mut object = picture(20, 60);
+        let mut object = picture(10, 60);
         if let RunContent::Image(i) = &mut object {
             let a = i.anchor.as_mut().unwrap();
             a.y = Emu(y * 12_700);
@@ -1504,11 +1508,11 @@ fn an_object_outside_its_cell_pushes_the_rows() {
         let (rows, object, _) = all(compat, at, y);
         (rows, object)
     };
-    assert_eq!(tops(14, 0, 0), (vec![60.0, 80.0], (20.0, 20.0)));
-    assert_eq!(tops(14, 1, -10), (vec![70.0, 90.0], (20.0, 30.0)));
-    assert_eq!(tops(14, 0, 50), (vec![20.0, 40.0], (20.0, 70.0)));
+    assert_eq!(tops(14, 0, 0), (vec![60.0, 80.0], (10.0, 20.0)));
+    assert_eq!(tops(14, 1, -10), (vec![70.0, 90.0], (10.0, 30.0)));
+    assert_eq!(tops(14, 0, 50), (vec![20.0, 40.0], (10.0, 70.0)));
     // It reaches over the line above the table, which flows around it.
-    assert_eq!(tops(14, 0, -30), (vec![30.0, 50.0], (20.0, -10.0)));
+    assert_eq!(tops(14, 0, -30), (vec![30.0, 50.0], (10.0, -10.0)));
     assert!(all(14, 0, -30).2 > all(14, 0, 50).2 + 30.0);
     assert_eq!(tops(15, 1, -10).1 .1, 40.0);
 }

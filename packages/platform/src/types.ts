@@ -1485,7 +1485,8 @@ export type EditCommand =
   /** Update the table of contents: only its page numbers (`pages`) or all of it. */
   | { cmd: 'updateToc'; pages?: boolean }
   /** Mark an entry of the table of contents after the selection (TC, §17.16.5.66). */
-  | { cmd: 'markTocEntry'; text: string; level: number }
+  /** `table`: the letter of the table it goes to (default C: the table of contents). */
+  | { cmd: 'markTocEntry'; text: string; level: number; table?: string }
   /** References › Table of Contents › Remove Table of Contents. */
   | { cmd: 'removeToc' }
   /**

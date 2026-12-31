@@ -669,6 +669,9 @@ pub enum Command {
         text: String,
         /// Its level, 1 to 9.
         level: u8,
+        /// Letter of the table it goes to (default `C`: the table of contents).
+        #[serde(default)]
+        table: Option<char>,
     },
     /// Remove the table of contents (References › Table of Contents › Remove; `noToc` when
     /// the document has none).
@@ -3440,8 +3443,8 @@ impl crate::Engine {
                                 bo_edit::EditError::Unsupported("noToc".into())
                             })?);
                     }
-                    Command::MarkTocEntry { text, level } => {
-                        extra.1 = Some(s.mark_toc_entry(&text, level)?);
+                    Command::MarkTocEntry { text, level, table } => {
+                        extra.1 = Some(s.mark_toc_entry(&text, level, table.unwrap_or('C'))?);
                     }
                     Command::RemoveToc => {
                         if !s.remove_toc()? {

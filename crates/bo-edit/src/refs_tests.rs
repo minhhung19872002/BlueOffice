@@ -295,6 +295,43 @@ fn table_of_authorities_by_category_with_passim() {
     assert_eq!(toa_category_name(9, true), "Nhóm 9");
 }
 
+/// The emphasis of a citation comes along, unless `\\f` says no.
+#[test]
+fn authorities_keep_the_formatting_of_the_text() {
+    let italic = RunProps {
+        italic: Some(true),
+        ..RunProps::default()
+    };
+    let slanted = |instr: &str| -> Vec<String> {
+        let text = |t: &str, p: &RunProps| Run::text(t, p.clone());
+        let plain = RunProps::default();
+        let cite = Paragraph::new(
+            ParaProps::default(),
+            vec![
+                text("See Lan", &plain),
+                text(" and Minh", &italic),
+                text(" 2020", &plain),
+                Run {
+                    props: plain.clone(),
+                    content: vec![field(r#"TA \l "Lan and Minh 2020" \s "Lan" \c 1"#)],
+                },
+            ],
+        );
+        let d = doc_of(vec![table(instr), Block::Paragraph(cite)]);
+        let up = update(&d, &[1, 2], &FieldEnv::default());
+        let blocks = &up.sections[0];
+        let t = &fields::toc_ranges(blocks)[0];
+        (blocks[t.first..=t.last].iter())
+            .filter_map(Block::as_paragraph)
+            .flat_map(|p| &p.runs)
+            .filter(|r| r.props.italic == Some(true))
+            .map(Run::plain_text)
+            .collect()
+    };
+    assert_eq!(slanted("TOA"), [" and Minh"]);
+    assert!(slanted(r"TOA \f").is_empty());
+}
+
 /// Caption paragraph: `label n[: text]` with a `SEQ label` field (§17.16.5.56).
 fn caption_paragraph(label: &str, n: i64, text: &str) -> Paragraph {
     let mut runs = vec![

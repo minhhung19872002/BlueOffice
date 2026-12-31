@@ -360,6 +360,7 @@ import { DateTimeDialog } from './DateTimeDialog';
 import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
+import { zoomStep } from './zoomStep';
 import { ParagraphDialog } from './ParagraphDialog';
 import { cellBorder, paragraphBorder, ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -3962,13 +3963,13 @@ function EditorInner({
       // A browser has these keys for its own zoom.
       shortcut: desktop ? 'Ctrl+=' : 'Ctrl+Alt+=',
       isEnabled: hasDoc,
-      run: (s) => activeView()?.setZoom(s.zoom * 1.1),
+      run: (s) => activeView()?.setZoom(zoomStep(s.zoom, 1)),
     });
     r.register({
       id: 'view.zoomOut',
       shortcut: desktop ? 'Ctrl+-' : undefined,
       isEnabled: hasDoc,
-      run: (s) => activeView()?.setZoom(s.zoom / 1.1),
+      run: (s) => activeView()?.setZoom(zoomStep(s.zoom, -1)),
     });
     r.register({
       id: 'view.zoomReset',

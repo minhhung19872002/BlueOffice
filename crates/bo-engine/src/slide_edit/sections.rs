@@ -560,6 +560,29 @@ pub(crate) fn cmd_add(
     Ok(())
 }
 
+/// Put `slide` into section `section`: the choice where one ends and the next begins. A place
+/// inside another section wins over it.
+pub(crate) fn cmd_put(tx: &mut Tx<'_>, slide: usize, section: usize) -> R<()> {
+    let mut sections = read(&tx.pres.extra);
+    if section >= sections.len() {
+        return refuse("noSection");
+    }
+    assign_ids(tx)?;
+    let ids: Vec<u32> = tx.pres.slides.iter().map(|s| s.slide_id).collect();
+    let Some(id) = ids.get(slide).copied() else {
+        return refuse("noSlide");
+    };
+    for s in &mut sections {
+        s.slides.retain(|x| *x != id);
+    }
+    sections[section].slides.push(id);
+    let groups = normalize(&sections, &ids, Some(slide));
+    for (s, g) in sections.iter_mut().zip(groups) {
+        s.slides = g;
+    }
+    store(tx, &sections)
+}
+
 /// Rename section `index`.
 pub(crate) fn cmd_rename(tx: &mut Tx<'_>, index: usize, name: &str) -> R<()> {
     let mut sections = current(tx.pres, None);

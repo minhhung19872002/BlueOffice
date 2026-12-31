@@ -238,7 +238,11 @@ impl SlideView {
                 continue;
             };
             if at != pos {
-                self.run(SlideCommand::MoveSlide { from: at, to: pos });
+                self.run(SlideCommand::MoveSlide {
+                    from: at,
+                    to: pos,
+                    section: None,
+                });
                 let v = cur.remove(at);
                 cur.insert(pos, v);
             }

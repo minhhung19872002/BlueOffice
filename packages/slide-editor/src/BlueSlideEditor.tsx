@@ -395,7 +395,14 @@ import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { SlideScroller, useSlideWheel } from './SlideScroller';
 import { SlideSorter } from './SlideSorter';
-import { SORTER_ZOOM, clampSorterZoom, copyInto } from './sorterPlaces';
+import {
+  SORTER_ZOOM,
+  clampSorterZoom,
+  copyInto,
+  moveInto,
+  settleGap,
+  type Gap,
+} from './sorterPlaces';
 import { DesignIdeasPane, PageThumb } from './designIdeas';
 import { SlideLanguageDialog } from './languageDialog';
 import { RecordAudioDialog } from './recordAudio';
@@ -501,6 +508,7 @@ import {
   foldToggled,
   paneEntries,
   registerSectionCommands,
+  sectionAt,
   sectionState,
   type SectionState,
 } from './sections';
@@ -1081,6 +1089,9 @@ function SlideEditorInner({
   const [videoOpen, setVideoOpen] = useState(false);
   // The slide sorter keeps a zoom of its own.
   const [sorterZoom, setSorterZoom] = useState<number>(SORTER_ZOOM.start);
+  // The place between its slides where new ones go (`count`: the slides there were then).
+  const [sorterGap, setSorterGapOf] = useState<(Gap & { count: number }) | null>(null);
+  const sorterGapNow = useRef(sorterGap);
   const showRef = useRef<HTMLDivElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
   const colorId = useId();
@@ -3141,37 +3152,61 @@ function SlideEditorInner({
   }, [selectedSlides, ctrl, runAsOne, setSlideSel, count]);
   // The selected slides as a block before slide `to` (drag in the slide panel, Ctrl+↑ / ↓).
   const moveSlides = useCallback(
-    async (to: number) => {
-      const sel = selectedSlides();
-      const cmds: SlideCommand[] = [];
-      const order = Array.from({ length: count }, (_, i) => i);
-      let at = to;
-      for (const x of sel) {
-        const from = order.indexOf(x);
-        const dest = Math.min(at > from ? at - 1 : at, count - 1);
-        if (from !== dest) {
-          order.splice(from, 1);
-          order.splice(dest, 0, x);
-          cmds.push({ cmd: 'moveSlide', from, to: dest });
-        }
-        at = dest + 1;
-      }
+    async (to: number, section?: number) => {
+      const { cmds, placed } = moveInto(selectedSlides(), to, count, section);
       if (cmds.length) await runAsOne(cmds);
-      const placedAt = sel.map((x) => order.indexOf(x));
-      setSlideSel(placedAt.length > 1 ? placedAt : []);
-      const last = placedAt[placedAt.length - 1];
+      setSlideSel(placed.length > 1 ? placed : []);
+      const last = placed[placed.length - 1];
       if (last !== undefined) setCurrent(last);
     },
     [selectedSlides, count, runAsOne, setSlideSel],
   );
   const copySlides = useCallback(
-    async (to: number) => {
-      const { cmds, placed } = copyInto(selectedSlides(), to, count);
+    async (to: number, section?: number) => {
+      const { cmds, placed } = copyInto(selectedSlides(), to, count, section);
       await runAsOne(cmds);
       setSlideSel(placed.length > 1 ? placed : [], count + placed.length);
       setCurrent(placed[placed.length - 1]!);
     },
     [selectedSlides, count, runAsOne, setSlideSel],
+  );
+  const setSorterGap = useCallback(
+    (gap: Gap | null) => {
+      sorterGapNow.current = gap && { ...gap, count: ctrl.last?.info.pageCount ?? 0 };
+      setSorterGapOf(sorterGapNow.current);
+    },
+    [ctrl],
+  );
+  /** The section of a gap: that of the slide it belongs to. */
+  const gapSection = useCallback(
+    (gap: Gap): number | undefined => {
+      const sections = ctrl.last?.sections;
+      if (!sections?.length || gap.section !== undefined) return gap.section;
+      return gap.at < 0 ? undefined : (sectionAt(sections, gap.at) ?? undefined);
+    },
+    [ctrl],
+  );
+  /** Runs `work`, which adds slides behind the current one, and puts them into the gap of the
+   *  sorter: one undo step. */
+  const atGap = useCallback(
+    async (work: () => Promise<unknown>) => {
+      const gap = sorterGapNow.current;
+      const now = ctrl.last;
+      if (!gap || !now || gap.count !== now.info.pageCount || gap.at !== now.slide) {
+        await work();
+        return;
+      }
+      const section = gapSection(gap);
+      const since = (await ctrl.run({ cmd: 'historyLen' }))?.history;
+      await work();
+      const added = (ctrl.last?.info.pageCount ?? 0) - gap.count;
+      if (added <= 0) return;
+      for (const c of settleGap(gap, added, section)) await ctrl.run(c);
+      if (since !== undefined) await ctrl.run({ cmd: 'mergeHistory', since });
+      setSorterGap(null);
+      await ctrl.run({ cmd: 'goTo', slide: gap.to });
+    },
+    [ctrl, gapSection, setSorterGap],
   );
   // Format painter: a click loads it for one use, a double-click keeps it, a click while it is
   // loaded puts it away.
@@ -3929,7 +3964,7 @@ function SlideEditorInner({
               .then(() => platform.clipboard.read?.())
               .catch(() => undefined),
           );
-          await pasteFrom(sys);
+          await atGap(() => pasteFrom(sys));
         }),
     });
     // Ctrl+Alt+V: the forms the clipboard can be pasted as.
@@ -3989,15 +4024,24 @@ function SlideEditorInner({
           await ctrl.copy({ cmd: 'cutSlides', indices: selectedSlides() }, toSystem);
         }),
     });
-    simple('slide.paste', { cmd: 'paste' }, (s) => s.hasDeck && s.clip === 'slides');
-    simple(
-      'slide.pasteKeep',
-      { cmd: 'paste', keepSource: true },
-      (s) => s.hasDeck && s.clip === 'slides',
-    );
+    for (const [id, keepSource] of [
+      ['slide.paste', undefined],
+      ['slide.pasteKeep', true],
+    ] as const) {
+      reg.register({
+        id,
+        isEnabled: (s) => s.hasDeck && s.clip === 'slides',
+        run: () => guard(() => atGap(() => ctrl.run({ cmd: 'paste', keepSource }))),
+      });
+    }
 
     // Slides.
-    simple('slide.new', { cmd: 'addSlide' }, deck, 'Ctrl+M');
+    reg.register({
+      id: 'slide.new',
+      shortcut: 'Ctrl+M',
+      isEnabled: deck,
+      run: () => guard(() => atGap(() => ctrl.run({ cmd: 'addSlide' }))),
+    });
     reg.register({
       id: 'slide.duplicate',
       shortcut: 'Ctrl+Shift+D',
@@ -4860,6 +4904,7 @@ function SlideEditorInner({
   }, [
     keyMemory,
     setSlideSel,
+    atGap,
     autoPlay,
     sizeSlides,
     playOnStage,
@@ -5957,7 +6002,9 @@ function SlideEditorInner({
       item,
       state,
       edit,
-      run,
+      // A new slide with a chosen layout goes into the gap of the sorter as well.
+      run: (cmd) =>
+        cmd.cmd === 'addSlide' ? void atGap(() => ctrl.run(cmd)).catch(fail) : run(cmd),
       exec,
       slides: selectedSlides(),
       gallery: loadStyles,
@@ -5985,6 +6032,9 @@ function SlideEditorInner({
     state,
     edit,
     run,
+    atGap,
+    ctrl,
+    fail,
     exec,
     selectedSlides,
     shortcutsVersion,
@@ -6236,11 +6286,10 @@ function SlideEditorInner({
     const plain = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
       const e = lookup(id);
       if (e && id === 'section.add' && m.context === 'slideGap') {
-        // The section starts behind the gap: with the slide after the current one.
-        const slide = current + 1;
+        // The section starts behind the gap; behind the last slide it is empty.
+        const slide = sorterGap?.to ?? current + 1;
         return {
           ...e,
-          enabled: slide < count,
           onSelect: () =>
             run({
               cmd: 'addSection',
@@ -6256,7 +6305,7 @@ function SlideEditorInner({
       heading: t('contextMenu.pasteHeading'),
       name: (c) => t(`pasteOptions.slide.${c}`),
       icon: (name, size) => <Icon name={name} size={size} />,
-      onPick: (c) => void pasteSpecialAs(c, m.offer?.clip ?? null).catch(fail),
+      onPick: (c) => void atGap(() => pasteSpecialAs(c, m.offer?.clip ?? null)).catch(fail),
     });
     // Synonyms of the word at the caret of the edited text (CORE-THES-001).
     const synonyms =
@@ -8001,7 +8050,11 @@ function SlideEditorInner({
             goTo(i);
             setView('normal');
           }}
-          onMove={(to, copy) => void (copy ? copySlides(to) : moveSlides(to)).catch(fail)}
+          gap={sorterGap?.count === count ? sorterGap : null}
+          onGap={setSorterGap}
+          onMove={(gap, copy) =>
+            void (copy ? copySlides : moveSlides)(gap.to, gapSection(gap)).catch(fail)
+          }
           onMenu={(at, gap) => void (gap ? openGapMenu(at) : openThumbMenu(at)).catch(fail)}
           onPaste={() => exec('slide.paste')}
           exec={exec}

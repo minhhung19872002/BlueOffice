@@ -16,7 +16,7 @@ import type { SlideSection } from '@blueoffice/platform';
 import type { PaneEntry } from './sections';
 import { formatElapsed } from './show';
 import { useSlideWheel } from './SlideScroller';
-import { AT_FULL, clampSorterZoom, gapAt, slideInRow, type Box } from './sorterPlaces';
+import { AT_FULL, clampSorterZoom, gapAt, slideInRow, type Box, type Gap } from './sorterPlaces';
 import styles from './SlideSorter.module.css';
 
 export interface SlideSorterProps {
@@ -35,9 +35,12 @@ export interface SlideSorterProps {
   onSelect: (slides: number[]) => void;
   /** Double click or Enter: the slide in the normal view. */
   onOpen: (index: number) => void;
-  /** The selected slides go before slide `to`; `copy` leaves them where they are. */
-  onMove: (to: number, copy: boolean) => void;
-  /** The menu of the slides, or of the gap after the current one. */
+  /** The clicked place between slides: new ones go there, no slide is marked. */
+  gap: Gap | null;
+  onGap: (gap: Gap | null) => void;
+  /** The selected slides go there; `copy` leaves them where they are. */
+  onMove: (gap: Gap, copy: boolean) => void;
+  /** The menu of the slides, or of the clicked gap. */
   onMenu: (at: { x: number; y: number }, gap: boolean) => void;
   onPaste: () => void;
   exec: (id: string) => void;
@@ -54,11 +57,10 @@ export interface SlideSorterProps {
 export function SlideSorter(p: SlideSorterProps) {
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   const anchor = useRef(p.shown);
-  const [drop, setDrop] = useState<ReturnType<typeof gapAt>>(null);
+  const [drop, setDrop] = useState<Gap | null>(null);
   const dragging = useRef(false);
-  /** The gap after this slide was clicked: new slides go there, no slide is marked. */
-  const [caret, setCaret] = useState<number | null>(null);
-  const inGap = caret !== null && caret === p.shown && p.selected.length < 2;
+  const caret = p.gap && p.gap.at === p.shown && p.selected.length < 2 ? p.gap : null;
+  const inGap = caret !== null;
   const width = Math.max(24, Math.round(p.fullWidth * AT_FULL * p.zoom));
   const picked = (i: number) =>
     p.selected.length > 1 ? p.selected.includes(i) : i === p.shown && !inGap;
@@ -78,6 +80,10 @@ export function SlideSorter(p: SlideSorterProps) {
     el.scrollIntoView?.({ block: 'nearest' });
   }, [pane, p.shown, p.count]);
 
+  // The gap is one of this view only.
+  const leave = p.onGap;
+  useEffect(() => () => leave(null), [leave]);
+
   const boxes = (): Box[] =>
     [...(pane?.querySelectorAll<HTMLElement>('[data-sorter]') ?? [])].map((el) => {
       const r = el.getBoundingClientRect();
@@ -90,31 +96,38 @@ export function SlideSorter(p: SlideSorterProps) {
       };
     });
   /** Over a slide its nearer side; elsewhere the nearest slide of the row. */
-  const gapOf = (e: MouseEvent) => {
+  const gapOf = (e: MouseEvent): Gap | null => {
+    // Over a heading: the start of its section, which may be empty or folded.
+    const head = e.target instanceof Element ? e.target.closest('[data-heading]') : null;
+    if (head) {
+      const section = Number(head.getAttribute('data-heading'));
+      const to = p.entries.find((x) => x.kind === 'section' && x.index === section);
+      return to?.kind === 'section'
+        ? { to: to.section.first, at: -1, side: 'before', section }
+        : null;
+    }
     const over = e.target instanceof Element ? e.target.closest('[data-sorter]') : null;
     const all = boxes();
     const own = all.find((b) => over && b.index === Number(over.getAttribute('data-sorter')));
     return gapAt(own ? [own] : all, e.clientX, e.clientY);
   };
   const only = (i: number) => {
-    setCaret(null);
+    p.onGap(null);
     anchor.current = i;
     p.onSelect([]);
     p.onGo(i);
   };
   const upTo = (i: number) => {
-    setCaret(null);
+    p.onGap(null);
     const a = p.selected.length > 1 ? anchor.current : p.shown;
     anchor.current = a;
     p.onSelect(Array.from({ length: Math.abs(i - a) + 1 }, (_, k) => Math.min(a, i) + k));
     p.onGo(i);
   };
-  const intoGap = (e: MouseEvent): boolean => {
-    // The gap before the first slide has no slide it follows.
-    const to = gapOf(e)?.to;
-    if (!to) return false;
-    only(to - 1);
-    setCaret(to - 1);
+  const stand = (gap: Gap | null): boolean => {
+    if (!gap) return false;
+    only(gap.at);
+    p.onGap(gap);
     return true;
   };
   const click = (e: MouseEvent, i: number) => {
@@ -140,7 +153,11 @@ export function SlideSorter(p: SlideSorterProps) {
     };
     const sel = p.selected.length > 1 ? [...p.selected].sort((a, b) => a - b) : [p.shown];
     const visible = p.entries.flatMap((x) => (x.kind === 'slide' ? [x.index] : []));
-    const beside = (by: number) => visible[visible.indexOf(p.shown) + by] ?? null;
+    const beside = (by: 1 | -1) =>
+      // From a gap the slide on that side of it.
+      caret && (caret.side === 'before') === by > 0
+        ? p.shown
+        : (visible[visible.indexOf(p.shown) + by] ?? null);
     const page = () => {
       const all = boxes();
       const own = all.find((b) => b.index === p.shown);
@@ -159,8 +176,10 @@ export function SlideSorter(p: SlideSorterProps) {
     if (mod && /^Arrow/.test(e.key)) {
       // The same without a drag: one place on, with Shift to the start or the end.
       const to = e.shiftKey ? (back ? 0 : p.count) : back ? sel[0]! - 1 : sel[sel.length - 1]! + 2;
-      if (to >= 0 && to <= p.count) p.onMove(to, false);
-    } else if (e.key === 'ArrowLeft') go(beside(-1));
+      if (to >= 0 && to <= p.count) p.onMove({ to, at: -1, side: 'before' }, false);
+    } else if (e.key === 'ArrowLeft' && !e.shiftKey && !inGap && p.shown === visible[0])
+      stand({ to: p.shown, at: p.shown, side: 'before' });
+    else if (e.key === 'ArrowLeft') go(beside(-1));
     else if (e.key === 'ArrowRight') go(beside(1));
     else if (e.key === 'ArrowUp') go(rows(-1, 1));
     else if (e.key === 'ArrowDown') go(rows(1, 1));
@@ -185,7 +204,7 @@ export function SlideSorter(p: SlideSorterProps) {
     if (!dragging.current) return;
     e.preventDefault();
     const g = gapOf(e);
-    if (g?.to !== drop?.to || g?.at !== drop?.at) setDrop(g);
+    if (g?.to !== drop?.to || g?.at !== drop?.at || g?.section !== drop?.section) setDrop(g);
   };
   const end = () => {
     dragging.current = false;
@@ -210,23 +229,28 @@ export function SlideSorter(p: SlideSorterProps) {
       onDrop={(e) => {
         if (!dragging.current) return;
         e.preventDefault();
-        const to = gapOf(e)?.to;
+        const gap = gapOf(e);
         end();
-        if (to !== undefined) p.onMove(to, e.ctrlKey);
+        if (gap) p.onMove(gap, e.ctrlKey);
       }}
       onContextMenu={(e) => {
         // Between the slides: what can be put there.
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        if (intoGap(e)) p.onMenu({ x: e.clientX, y: e.clientY }, true);
+        if (stand(gapOf(e))) p.onMenu({ x: e.clientX, y: e.clientY }, true);
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) intoGap(e);
+        if (e.target === e.currentTarget) stand(gapOf(e));
       }}
     >
       {p.entries.map((en) =>
         en.kind === 'section' ? (
-          <div key={`s${en.section.id}`} className={styles.heading}>
+          <div
+            key={`s${en.section.id}`}
+            className={styles.heading}
+            data-heading={en.index}
+            data-drop={drop?.section === en.index ? 'into' : undefined}
+          >
             {p.header(en.index, en.section)}
           </div>
         ) : (
@@ -239,7 +263,13 @@ export function SlideSorter(p: SlideSorterProps) {
             data-picked={picked(en.index) ? 'true' : undefined}
             data-hidden={p.hidden.includes(en.index) ? 'true' : undefined}
             data-drop={
-              drop?.at === en.index ? drop.side : inGap && caret === en.index ? 'after' : undefined
+              drop
+                ? drop.at === en.index
+                  ? drop.side
+                  : undefined
+                : caret?.at === en.index
+                  ? caret.side
+                  : undefined
             }
             tabIndex={en.index === p.shown ? 0 : -1}
             aria-current={en.index === p.shown}

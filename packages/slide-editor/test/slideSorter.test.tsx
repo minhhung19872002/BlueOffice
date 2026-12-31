@@ -1,7 +1,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SlideSorter, type SlideSorterProps } from '../src/SlideSorter';
-import { clampSorterZoom, copyInto, gapAt, slideInRow, type Box } from '../src/sorterPlaces';
+import {
+  clampSorterZoom,
+  copyInto,
+  gapAt,
+  moveInto,
+  settleGap,
+  slideInRow,
+  type Box,
+} from '../src/sorterPlaces';
 
 afterEach(cleanup);
 
@@ -61,6 +69,36 @@ describe('places in the slide sorter', () => {
   });
 });
 
+describe('moving into a gap', () => {
+  it('moves slides as a block', () => {
+    for (const [sel, to, want] of [
+      [[0], 3, '1 2 0 3'],
+      [[3], 0, '3 0 1 2'],
+      [[0, 2], 4, '1 3 0 2'],
+      [[1, 3], 0, '1 3 0 2'],
+      [[1], 2, '0 1 2 3'],
+    ] as const) {
+      const { cmds, placed } = moveInto(sel, to, 4);
+      const got = play(cmds, 4);
+      expect(got.join(' ')).toBe(want);
+      expect(placed.map((i) => got[i])).toEqual(sel.map(String));
+    }
+    expect(moveInto([1], 2, 4).cmds).toEqual([]);
+    // The other side of a section boundary is a move, too.
+    expect(moveInto([1], 2, 4, 1).cmds).toEqual([{ cmd: 'moveSlide', from: 1, to: 1, section: 1 }]);
+  });
+
+  it('puts new slides before the first one or into the section of the gap', () => {
+    // Two new slides came behind slide 1.
+    expect(play(settleGap({ to: 0, at: 0, side: 'before' }, 2), 4)).toEqual(['1', '2', '0', '3']);
+    expect(settleGap({ to: 2, at: 1, side: 'after' }, 2)).toEqual([]);
+    expect(settleGap({ to: 2, at: 2, side: 'before' }, 2, 1)).toEqual([
+      { cmd: 'moveSlide', from: 3, to: 3, section: 1 },
+      { cmd: 'moveSlide', from: 2, to: 2, section: 1 },
+    ]);
+  });
+});
+
 describe('SlideSorter', () => {
   const show = (over: Partial<SlideSorterProps> = {}) => {
     const p: SlideSorterProps = {
@@ -75,6 +113,8 @@ describe('SlideSorter', () => {
       onGo: vi.fn(),
       onSelect: vi.fn(),
       onOpen: vi.fn(),
+      gap: null,
+      onGap: vi.fn(),
       onMove: vi.fn(),
       onMenu: vi.fn(),
       onPaste: vi.fn(),
@@ -110,7 +150,7 @@ describe('SlideSorter', () => {
     fireEvent.keyDown(at, { key: 'Home', shiftKey: true });
     expect(p.onSelect).toHaveBeenLastCalledWith([0, 1]);
     fireEvent.keyDown(at, { key: 'ArrowLeft', ctrlKey: true });
-    expect(p.onMove).toHaveBeenLastCalledWith(0, false);
+    expect(p.onMove).toHaveBeenLastCalledWith(expect.objectContaining({ to: 0 }), false);
     fireEvent.keyDown(at, { key: 'Enter' });
     expect(p.onOpen).toHaveBeenCalledWith(1);
     fireEvent.keyDown(at, { key: 'Delete' });
@@ -139,10 +179,38 @@ describe('SlideSorter', () => {
     fireEvent.dragOver(screen.getByTestId('sorter-3'));
     expect(screen.getByTestId('sorter-3').dataset.drop).toBe('after');
     fireEvent.drop(screen.getByTestId('sorter-3'));
-    expect(p.onMove).toHaveBeenLastCalledWith(3, false);
+    expect(p.onMove).toHaveBeenLastCalledWith({ to: 3, at: 2, side: 'after' }, false);
     fireEvent.contextMenu(screen.getByTestId('sorter-2'));
     expect(p.onMenu).toHaveBeenLastCalledWith(expect.anything(), false);
     fireEvent.contextMenu(screen.getByTestId('slide-sorter'));
     expect(p.onMenu).toHaveBeenLastCalledWith(expect.anything(), true);
+  });
+
+  it('stands before the first slide, and drops on the heading of a section', () => {
+    const first = show({ shown: 0 });
+    fireEvent.keyDown(screen.getByTestId('sorter-1'), { key: 'ArrowLeft' });
+    expect(first.onGap).toHaveBeenLastCalledWith({ to: 0, at: 0, side: 'before' });
+    cleanup();
+    const p = show({
+      shown: 0,
+      gap: { to: 0, at: 0, side: 'before' },
+      entries: [
+        { kind: 'section', index: 0, section: { id: 'a', name: 'A', first: 0, count: 3 } },
+        ...[0, 1, 2].map((index) => ({ kind: 'slide' as const, index })),
+        { kind: 'section', index: 1, section: { id: 'b', name: 'B', first: 3, count: 0 } },
+      ],
+      header: (_, section) => <b>{section.name}</b>,
+    });
+    const one = screen.getByTestId('sorter-1');
+    expect(one.dataset.drop).toBe('before');
+    expect(one.dataset.picked).toBeUndefined();
+    fireEvent.keyDown(one, { key: 'Delete' });
+    expect(p.exec).not.toHaveBeenCalled();
+    fireEvent.keyDown(one, { key: 'ArrowRight' });
+    expect(p.onGo).toHaveBeenLastCalledWith(0);
+    fireEvent.dragStart(screen.getByTestId('sorter-2'));
+    fireEvent.dragOver(screen.getByText('B'));
+    fireEvent.drop(screen.getByText('B'));
+    expect(p.onMove).toHaveBeenLastCalledWith({ to: 3, at: -1, side: 'before', section: 1 }, false);
   });
 });

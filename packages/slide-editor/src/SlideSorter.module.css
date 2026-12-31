@@ -17,6 +17,11 @@
   margin: 0 0 -12px -20px;
 }
 
+/* Slides dropped on a heading go to the start of its section. */
+.heading[data-drop] {
+  box-shadow: inset 0 -2px 0 var(--bo-slide-accent, #c2185b);
+}
+
 .item {
   position: relative;
   box-sizing: content-box;

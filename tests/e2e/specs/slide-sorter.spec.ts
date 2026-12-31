@@ -100,3 +100,47 @@ test('keys, a drag, copies and the menus of the sorter', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 });
+
+test('the gap before slide 1, a section after the last slide, a drag over a boundary', async ({
+  page,
+}) => {
+  const n = await sorter(page);
+  const list = page.locator('[data-sorter]');
+  const count = (k: number) => page.getByTestId(`section-name-${k}`);
+
+  // Before slide 1: from the keyboard; the new slide is the first, one undo takes it away.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('sorter-1')).toHaveAttribute('data-drop', 'before');
+  await expect(page.locator('[data-picked]')).toHaveCount(0);
+  await page.keyboard.press('Control+m');
+  await expect(list).toHaveCount(n + 1);
+  await expect(status(page)).toHaveText(`Slide 1 / ${n + 1}`);
+  await page.keyboard.press('Control+z');
+  await expect(list).toHaveCount(n);
+
+  // A section after the last slide is empty.
+  await page.keyboard.press('End');
+  const last = (await page.getByTestId(`sorter-${n}`).boundingBox())!;
+  await page.mouse.click(last.x + last.width + 18, last.y + 40, { button: 'right' });
+  await page.locator('[data-menu-command="section.add"]').click();
+  await expect(count(1)).toContainText(`(${n})`);
+  await expect(count(2)).toContainText('(0)');
+
+  // Onto its heading, back over the boundary behind the slide before, and once more.
+  await page.getByTestId(`sorter-${n}`).dragTo(count(2));
+  await expect(count(2)).toContainText('(1)');
+  const before = page.getByTestId(`sorter-${n - 1}`);
+  const box = (await before.boundingBox())!;
+  await page.getByTestId(`sorter-${n}`).dragTo(before, {
+    targetPosition: { x: box.width - 5, y: 30 },
+  });
+  await expect(count(1)).toContainText(`(${n})`);
+  await page.keyboard.press('Control+z');
+  await expect(count(2)).toContainText('(1)');
+  // To the left side of the first slide of the second section: it joins that one.
+  await page.getByTestId('sorter-1').dragTo(page.getByTestId(`sorter-${n}`), {
+    targetPosition: { x: 5, y: 30 },
+  });
+  await expect(count(2)).toContainText('(2)');
+});

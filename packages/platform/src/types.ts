@@ -3254,7 +3254,7 @@ export type SlideCommand =
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
   | { cmd: 'deleteSlide' | 'duplicateSlide'; index?: number }
-  | { cmd: 'moveSlide'; from: number; to: number }
+  | { cmd: 'moveSlide'; from: number; to: number; section?: number }
   | { cmd: 'setNotes'; slide?: number; text: string }
   | { cmd: 'setTransition'; slides?: number[]; all?: boolean; transition: SlideTransitionSpec }
   | ({ cmd: 'addAnimation' } & SlideAnimSpec)

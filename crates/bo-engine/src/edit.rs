@@ -1679,6 +1679,9 @@ pub struct ClipOut {
     /// pictures, charts and diagrams.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawing: Option<String>,
+    /// The copy is one embedded object, and the RTF has it as such (`clipForms`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub object: bool,
 }
 
 /// See [`EditResult::left_out`].
@@ -1695,6 +1698,7 @@ impl From<bo_edit::Clip> for ClipOut {
             png: None,
             rtf: None,
             drawing: None,
+            object: false,
         }
     }
 }
@@ -2185,8 +2189,16 @@ impl crate::Engine {
         let mut r = self.query_result()?;
         let mut out = ClipOut::from(bo_edit::Clip::default());
         out.rtf = internal
-            .and_then(|i| bo_edit::rtf::from_clip(i, &mut |doc, o| self.drawn(doc, o)))
-            .map(|b| base64.encode(b));
+            .and_then(|i| {
+                let draw =
+                    &mut |doc: &bo_model::Document, o: &[bo_model::Image]| self.drawn(doc, o);
+                bo_edit::rtf::from_clip(i, draw, &crate::clip_object::embedded)
+            })
+            .map(|b| {
+                out.object = internal.is_some_and(bo_edit::rtf::is_object)
+                    && b.windows(15).any(|w| w == b"{\\object\\objemb");
+                base64.encode(b)
+            });
         out.drawing = internal
             .and_then(|i| bo_edit::drawn::drawing_of_clip(i, &mut |doc, o| self.drawn(doc, o)))
             .map(|b| base64.encode(b));

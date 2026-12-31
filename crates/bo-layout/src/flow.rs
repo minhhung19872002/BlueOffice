@@ -281,6 +281,9 @@ struct NotePiece {
     y: f32,
 }
 
+/// Keys of the objects outside the cells of a table start here (see [`Flow::place_outer`]).
+const OUTER_KEYS: usize = 1 << 20;
+
 /// How often one page may be laid out again for its floats and footnotes.
 const MAX_PAGE_RESTARTS: u32 = 200;
 
@@ -3550,7 +3553,8 @@ impl Flow {
     ///
     /// §20.4.2.3 `layoutInCell` off before compatibility mode 15: the object counts from the
     /// column, not from its cell, and every row that meets it goes below it, those above its
-    /// own row too (measured, 112 tables). Text above the table does not flow around it yet.
+    /// own row too (measured, 112 tables). Text above the table flows around it as well: the
+    /// page is laid out again and the object keeps its first place ([`Flow::note_back_float`]).
     fn place_outer(&mut self, tb: &TableBox, idx: usize) -> Vec<(f32, f32)> {
         let mut passed = Vec::new();
         let room = CellRoom {
@@ -3563,30 +3567,63 @@ impl Flow {
             tops: None,
         };
         let (cx, right) = (self.col_x(), tb.x + tb.grid.iter().sum::<f32>());
+        let page = self.pages.len().saturating_sub(1);
         let mut top = self.y;
+        // Keys apart from those of the pictures of paragraphs.
+        let mut key = OUTER_KEYS + tb.rows[..idx].iter().map(|r| r.outer.len()).sum::<usize>();
         for row in &tb.rows[idx..] {
             if top > self.y + EPS && !self.fits(top, row.h, 0.0, self.foot_slack) {
                 break;
             }
             for o in &row.outer {
-                let at = (room.object_x(&o.anchor, o.size.0), top + o.y);
-                let b = o.band.translated_ids(cx + at.0, at.1, self.id_base);
+                let id = (self.id_base, key);
+                key += 1;
+                let same = |p: usize, k: (u32, usize)| p == page && k == id;
+                let pinned = self.pinned_floats.iter().find(|(p, k, _)| same(*p, *k));
+                let pinned = pinned
+                    .filter(|_| o.anchor.wrap != Wrap::None)
+                    .map(|&(_, _, y)| y);
+                let from = pinned.unwrap_or(top);
+                self.placed_floats.push((page, id, from));
+                // Pushed to this page with its row by the text around it: the page before is
+                // laid out again without it.
+                let left = |(p, k, _): &(usize, (u32, usize), Excl)| *p < page && *k == id;
+                if let Some(old) = self.back_floats.iter().find(|b| left(b)).map(|b| b.0) {
+                    self.back_floats.retain(|b| !left(b));
+                    self.sent_on.push((old, id));
+                    self.left_page = Some(old);
+                    self.back_restart = true;
+                }
+                let (x, y) = (cx + room.object_x(&o.anchor, o.size.0), from + o.y);
+                let b = o.band.translated_ids(x, y, self.id_base);
                 if let Some(page) = self.pages.last_mut() {
                     page.items.extend(b.items);
                     page.lines.extend(b.lines);
                 }
-                match wrap_area(&o.anchor, (cx + at.0, at.1), o.size, false) {
-                    Some(Excl::Band(a, b)) => {
+                let Some(area) = wrap_area(&o.anchor, (x, y), o.size, false) else {
+                    continue;
+                };
+                let area = match area {
+                    // No room for text on its sides.
+                    Excl::Side(z) if (z.x0 - cx).max(cx + self.col_w() - z.x1) < MIN_SEGMENT => {
+                        Excl::Band(z.y0, z.y1)
+                    }
+                    a => a,
+                };
+                if pinned.is_none() && !self.sent_on.iter().any(|(p, k)| same(*p, *k)) {
+                    self.note_back_float(id, &area, None);
+                }
+                match area {
+                    Excl::Band(a, b) => {
                         passed.push((a, b));
                         self.excl.push((a, b));
                     }
-                    Some(Excl::Side(z)) => {
+                    Excl::Side(z) => {
                         if z.x1 > cx + tb.x + EPS && z.x0 < cx + right - EPS {
                             passed.push((z.y0, z.y1));
                         }
                         self.sides.push(z);
                     }
-                    None => {}
                 }
             }
             top += row.h;

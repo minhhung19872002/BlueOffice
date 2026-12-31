@@ -1090,6 +1090,7 @@ impl Session {
             };
             d.default_run.clone_from(&self.doc.default_run);
             d.default_para.clone_from(&self.doc.default_para);
+            d.theme_fonts.clone_from(&self.doc.theme_fonts);
             return style_spec(&d, id).ok_or_else(|| EditError::Unsupported("noStyle".into()));
         }
         style_spec(&self.doc, id).ok_or_else(|| EditError::Unsupported("noStyle".into()))

@@ -868,7 +868,7 @@ export interface DocHeaderTools {
 
 export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): RibbonTab {
   const { t, state } = c;
-  const { apart, big, named, tiny, entry, choice, drop, control, check } = kit(c);
+  const { apart, big, named, entry, choice, drop, control, check } = kit(c);
   const story = state.edit?.story;
   const section = state.edit?.format.section;
   const u = lengthUnit(state.language);
@@ -884,7 +884,6 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       step={u.step}
       min={0}
       disabled={!section}
-      iconOnly
       onCommit={(tw) => {
         if (!section) return;
         void c.runFocus({ cmd: 'setPageSetup', setup: setup(section, key, tw), scope: 'section' });
@@ -906,7 +905,6 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
         id: 'hfInsert',
         keepLarge: true,
         label: t('ribbon.groups.headerFooter'),
-        stacked: true,
         items: tools.galleries,
       },
       {
@@ -938,7 +936,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
             apart(entry('insert.field', 'commands.insert.field')),
           ]),
           tools.quickParts,
-          named('insert.image', 'docRibbon.hf.pictures', 'insert.image'),
+          big('insert.image', 'docRibbon.hf.pictures', 'insert.image'),
         ],
       },
       {
@@ -983,15 +981,13 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
         smallColumns: true,
         label: t('docRibbon.position'),
         items: [
+          control('hf.headerTop', t('docRibbon.hf.headerTop'), place('headerTop', 'header')),
           control(
-            'hf.position',
-            t('docRibbon.position'),
-            <div className={editorStyles.layoutColumn}>
-              {place('headerTop', 'header')}
-              {place('footerBottom', 'footer')}
-            </div>,
+            'hf.footerBottom',
+            t('docRibbon.hf.footerBottom'),
+            place('footerBottom', 'footer'),
           ),
-          tiny('insert.alignTab', 'docRibbon.hf.alignTab', 'doc.alignTab'),
+          named('insert.alignTab', 'docRibbon.hf.alignTab', 'doc.alignTab'),
         ],
       },
       {

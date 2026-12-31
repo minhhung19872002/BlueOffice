@@ -89,10 +89,18 @@ function useStyleLooks(run: Run, ids: string[], version: number) {
       run({ cmd: 'styleDetails', id }).then((r): [string, CSSProperties] => {
         const spec = r?.styleMgr?.spec;
         if (!spec) return [id, {}];
+        const css = previewCss(spec);
         const indent = Math.max(0, (spec.indentLeft ?? 0) + (spec.indentFirstLine ?? 0));
         return [
           id,
-          { ...previewCss(spec), marginLeft: 0, textIndent: 0, paddingLeft: `${indent / 20}pt` },
+          {
+            ...css,
+            // Of a line of the font, which is higher than its size.
+            lineHeight: Number(css.lineHeight ?? 1) * 1.2,
+            marginLeft: 0,
+            textIndent: 0,
+            paddingLeft: `${indent / 20}pt`,
+          },
         ];
       });
     void Promise.all(list.split(' ').map(read)).then((all) => {
@@ -763,7 +771,7 @@ function FiguresPage(page: PageProps) {
       </div>
       <DialogGroup title={t('toc.general')} className={own.general}>
         <FormatField value={format} onChange={setFormat} testId="figures-format" />
-        <DialogField text={t('refDialogs.captionLabel')} width={72}>
+        <DialogField text={t('refDialogs.captionLabel')} width={92}>
           <select
             data-testid="figures-label"
             value={o.label}

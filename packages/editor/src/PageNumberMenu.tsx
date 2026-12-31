@@ -148,7 +148,7 @@ export function PageNumberMenu({
       }
     >
       {(close) => (
-        <Places
+        <PageNumberPanel
           close={close}
           run={run}
           query={query}
@@ -161,7 +161,7 @@ export function PageNumberMenu({
   );
 }
 
-function Places({
+export function PageNumberPanel({
   close,
   run,
   query,

@@ -787,6 +787,17 @@ describe('BlueEditor digital signatures', () => {
     type('c');
     await waitFor(() => expect(active()).toBe('Đầu & chân trang'));
     expect(document.querySelector('[data-command="hf.close"]')).not.toBeNull();
+    // The galleries are large buttons here, and the distances and the alignment tab have names.
+    for (const id of ['insert.headerGallery', 'insert.pageNumberGallery', 'hf.quickParts']) {
+      expect(screen.getByTestId(`${id}-menu`).closest('[class*="small"]')).toBeNull();
+    }
+    const from = (id: string) => screen.getByTestId(`layout-${id}`).closest('label')?.textContent;
+    expect(from('headerTop')).toMatch(/:/);
+    expect(from('footerBottom')).toMatch(/:/);
+    expect(document.querySelector('[data-command="insert.alignTab"]')?.textContent).not.toBe('');
+    fireEvent.click(screen.getByTestId('insert.headerGallery-menu'));
+    expect(document.querySelector('[data-command="insert.removeHeader"]')).not.toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
     at = 'text';
     type('d');

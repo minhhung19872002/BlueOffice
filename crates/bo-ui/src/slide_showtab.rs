@@ -153,12 +153,18 @@ impl SlideWindow {
         ]
     }
 
+    /// Use Presenter View applies when there is a display for the audience; with one display
+    /// the slide takes it (Alt+F5 shows Presenter View all the same).
+    pub(super) fn presenter_wanted(&self) -> bool {
+        self.use_presenter && self.displays > 1
+    }
+
     /// Run a Slide Show tab command; `None` when `id` is not one.
     pub(super) fn show_action(&mut self, id: &str) -> Option<bool> {
         Some(match id {
             "show.fromStart" | "show.fromCurrent" | "show.presenterView" => {
                 let mut plan = self.view.show_plan(None);
-                plan.presenter = self.use_presenter || id == "show.presenterView";
+                plan.presenter = self.presenter_wanted() || id == "show.presenterView";
                 let from = if id == "show.fromStart" {
                     plan.order.first().copied().unwrap_or(0)
                 } else {
@@ -284,7 +290,7 @@ impl SlideWindow {
                 return false;
             };
             let mut plan = self.view.show_plan(Some(id));
-            plan.presenter = self.use_presenter;
+            plan.presenter = self.presenter_wanted();
             let from = plan.order.first().copied().unwrap_or(0);
             self.view.start_show_with(from, plan)
         })

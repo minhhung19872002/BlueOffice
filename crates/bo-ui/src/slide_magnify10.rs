@@ -156,7 +156,7 @@ impl SlideView {
         };
         let key = MAG_KEY + self.ids[i];
         if let Some(m) = self.magnify.filter(|m| m.center.is_some()) {
-            let scale = self.show_scale() * m.factor();
+            let scale = self.show_image_scale() * m.factor();
             self.ensure(store, key, i, scale)?;
         } else {
             let old: Vec<usize> = self
@@ -182,14 +182,20 @@ impl SlideView {
             let key = MAG_KEY + self.ids[i];
             if self.shown.contains_key(&key) {
                 let f = m.factor();
+                // The slide in px of the stored images.
+                let (w, h) = self.slide_px(self.show_image_scale());
                 let src = [
-                    (u * f * r[2] - r[2] / 2.0).round(),
-                    (v * f * r[3] - r[3] / 2.0).round(),
-                    r[2],
-                    r[3],
+                    (u * f * w - w / 2.0).round(),
+                    (v * f * h - h / 2.0).round(),
+                    w,
+                    h,
                 ];
                 p.page_part(key, src, r, 1.0);
             }
+            return;
+        }
+        if self.audience_area().is_some() {
+            // The lens is the presenter's.
             return;
         }
         // Choosing: the slide dimmed outside a lens of half its size at the pointer.

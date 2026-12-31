@@ -360,6 +360,7 @@ impl SlideView {
             "presenter" => match self.presenting.as_mut() {
                 Some(p) => {
                     p.plan.presenter = !p.plan.presenter;
+                    self.audience.wanted = true;
                     true
                 }
                 None => false,
@@ -559,7 +560,8 @@ impl SlideView {
                 p.path(&segs, None, Some((color, width)));
             }
         }
-        if let Some((x, y)) = self.show_tools.laser {
+        let laser = self.show_tools.laser;
+        if let Some((x, y)) = laser.and_then(|at| self.on_painted_screen(at)) {
             // A red dot with a soft halo (reference laser pointer).
             let d = (10.0 * self.display_scale).round();
             for (grow, a) in [(2.2f32, 50u8), (1.5, 110), (1.0, 255)] {

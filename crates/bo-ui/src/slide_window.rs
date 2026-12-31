@@ -307,6 +307,10 @@ pub struct SlideWindow {
     /// Slide Show tab: Show Media Controls, Use Presenter View.
     media_controls: bool,
     use_presenter: bool,
+    /// Displays of the computer, as the host last said.
+    displays: usize,
+    /// The host was asked for the audience's window.
+    audience_asked: bool,
     /// Rehearsed timings waiting for the user's answer.
     pending_timings: Option<Vec<bo_engine::slide_edit::present::SlideTiming>>,
     /// View tab: Outline View / Notes Page drawn by the window, Slide Master view,
@@ -726,6 +730,8 @@ impl SlideWindow {
             media_controls: true,
             // Use Presenter View is on by default, as on the reference.
             use_presenter: true,
+            displays: 1,
+            audience_asked: false,
             pending_timings: None,
             pane: viewtab::Pane::Normal,
             master_view: false,
@@ -1020,6 +1026,10 @@ impl SlideWindow {
         }
         if showing != self.view.showing() {
             self.requests.push(Request::FullScreen(self.view.showing()));
+        }
+        if self.audience_asked != self.view.audience_wanted() {
+            self.audience_asked = self.view.audience_wanted();
+            self.requests.push(Request::Audience(self.audience_asked));
         }
         if self.relayout_pending {
             self.relayout_pending = false;
@@ -2239,6 +2249,10 @@ impl SlideWindow {
             "cshow" | "rec" => return self.choose_show(kind, v),
             "fbs" => self.choose_file10(v),
             "shw" if v == "help" => self.open_show_help(),
+            "shw" if v == "swap" => {
+                self.requests.push(Request::SwapDisplays);
+                true
+            }
             "shw" => self.view.show_command(v),
             "zoom" | "pm" => return self.choose_view(kind, v),
             _ => return self.choose_insert(kind, v),
@@ -2354,7 +2368,7 @@ impl SlideWindow {
                     self.relayout(text);
                     true
                 }
-                Input::Tick => self.view.show_tick(),
+                Input::Tick => self.presenter_tick(text) | self.view.show_tick(),
                 Input::Blink => false,
                 other => {
                     if let Some(r) = self.show_menu_input(&other, text) {
@@ -2669,6 +2683,9 @@ impl SlideWindow {
         if self.view.showing() {
             self.view.paint(p, self.text_size);
             self.paint_show_menu(p);
+            if let Some((label, tw, anchor)) = &self.tooltip {
+                paint_tooltip(p, &self.theme, label, *tw, *anchor, self.size.0, self.scale);
+            }
             return;
         }
         p.clear(self.theme.bg);

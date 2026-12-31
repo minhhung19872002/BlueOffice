@@ -26685,6 +26685,21 @@
     }
   },
   "presenterView": {
+    "swap": "Đổi màn hình người trình bày và khán giả",
+    "tip": {
+      "pause": "Tạm dừng đồng hồ",
+      "resume": "Chạy tiếp đồng hồ",
+      "restart": "Đặt lại đồng hồ",
+      "pen": "Bút và con trỏ laser",
+      "all": "Xem tất cả trang chiếu",
+      "magnify": "Phóng to trang chiếu",
+      "black": "Tắt đen hoặc hiện lại màn chiếu",
+      "more": "Tùy chọn trình chiếu khác",
+      "prev": "Trang chiếu trước",
+      "next": "Trang chiếu sau",
+      "larger": "Chữ ghi chú lớn hơn",
+      "smaller": "Chữ ghi chú nhỏ hơn"
+    },
     "nextSlide": "Trang chiếu tiếp theo",
     "noNotes": "Không có ghi chú",
     "showTaskbar": "Hiện thanh tác vụ",

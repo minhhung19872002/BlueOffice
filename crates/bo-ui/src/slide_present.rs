@@ -85,6 +85,7 @@ impl SlideView {
     /// reference plays a hidden slide when the show starts from it).
     pub fn start_show_with(&mut self, from: usize, plan: ShowPlan) -> bool {
         let start = self.start_show(from);
+        self.audience.wanted = plan.presenter;
         let now = self.clock;
         self.presenting = Some(Presenting {
             plan,

@@ -133,6 +133,10 @@ pub enum Request {
     Close,
     /// Cover the whole screen without window frame (slide show), or go back.
     FullScreen(bool),
+    /// Open the audience's window on another display (Presenter View), or close it.
+    Audience(bool),
+    /// Presenter View and the audience's window change displays.
+    SwapDisplays,
     /// Let the user pick picture files and call [`DocWindow::insert_picture`] for each.
     PickPicture,
     /// Let the user pick a document to compare with and call [`DocWindow::compare_file`].

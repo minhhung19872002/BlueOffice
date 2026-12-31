@@ -26685,6 +26685,21 @@
     }
   },
   "presenterView": {
+    "swap": "Swap Presenter View and Slide Show",
+    "tip": {
+      "pause": "Pause the timer",
+      "resume": "Resume the timer",
+      "restart": "Restart the timer",
+      "pen": "Pen and laser pointer tools",
+      "all": "See all slides",
+      "magnify": "Zoom into the slide",
+      "black": "Black or unblack the slide show",
+      "more": "More slide show options",
+      "prev": "Previous slide",
+      "next": "Next slide",
+      "larger": "Larger notes text",
+      "smaller": "Smaller notes text"
+    },
     "nextSlide": "Next slide",
     "noNotes": "No notes",
     "showTaskbar": "Show Taskbar",

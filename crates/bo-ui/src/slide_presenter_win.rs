@@ -1,12 +1,12 @@
 //! Presenter View's input (round 28 of the slide series): its buttons, the divider, the
 //! wheel over the notes and the lists of the pen, Display Settings and More buttons.
 //! Whatever is not Presenter View's own goes on to the show.
-use super::{MenuKind, SlideWindow};
+use super::{MenuKind, SlideWindow, TOOLTIP_TICKS};
 use crate::popup::{Choice, MenuItem};
 use crate::slide_view::presenter::{PresenterHit, PresenterTexts};
 use crate::slide_view::show_tools::Pointer;
 use crate::strings::Strings;
-use crate::{Input, TextMeasure};
+use crate::{Input, TextMeasure, TextStyle};
 
 /// The pen button's list: (command, label key, fallback, a separator before it).
 const PENS: [(&str, &str, &str, bool); 7] = [
@@ -44,12 +44,24 @@ pub(super) fn texts(strings: &Strings, locale: &str) -> PresenterTexts {
 }
 
 impl SlideWindow {
+    /// How many displays the computer has (Use Presenter View needs a second one).
+    pub fn set_displays(&mut self, count: usize) {
+        self.displays = count;
+    }
+
     /// Input of Presenter View; `None` lets the show handle it.
     pub(super) fn presenter_input(
         &mut self,
         input: &Input,
         text: &dyn TextMeasure,
     ) -> Option<bool> {
+        if matches!(
+            input,
+            Input::Press { .. } | Input::Key(..) | Input::Text(_) | Input::Leave
+        ) {
+            self.tooltip = None;
+            self.rest = 0;
+        }
         if self.menu.is_some() || !self.view.presenter() || self.view.show_overview().is_some() {
             return None;
         }
@@ -67,9 +79,14 @@ impl SlideWindow {
             Input::Release { .. } => self.view.presenter_hold(false).then_some(true),
             Input::Move { x, y } => {
                 let hit = self.view.presenter_hit(x, y);
-                let lit = self.view.presenter_hover(Some(hit));
+                if !self.view.presenter_hover(Some(hit)) {
+                    return None;
+                }
+                self.tooltip = None;
+                self.rest = 0;
                 // The show follows the pointer too (laser, magnifier).
-                (lit && hit != PresenterHit::Slide).then_some(true)
+                self.view.handle(input.clone());
+                Some(true)
             }
             Input::Wheel(dy) if self.view.presenter_over_notes() => {
                 Some(self.view.presenter_scroll(dy))
@@ -80,6 +97,41 @@ impl SlideWindow {
             }
             _ => None,
         }
+    }
+
+    /// Time passes: a button the pointer rests on shows what it does.
+    pub(super) fn presenter_tick(&mut self, text: &dyn TextMeasure) -> bool {
+        let Some((id, r)) = self
+            .view
+            .presenter_hovered()
+            .filter(|_| self.menu.is_none())
+        else {
+            return false;
+        };
+        self.rest += 1;
+        if self.rest != TOOLTIP_TICKS {
+            return false;
+        }
+        let key = match id {
+            "pause" if self.view.presenter_paused() => "resume",
+            // These say it on the button.
+            "taskbar" | "display" | "end" => return false,
+            _ => id,
+        };
+        let label = self
+            .strings
+            .get(&format!("presenterView.tip.{key}"))
+            .to_owned();
+        let size = (12.0 * self.scale).round();
+        let (w, _) = text.measure(&label, TextStyle { size, bold: false });
+        // Under the button, or over it at the bottom of the screen.
+        let mut anchor = r;
+        if r[1] + r[3] + 40.0 * self.scale > self.size.1 {
+            anchor[1] = r[1] - 40.0 * self.scale;
+            anchor[3] = 0.0;
+        }
+        self.tooltip = Some((label, w, anchor));
+        true
     }
 
     fn presenter_button(
@@ -106,12 +158,19 @@ impl SlideWindow {
             "more" => self.open_show_menu(x, y, text),
             "pen" => self.open_pens((x, y), text),
             "display" => {
-                let items = vec![MenuItem {
-                    label: self.t("presenterView.duplicate", "Duplicate Slide Show"),
-                    choice: Choice::Command("shw:presenter".to_owned()),
+                let item = |label: String, command: &str, dim: bool| MenuItem {
+                    label,
+                    choice: Choice::Command(command.to_owned()),
                     checked: false,
-                    dim: false,
-                }];
+                    dim,
+                };
+                let swap = self.t("presenterView.swap", "Swap Presenter View and Slide Show");
+                let same = self.t("presenterView.duplicate", "Duplicate Slide Show");
+                // One display has nothing to swap with (dimmed, as the reference).
+                let items = vec![
+                    item(swap, "shw:swap", !self.view.has_audience()),
+                    item(same, "shw:presenter", false),
+                ];
                 self.open_show_list(items, Vec::new(), (x, y), text)
             }
             // previous, next, all, magnify, black, end

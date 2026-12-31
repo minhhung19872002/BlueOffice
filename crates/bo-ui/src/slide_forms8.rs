@@ -1114,7 +1114,7 @@ impl SlideWindow {
                     return true;
                 };
                 let mut plan = self.view.show_plan(Some(id));
-                plan.presenter = self.use_presenter;
+                plan.presenter = self.presenter_wanted();
                 let from = plan.order.first().copied().unwrap_or(0);
                 self.view.start_show_with(from, plan)
             }

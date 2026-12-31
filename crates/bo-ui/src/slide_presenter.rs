@@ -317,6 +317,22 @@ impl SlideView {
         old != hit && (button(old) || button(hit))
     }
 
+    /// The button under the pointer and where it is.
+    pub(crate) fn presenter_hovered(&self) -> Option<(&'static str, R)> {
+        let Some(PresenterHit::Button(id)) = self.presenter_ui.hover else {
+            return None;
+        };
+        self.presenter()
+            .then(|| self.presenter_buttons())?
+            .into_iter()
+            .find(|(b, _)| *b == id)
+    }
+
+    /// Whether the timer stands.
+    pub(crate) fn presenter_paused(&self) -> bool {
+        self.presenter_ui.paused.is_some()
+    }
+
     /// Whether the pointer was last over the notes (the wheel scrolls them).
     pub(crate) fn presenter_over_notes(&self) -> bool {
         self.presenter_ui.hover == Some(PresenterHit::Notes)

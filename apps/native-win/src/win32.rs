@@ -70,6 +70,9 @@ pub trait Handler {
     fn moved(&mut self, hwnd: isize);
     /// The window must be redrawn.
     fn paint(&mut self);
+    /// The audience's window of a slide show: its handle and client size, `None` when it is
+    /// about to close.
+    fn audience(&mut self, _window: Option<(isize, u32, u32)>) {}
     /// The Windows text size setting may have changed.
     fn text_scale_changed(&mut self);
     /// Caret rectangle (x, y, width, height in client pixels), for IME windows.
@@ -141,6 +144,10 @@ pub mod close;
 
 #[path = "ole_drag.rs"]
 pub mod ole_drag;
+
+/// The audience's window of a slide show (BlueSlide).
+#[path = "win32_audience.rs"]
+mod audience;
 
 /// Several windows in one process, Screen Clipping (BlueDoc round 18).
 #[path = "win32_multi18.rs"]
@@ -758,6 +765,9 @@ fn window_request(hwnd: HWND, r: &Request) {
             // full-screen flip swap chain would leave blank in PrintWindow captures.
             Request::FullScreen(_) if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
             Request::FullScreen(on) => full_screen(hwnd, *on),
+            Request::Audience(true) if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
+            Request::Audience(on) => audience::show(hwnd, *on),
+            Request::SwapDisplays => audience::swap(hwnd),
             Request::DragText {
                 text,
                 html,
@@ -767,6 +777,36 @@ fn window_request(hwnd: HWND, r: &Request) {
                 with_handler(|h| h.drag_done(effect));
             }
             _ => {}
+        }
+    }
+}
+
+/// Number of displays.
+#[allow(dead_code)] // BlueSlide only (other bins include this file too)
+pub fn display_count() -> usize {
+    use windows::Win32::UI::WindowsAndMessaging::SM_CMONITORS;
+    // SAFETY: plain metric query.
+    usize::try_from(unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(SM_CMONITORS)
+    })
+    .unwrap_or(1)
+}
+
+/// Cover `r` with frameless window `hwnd`. Twice: on a display of another scale Windows sizes
+/// the window anew after the first move.
+fn scale_free_place(hwnd: HWND, r: RECT) {
+    for _ in 0..2 {
+        // SAFETY: plain operation on this thread's window.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
     }
 }

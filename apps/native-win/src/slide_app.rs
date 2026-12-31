@@ -168,6 +168,8 @@ pub fn run() -> Result<(), String> {
 struct Gpu {
     device: Device,
     surface: WindowSurface,
+    /// The audience's window (Presenter View with a second display).
+    audience: Option<WindowSurface>,
     bitmaps: HashMap<usize, PageBitmap>,
     /// Decoded pictures by media id.
     decoded: HashMap<String, bo_gpu_win::Bitmap>,
@@ -728,6 +730,13 @@ impl Shell {
             view.paint(&mut WinPainter { frame, bitmaps });
             painted = p0.elapsed();
         });
+        if let Some(second) = gpu.audience.as_mut() {
+            let size = ui_size(16.0);
+            second.frame(&gpu.device, |frame| {
+                view.view()
+                    .paint_audience(&mut WinPainter { frame, bitmaps }, size);
+            })?;
+        }
         self.last_frame = [t1 - t0, painted, t1.elapsed().saturating_sub(painted)];
         r
     }
@@ -761,6 +770,7 @@ impl Handler for Shell {
         self.gpu = Some(Gpu {
             device,
             surface,
+            audience: None,
             bitmaps: HashMap::new(),
             decoded: HashMap::new(),
         });
@@ -798,6 +808,9 @@ impl Handler for Shell {
         let start = Instant::now();
         if matches!(kind, "press" | "drag" | "release") {
             self.view.set_pointer_mods(win32::mouse_mods());
+        }
+        if matches!(kind, "key" | "press" | "release") {
+            self.view.set_displays(win32::display_count());
         }
         let m = Measure(self.gpu.as_ref().map(|g| &g.device));
         let mut redraw = self.view.handle(input, &m);
@@ -858,6 +871,22 @@ impl Handler for Shell {
             Ok(false) => {}
             Err(e) => eprintln!("monitor text settings: {e}"),
         }
+    }
+
+    fn audience(&mut self, window: Option<(isize, u32, u32)>) {
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        // A swap chain goes before the next one of its window comes.
+        gpu.audience = None;
+        gpu.audience = window.and_then(|(hwnd, w, h)| {
+            WindowSurface::new(&gpu.device, hwnd, w, h)
+                .map_err(|e| eprintln!("second display: {e}"))
+                .ok()
+        });
+        let size = window
+            .filter(|_| gpu.audience.is_some())
+            .map(|(_, w, h)| (w as f32, h as f32));
+        self.view.view_mut().set_audience(size);
+        self.dirty = true;
     }
 
     fn paint(&mut self) {

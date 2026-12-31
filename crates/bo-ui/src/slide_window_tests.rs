@@ -95,6 +95,14 @@ fn f5_asks_for_full_screen_and_escape_returns() {
     w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
     assert!(!w.showing());
     assert_eq!(w.take_requests(), vec![Request::FullScreen(false)]);
+    // With a second display Use Presenter View applies: the slide goes there.
+    w.set_displays(2);
+    w.handle(Input::Key(Key::F(5), Mods::default()), &Fixed);
+    assert!(w.view().presenter());
+    let both = vec![Request::FullScreen(true), Request::Audience(true)];
+    assert_eq!(w.take_requests(), both);
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    w.take_requests();
     w.handle(
         Input::Key(
             Key::Letter('s'),
@@ -922,13 +930,39 @@ fn presenter_view_shows_the_slide_on_the_left() {
     press(&mut w, "all");
     assert!(w.view().show_overview().is_some());
     w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    // The slide on the audience's display: asked for, drawn without the presenter's texts.
+    assert!(w.take_requests().contains(&Request::Audience(true)));
+    assert!(!w.view().has_audience());
+    w.view_mut().set_audience(Some((1920.0, 1080.0)));
+    let mut a = Texts(Vec::new());
+    w.view().paint_audience(&mut a, 16.0);
+    assert_eq!(a.0, Vec::<String>::new());
+    press(&mut w, "display");
+    assert!(w.menu.as_ref().is_some_and(|m| !m.items()[0].dim), "swap");
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    // Resting on a button says what it does.
+    let (_, r) = w.view().presenter_buttons()[3];
+    w.handle(
+        Input::Move {
+            x: r[0] + 2.0,
+            y: r[1] + 2.0,
+        },
+        &Fixed,
+    );
+    for _ in 0..TOOLTIP_TICKS {
+        w.handle(Input::Tick, &Fixed);
+    }
+    let tip = w.tooltip.as_ref().map(|t| t.0.clone());
+    assert_eq!(tip.as_deref(), Some("Pause the timer"));
     press(&mut w, "pause");
+    assert!(w.tooltip.is_none());
     let stopped = w.view().presenter_elapsed();
     let later = w.view().clock_ms() + 5000.0;
     w.set_clock(later);
     assert_eq!(w.view().presenter_elapsed(), stopped, "the timer stands");
     press(&mut w, "end");
     assert!(!w.view().presenter());
+    assert!(w.take_requests().contains(&Request::Audience(false)));
 }
 
 #[test]

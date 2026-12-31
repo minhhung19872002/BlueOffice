@@ -114,6 +114,8 @@ pub use ruler::Ruler;
 #[path = "slide_view8.rs"]
 mod view8;
 
+#[path = "slide_audience.rs"]
+mod audience;
 #[path = "slide_present.rs"]
 mod present;
 #[path = "slide_presenter.rs"]
@@ -412,6 +414,8 @@ pub struct SlideView {
     presenting: Option<present::Presenting>,
     /// Presenter View: texts, timer, notes, divider.
     presenter_ui: presenter::PresenterUi,
+    /// The slide on a second display.
+    audience: audience::Audience,
     /// Timings of the last rehearsal, until the window takes them.
     rehearsed: Option<Vec<bo_engine::slide_edit::present::SlideTiming>>,
     /// Advance of the notes text before the caret on its line (device pixels).
@@ -494,6 +498,7 @@ impl SlideView {
             slide_counter: "Slide {{n}} of {{total}}".into(),
             presenting: None,
             presenter_ui: presenter::PresenterUi::default(),
+            audience: audience::Audience::default(),
             rehearsed: None,
             notes_caret_x: 0.0,
             digit_w: 10.0,
@@ -2356,6 +2361,7 @@ impl SlideView {
         let ink = self.show_ink();
         self.pending_ink = (!ink.is_empty()).then_some(ink);
         self.reset_show_tools();
+        self.audience.wanted = false;
         self.show_all = None;
         self.magnify = None;
         self.reading = false;
@@ -2615,6 +2621,9 @@ impl SlideView {
 
     /// Where the show draws: the whole window, or the editing area in Reading view.
     fn show_area(&self) -> R {
+        if let Some(r) = self.audience_area() {
+            return r;
+        }
         if self.presenter() {
             return self.presenter_slide_area();
         }
@@ -2719,7 +2728,7 @@ impl SlideView {
             return self.prepare_overview(store);
         }
         if let Some(i) = self.show_slide() {
-            let scale = self.show_scale();
+            let scale = self.show_image_scale();
             let key = SHOW_KEY + self.ids[i];
             self.ensure(store, key, i, scale)?;
             self.touch(key);
@@ -2888,7 +2897,7 @@ impl SlideView {
     /// `true` while more such work remains. Hosts call it when idle.
     pub fn prefetch(&mut self, store: &mut dyn PageStore) -> Result<bool, String> {
         if let Some(i) = self.show_slide() {
-            let scale = self.show_scale();
+            let scale = self.show_image_scale();
             let near = [self.next_in_show(i), self.prev_in_show(i)];
             for j in near.into_iter().flatten() {
                 if let Some(&id) = self.ids.get(j) {
@@ -3620,7 +3629,7 @@ impl SlideView {
 
     fn paint_show(&self, p: &mut dyn Painter, text_size: f32) {
         use crate::slide_show::{paint_transition, SlideImage};
-        if self.presenter() {
+        if self.presenter() && self.audience_area().is_none() {
             self.paint_presenter(p);
         }
         let [ax, ay, ww, wh] = self.show_area();
@@ -3650,6 +3659,8 @@ impl SlideView {
             w.round(),
             h.round(),
         ];
+        // The stored images may be larger than the slide is here (second display).
+        let scale = self.show_image_scale();
         let size = (
             (self.slide_size.0 * scale).ceil(),
             (self.slide_size.1 * scale).ceil(),

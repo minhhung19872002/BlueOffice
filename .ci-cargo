@@ -1,0 +1,3 @@
+linux: test -p bo-ui --no-fail-fast
+windows: clippy -p bo-odf -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
+windows: build --release -p bo-cli -p bo-native-win

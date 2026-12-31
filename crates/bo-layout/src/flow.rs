@@ -149,6 +149,7 @@ pub(crate) struct Snap {
     foot_h: f32,
     foot_slack: f32,
     kept_slack: f32,
+    chain_over: bool,
     page_after: f32,
     carry: Vec<(NoteKey, usize)>,
     /// Widths the notes of `carry` and `notes_on_page` are broken at.
@@ -422,6 +423,9 @@ pub(crate) struct Flow {
     /// Footnote slack of the first lines of the next paragraph, which are kept with a line
     /// whose note may be parted.
     kept_slack: f32,
+    /// A page has begun since the first paragraph of the current keepNext chain: this one
+    /// holds nothing but the chain, which cannot move on.
+    chain_over: bool,
     /// Space after of the last paragraph before the current page (see [`Flow::new_page`]).
     page_after: f32,
     /// Lines of empty section-mark paragraphs (page, line index): no room, so the
@@ -1109,6 +1113,7 @@ impl Flow {
             foot_h: 0.0,
             foot_slack: 0.0,
             kept_slack: 0.0,
+            chain_over: false,
             page_after: 0.0,
             mark_lines: Vec::new(),
             col_fresh: true,
@@ -1188,6 +1193,7 @@ impl Flow {
                 foot_h: self.foot_h,
                 foot_slack: self.foot_slack,
                 kept_slack: self.kept_slack,
+                chain_over: self.chain_over,
                 page_after: self.page_after,
                 carry: self.carry.clone(),
                 note_widths: note_widths(&self.carry, &self.notes_on_page, &self.foot_cache),
@@ -1243,6 +1249,7 @@ impl Flow {
         self.foot_h = s.foot_h;
         self.foot_slack = s.foot_slack;
         self.kept_slack = s.kept_slack;
+        self.chain_over = s.chain_over;
         self.page_after = s.page_after;
         self.carry.clone_from(&s.carry);
         self.text_bottom = s.text_bottom;
@@ -1337,6 +1344,7 @@ impl Flow {
             section: self.section,
             decor: crate::types::PageDecor::default(),
         });
+        self.chain_over = true;
         self.col = 0;
         self.y = self.top;
         self.cols_top = self.top;
@@ -2950,9 +2958,10 @@ impl Flow {
         let above_slack = self.foot_slack.max(self.kept_slack);
         let over = |h: f32| !self.fits(self.y, h, 0.0, above_slack);
         let parted = with.is_some_and(|(add, slack)| !self.fits(self.y, total, add, slack));
-        if self.room_ahead()
-            && (need.is_some_and(over) || noted.is_some_and(|h| h <= full && over(h)) || parted)
-        {
+        // On a page filled by the chain alone the notes do not move it (one page measured,
+        // which even sends the whole note on: docs/ui/REPORT.md, left as it is).
+        let notes = !self.chain_over && (noted.is_some_and(|h| h <= full && over(h)) || parted);
+        if self.room_ahead() && (need.is_some_and(over) || notes) {
             self.next_room();
             lead = 0.0;
         }
@@ -3665,7 +3674,7 @@ impl Flow {
                     passed = self.place_outer(&tb, idx);
                 }
                 for &(a, b) in &passed {
-                    if self.y < b - EPS && self.y + tb.rows[idx].h > a + EPS {
+                    if self.y < b - EPS && self.y + tb.rows[idx].h >= a - EPS {
                         self.y = b;
                     }
                 }
@@ -4565,6 +4574,9 @@ impl Flow {
                 again.1 <= MAX_PAGE_RESTARTS
             };
             while k < sec.blocks.len() {
+                if k == 0 || !keeps_next(doc, &sec.blocks[k - 1]) {
+                    self.chain_over = false;
+                }
                 if self.boundary(ctx, si, k, !next.is_empty() || self.drop.is_some()) {
                     return Ok(());
                 }

@@ -144,6 +144,7 @@ fn copied(mut doc: Document, blocks: Vec<Block>) -> String {
                 width: i.width,
                 height: i.height,
                 package: None,
+                shape: None,
             };
             (bo_model::fingerprint(i), d)
         };

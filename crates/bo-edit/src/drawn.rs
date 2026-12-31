@@ -5,8 +5,9 @@
 use crate::parts::Source;
 use bo_drawingml::clipboard;
 use bo_drawingml::dom::El;
-use bo_model::slide::XmlNode;
+use bo_model::slide::{XmlElement, XmlNode};
 use bo_model::{chart_part, diagram, Block, Document, Emu, Image, RunContent};
+use bo_opc::{Relationship, TargetMode};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -24,6 +25,8 @@ pub struct DrawnObject {
     pub height: Emu,
     /// The chart or diagram itself ([`clipboard::Object::package`]).
     pub package: Option<Arc<Vec<u8>>>,
+    /// The shape or group itself for the clipboard, its pictures and charts named by their part.
+    pub shape: Option<XmlElement>,
 }
 
 /// Most bytes of the packages of one copy.
@@ -231,8 +234,44 @@ fn picture(i: &Image, id: &str, n: usize) -> bo_model::slide::XmlElement {
         .done()
 }
 
+/// The parts `el` names, each as a relationship of that name.
+fn named_parts(el: &XmlElement, out: &mut Vec<Relationship>) {
+    for (_, v) in (el.attrs.iter()).filter(|(k, v)| k.starts_with("r:") && !v.is_empty()) {
+        if !out.iter().any(|r| r.id == *v) {
+            let kind = if chart_part::is_chart_name(v) {
+                "chart"
+            } else {
+                "image"
+            };
+            out.push(Relationship {
+                id: v.clone(),
+                rel_type: format!(
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}"
+                ),
+                target: v.clone(),
+                mode: TargetMode::Internal,
+            });
+        }
+    }
+    el.elements().for_each(|c| named_parts(c, out));
+}
+
+/// Give every shape in `el` a number of its own (§20.1.2.2.8 cNvPr).
+fn number(el: &mut XmlElement, last: &mut usize) {
+    if el.name == "a:cNvPr" {
+        *last += 1;
+        el.attrs.retain(|(k, _)| k != "id");
+        el.attrs.insert(0, ("id".into(), last.to_string()));
+    }
+    for c in &mut el.children {
+        if let XmlNode::Element(e) = c {
+            number(e, last);
+        }
+    }
+}
+
 /// Put a shape with its first corner `y` below the top.
-fn lower(el: &mut bo_model::slide::XmlElement, y: i64) {
+fn lower(el: &mut XmlElement, y: i64) {
     for c in &mut el.children {
         let XmlNode::Element(e) = c else { continue };
         if e.name == "a:off" {
@@ -268,6 +307,27 @@ pub fn drawing_of_clip(
     for (n, i) in objects.into_iter().enumerate() {
         let d = drawn.get(&bo_model::fingerprint(i));
         let from = d.and_then(|d| clipboard::read_canvas(d.package.as_ref()?));
+        if let Some(mut el) = d.and_then(|d| d.shape.clone()) {
+            let mut rels = Vec::new();
+            named_parts(&el, &mut rels);
+            let from = clipboard::Source {
+                bytes: &|n| source.bytes(n).map(|b| b.to_vec()),
+                rels: &|n| {
+                    if n == OWNER {
+                        rels.clone()
+                    } else {
+                        source.rels(n)
+                    }
+                },
+            };
+            lower(&mut el, y);
+            // Else its picture.
+            if canvas.add(el, OWNER, &from, true) {
+                wide = wide.max(i.width.0);
+                y += i.height.0;
+                continue;
+            }
+        }
         let (w, h) = d.map_or((i.width.0, i.height.0), |d| (d.width.0, d.height.0));
         if let Some(from) = from {
             let source = clipboard::Source {
@@ -305,6 +365,10 @@ pub fn drawing_of_clip(
         }
         wide = wide.max(w);
         y += h;
+    }
+    let mut id = 1;
+    for el in &mut canvas.items {
+        number(el, &mut id);
     }
     canvas.bounds = [0, 0, wide, y];
     canvas.package(source.theme().as_deref(), &doc.design.color_map)

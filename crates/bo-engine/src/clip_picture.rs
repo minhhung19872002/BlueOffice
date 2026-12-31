@@ -175,12 +175,19 @@ impl Engine {
                         bo_raster::render_layer(page, &lone.fonts, scale, &images).ok()
                     })
                     .and_then(|layer| layer.encode_png().ok());
+                // Shapes and groups of them have a form of their own there too.
+                let own = i.shape.is_some() || bo_model::diagram::is_group_name(&i.media);
+                let shape = own.then(|| {
+                    let media = |n: &str| doc.media.get(n).map(|b| b.to_vec());
+                    bo_docx::canvas_shape(&crate::doc_group::plain_text(doc, i), &media)
+                });
                 if let Some(png) = png {
                     let d = DrawnObject {
                         png: std::sync::Arc::new(png),
                         width: bo_model::Emu::from_pt(w),
                         height: bo_model::Emu::from_pt(h),
                         package: None,
+                        shape: shape.flatten(),
                     };
                     out.insert(bo_model::fingerprint(*i), d);
                 }

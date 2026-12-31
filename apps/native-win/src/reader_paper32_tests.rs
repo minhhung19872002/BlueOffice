@@ -46,7 +46,7 @@ pub(crate) fn pdf() -> Vec<u8> {
     out.into_bytes()
 }
 
-fn settings() -> PrintSettings {
+pub(crate) fn settings() -> PrintSettings {
     PrintSettings {
         printer: String::new(),
         copies: 1,

@@ -675,10 +675,21 @@ fn lies(c: &Chart) -> bool {
         .is_some_and(|p| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"))
 }
 
-/// Axis titles added to `c` since it had the titles `had` (under the plot, beside it) get the size
-/// of the chart's text, or 10 pt: a title without a size is 18 pt in every application.
+/// Size of a new axis title in hundredths of a point: 10 pt beside the 9 pt text of a new chart of a
+/// sheet or a document and 13.3 pt beside the 11.97 pt of a slide (read in new charts of all three
+/// reference applications), else that of the chart's text, or 10 pt.
+pub fn new_axis_title_size(c: &Chart) -> u32 {
+    match c.format.font_size {
+        None | Some(900) => 1_000,
+        Some(1_197) => 1_330,
+        Some(own) => own,
+    }
+}
+
+/// Axis titles added to `c` since it had the titles `had` (under the plot, beside it) get their
+/// size ([`new_axis_title_size`]): a title without one is 18 pt in every application.
 pub fn size_axis_titles(c: &mut Chart, had: (bool, bool)) {
-    let size = Some(c.format.font_size.unwrap_or(1_000));
+    let size = Some(new_axis_title_size(c));
     let (under, beside) = if lies(c) {
         (&mut c.axes.val, &mut c.axes.cat)
     } else {
@@ -1023,18 +1034,25 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
     let dor = usize::from(pt.data_on_rows && k > 1);
     let top = pt.location.first.row + pt.first_data_row;
     let left = pt.location.first.col + pt.first_data_col;
+    let values = crate::pivot::drill::values_level_of(pt);
     let label_col = |l: usize| {
         if pt.layout == bo_model::sheet::PivotLayout::Compact {
             pt.location.first.col
         } else {
-            pt.location.first.col + l as u32
+            // The value names have a column of their own.
+            let names = usize::from(values.is_some_and(|p| l >= p));
+            pt.location.first.col + (l + names) as u32
         }
     };
     // Categories: (sheet row, caption, value index) of the innermost lines.
     let mut cur: Vec<String> = vec![String::new(); r_fields];
     let mut cats: Vec<(u32, String, usize)> = Vec::new();
     // Lines with nothing below them: innermost items and collapsed ones.
-    let row_paths = crate::pivot::drill::paths(&pt.row_items);
+    let axis_paths = crate::pivot::drill::paths(&pt.row_items);
+    let (row_paths, row_values): (Vec<_>, Vec<_>) = axis_paths
+        .iter()
+        .map(|p| crate::pivot::drill::split_values(p, values))
+        .unzip();
     let plain = |i: usize| pt.row_items.get(i).is_some_and(|x| x.kind.is_empty());
     let own = |i: usize| crate::pivot::drill::depth(&row_paths[i], r_fields);
     for (i, it) in pt.row_items.iter().enumerate() {
@@ -1042,7 +1060,8 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
         let depth = own(i);
         if it.kind.is_empty() {
             if pt.layout == bo_model::sheet::PivotLayout::Compact {
-                if row_paths[i].len() <= r_fields && depth > 0 {
+                // Not on the line of a value name.
+                if values.is_none_or(|p| axis_paths[i].len() != p + 1) && depth > 0 {
                     let t = cell_text(wb, sheet, row, label_col(0));
                     if !t.is_empty() {
                         cur[depth - 1] = t;
@@ -1057,10 +1076,12 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
                 }
             }
         }
-        let full = row_paths[i].len() == r_fields + dor;
+        let full = axis_paths[i].len() == r_fields + dor;
         // A collapsed item without value lines of its own: no line below it goes deeper.
-        let closed =
-            dor == 0 && depth > 0 && depth < r_fields && !(plain(i + 1) && own(i + 1) > depth);
+        let closed = dor == usize::from(row_values[i].is_some())
+            && depth > 0
+            && depth < r_fields
+            && !(plain(i + 1) && own(i + 1) > depth);
         let leaf = it.kind.is_empty() && (full || closed);
         if leaf {
             let caption = if r_fields == 0 {
@@ -1068,11 +1089,7 @@ pub fn pivot_series(wb: &Workbook, sheet: usize, index: usize) -> Option<Vec<Cha
             } else {
                 cur[..depth].join(" / ")
             };
-            let vi = if dor == 1 {
-                it.items.last().copied().unwrap_or(0) as usize
-            } else {
-                0
-            };
+            let vi = row_values[i].unwrap_or(0) as usize;
             cats.push((row, caption, vi));
         }
     }
@@ -2625,6 +2642,9 @@ fn draw_body(
     // Each with its place across the plot, along which it is centred.
     let mut titles: Vec<(&str, f64, AxisTitle)> = Vec::new();
     let mut left = left0;
+    let bubble_side = look
+        .page
+        .then(|| (right - left0).min(bottom - top) + 2.0 * auto_layout::EDGE);
     if let Some(t) = chart.x_title.as_deref().filter(|t| !t.is_empty()) {
         let (size, th) = axis_title(under);
         titles.push((t, size, AxisTitle::Under(bottom - th, bottom)));
@@ -2685,6 +2705,7 @@ fn draw_body(
     });
     let mut under = chart.axes.clone();
     let mut tabled = look.clone();
+    tabled.bubble_side = bubble_side;
     let mut plot_bottom = bottom;
     if let Some(t) = &table {
         plot_bottom = t.plot_bottom;
@@ -3627,13 +3648,7 @@ fn draw_xy_plain(
             } else {
                 0.0
             };
-            // The table reaches as far beyond the plot whatever the numbers are.
-            let last = if axes.data_table {
-                0.76 * font
-            } else {
-                vals / 2.0
-            };
-            let right = r - last;
+            let right = r - vals / 2.0;
             let below = if val_labels { level } else { 0.0 };
             return (
                 (right - beside_labels(right - l, names, names_at)).max(look.plot_left),
@@ -4407,15 +4422,17 @@ fn draw_xy_plain(
                 }
             }
             // §21.2.2.20 bubbleChart: circles whose area (§21.2.2.193 sizeRepresents `w`: width)
-            // follows the size; the largest is 1.054 s / (10/3 + s) of the plot's smaller side across
-            // at the scale s (measured: .1376 at 50 %, .2434 at 100 %, .3956 at 200 %).
+            // follows the size; the largest is s / (10/3 + s) of the side it goes by across at the
+            // scale s: on a page [`Look::bubble_side`], else a little more than the plot's smaller one
+            // (measured: 46.8 pt at 50 %, 82.7 at 100 % and 134.4 at 200 % of 358.5 pt).
             ChartKind::Bubble => {
                 let max = ss
                     .iter()
                     .flat_map(|s| s.sizes.iter().flatten())
                     .fold(0.0_f64, |m, v| m.max(*v));
                 let k = f64::from(p.bubble_scale.unwrap_or(100).min(300)) / 100.0;
-                let rmax = pw.min(ph) * 0.527 * k / (10.0 / 3.0 + k);
+                let side = look.bubble_side.unwrap_or(1.054 * pw.min(ph));
+                let rmax = side * 0.5 * k / (10.0 / 3.0 + k);
                 for s in ss {
                     let xs = xs_of(s);
                     for (i, x) in xs.iter().enumerate() {
@@ -5334,9 +5351,9 @@ fn draw_pie(
     };
     // §21.2.2.65 explosion: slices pushed out by a share of the radius (the pie shrinks to fit).
     let ex = f64::from(s.explosion.min(400)) / 100.0;
-    let room = rings
-        .iter()
-        .fold(0.0_f64, |r, s| r.max(pie_room(s, hole > 0.0, look, font)));
+    let room = rings.iter().fold(0.0_f64, |m, s| {
+        m.max(pie_room(s, hole > 0.0, look, (r - l).min(b - t)))
+    });
     let inside =
         (0..s.vals.len()).any(|i| elements::labels_at(look.labels.as_ref(), s, i).is_some());
     let (rad, cy) = if look.classic && room == 0.0 {
@@ -5374,16 +5391,18 @@ fn draw_pie(
     out.append(&mut tags);
 }
 
-/// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut are
-/// (15.1 pt at 9 pt, 17.8 at 12 measured).
-fn pie_room(s: &Ser, hole: bool, look: &Look, font: f64) -> f64 {
+/// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut
+/// are: an eighth of the radius without them and 1.4 pt, whatever their size and what they say
+/// (measured: 94.6 pt are left of 109.7 and 157.0 of 181.05; 153.65 and 158.6 where our layout
+/// gives 177.2 and 182.95 without labels; letters of 9, 12, 18 and 9 pt). `across` is the smaller side of the room for the pie.
+fn pie_room(s: &Ser, hole: bool, look: &Look, across: f64) -> f64 {
     let labelled =
         |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());
     let outside = (0..s.vals.len()).filter_map(labelled).any(|pos| {
         pos == Some("outEnd") || !look.classic && (hole || matches!(pos, None | Some("bestFit")))
     });
     if outside {
-        0.9 * font + 7.0
+        across / 16.0 + 1.4
     } else {
         0.0
     }
@@ -5534,6 +5553,12 @@ fn ex_entries(
                     .collect()
             })
             .unwrap_or_default(),
+        // A funnel shows its first series only.
+        ChartKind::Funnel => ss
+            .iter()
+            .take(1)
+            .map(|s| (s.name.clone(), s.color))
+            .collect(),
         _ => ss.iter().map(|s| (s.name.clone(), s.color)).collect(),
     }
 }

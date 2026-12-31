@@ -36,6 +36,8 @@ pub struct Workbook {
     pub lost: BTreeSet<Lost>,
     /// Pivot tables, as the parts of an `.xlsx`.
     pub pivots: crate::Pivots,
+    /// Slicers and timelines of a `.xlsb`.
+    pub slicers: crate::Slicers,
     /// The workbooks its formulas read; `[1]` is the first.
     pub links: Vec<bo_model::sheet::ExternalLink>,
 }
@@ -65,11 +67,36 @@ pub enum Lost {
     Tables,
     /// Notes and comments.
     Notes,
+    /// Sparklines.
+    Sparklines,
+    /// Slicers.
+    Slicers,
+    /// Connections to other sources of data.
+    Connections,
     /// Sheets of Excel 4.0 macros.
     MacroSheets,
 }
 
 impl Lost {
+    /// Every kind.
+    pub const ALL: [Lost; 15] = [
+        Lost::ConditionalFormats,
+        Lost::Validation,
+        Lost::Filters,
+        Lost::Protection,
+        Lost::Pictures,
+        Lost::Charts,
+        Lost::Shapes,
+        Lost::Controls,
+        Lost::PivotTables,
+        Lost::Tables,
+        Lost::Notes,
+        Lost::Sparklines,
+        Lost::Slicers,
+        Lost::Connections,
+        Lost::MacroSheets,
+    ];
+
     /// Its name for the user interface.
     pub fn key(self) -> &'static str {
         match self {
@@ -84,6 +111,9 @@ impl Lost {
             Lost::PivotTables => "pivotTables",
             Lost::Tables => "tables",
             Lost::Notes => "notes",
+            Lost::Sparklines => "sparklines",
+            Lost::Slicers => "slicers",
+            Lost::Connections => "connections",
             Lost::MacroSheets => "macroSheets",
         }
     }

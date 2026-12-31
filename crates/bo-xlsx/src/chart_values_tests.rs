@@ -88,14 +88,13 @@ fn allowed(element: &str, group: &str, grouping: &str) -> Option<Allowed> {
         ]),
         "size" => Between(2.0, 72.0),
         "rotX" => Between(-90.0, 90.0),
-        "rotY" => Between(0.0, 360.0),
+        "rotY" | "firstSliceAng" => Between(0.0, 360.0),
         "hPercent" => Between(5.0, 500.0),
         "depthPercent" => Between(20.0, 2000.0),
         "perspective" => Between(0.0, 240.0),
         "gapWidth" | "gapDepth" => Between(0.0, 500.0),
         "overlap" => Between(-100.0, 100.0),
         "holeSize" => Between(1.0, 90.0),
-        "firstSliceAng" => Between(0.0, 360.0),
         "secondPieSize" => Between(5.0, 200.0),
         "bubbleScale" => Between(0.0, 300.0),
         "logBase" => Between(2.0, 1000.0),
@@ -339,7 +338,7 @@ fn chart(kind: &ChartKind, three_d: bool, w: &str, v: f64) -> Chart {
         },
         ..Chart::default()
     };
-    c.axes.view3d = three_d.then(|| View3D {
+    c.axes.view3d = three_d.then_some(View3D {
         rot_x: i,
         rot_y: n,
         depth_percent: n,

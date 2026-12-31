@@ -195,3 +195,94 @@ test('F1 helps, Shift+F4 searches on, Alt+= starts an equation', async ({ page }
   await page.keyboard.press('Control+Shift+Tab');
   await expect(page.getByTestId('outline-view')).toHaveCount(0);
 });
+
+test('the small toolbar over a shape menu opens the fill panel; the menu has no fill entry', async ({
+  page,
+}) => {
+  await openDeck(page, corpus('slide-shapes-presets.pptx'));
+  const overlay = page.getByTestId('slide-overlay');
+  const box = (await overlay.boundingBox())!;
+  const menu = page.getByTestId('context-menu-shape');
+  for (const [fx, fy] of [
+    [0.2, 0.3],
+    [0.3, 0.4],
+    [0.2, 0.5],
+    [0.4, 0.3],
+    [0.5, 0.5],
+  ] as const) {
+    await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy, { button: 'right' });
+    if (
+      await menu.waitFor({ timeout: 2000 }).then(
+        () => true,
+        () => false,
+      )
+    )
+      break;
+    await page.keyboard.press('Escape');
+  }
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('[data-menu-command="format.fill"]')).toHaveCount(0);
+  const bar = page.getByTestId('mini-toolbar');
+  await expect(bar).toBeVisible();
+  // Beside the menu, not on it.
+  await expect
+    .poll(async () => {
+      const [a, b] = [(await bar.boundingBox())!, (await menu.boundingBox())!];
+      return (
+        a.y + a.height <= b.y ||
+        b.y + b.height <= a.y ||
+        a.x + a.width <= b.x ||
+        b.x + b.width <= a.x
+      );
+    })
+    .toBe(true);
+  await page.getByTestId('mini-format.fillMenu').click();
+  await expect(menu).toHaveCount(0);
+  await expect(bar).toBeVisible();
+  await expect(page.locator('[data-bo-popover]').last()).toBeVisible();
+  // Escape: the panel, then nothing is left over.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+});
+
+test('Select All in the menu of the slides selects every slide', async ({ page }) => {
+  await openDeck(page, corpus('slide-shapes-presets.pptx'));
+  await page.getByTestId('thumb-1').click({ button: 'right' });
+  await page.locator('[data-menu-command="slide.selectAll"]').click();
+  await expect(page.locator('[data-selected="true"]')).toHaveCount(2);
+});
+
+test('a menu runs by its letters, pastes by pictures and finds commands', async ({ page }) => {
+  await openDeck(page, corpus('slide-shapes-presets.pptx'));
+  const box = (await page.getByTestId('slide-overlay').boundingBox())!;
+  const at = { x: box.x + box.width * 0.1, y: box.y + box.height * 0.23 };
+  const menu = page.getByTestId('context-menu-shape');
+  const open = () => page.mouse.click(at.x, at.y, { button: 'right' });
+  await open();
+  await expect(menu.locator('[data-menu-command="edit.copy"] u')).toHaveText(/c/i);
+  // The entries have the keys, not the field above them.
+  // Opened with the mouse none of them is chosen; the menu has the focus.
+  await expect(menu).toBeFocused();
+  await expect(menu.locator('[data-active]')).toHaveCount(0);
+  await page.keyboard.press('c');
+  await expect(menu).toHaveCount(0);
+  // The copy is offered as pictures in place of Paste.
+  await open();
+  await expect(menu.getByTestId('paste-options')).toBeVisible();
+  await expect(menu.locator('[data-menu-command="edit.paste"]')).toHaveCount(0);
+  await expect(menu.locator('[data-menu-command="paste.theme"]')).toBeVisible();
+  await page.keyboard.press('k');
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await open();
+  await page.getByTestId('menu-search').click();
+  await page.keyboard.type('select all');
+  const found = menu.locator('[data-menu-command="edit.selectAll"]');
+  await expect(found).toBeVisible();
+  await expect(menu.locator('[data-menu-command="edit.copy"]')).toHaveCount(0);
+  await found.click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(() => page.getByTestId('selection-box').count()).toBeGreaterThan(5);
+});

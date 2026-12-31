@@ -1,4 +1,4 @@
 windows: build --release -p bo-cli
-linux: test -p bo-sheet -p bo-xlsx -p bo-pdf -p bo-render --lib --no-fail-fast
-linux: test -p bo-engine --test chart_every_kind --test doc_charts --test chart_elements --test chart_design --no-fail-fast
+linux: test -p bo-sheet -p bo-xlsx -p bo-pdf -p bo-render --lib --no-fail-fast -- --nocapture
+linux: test -p bo-engine -p bo-cli --no-fail-fast -- --nocapture
 linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings

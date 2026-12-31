@@ -1434,7 +1434,15 @@ pub(super) fn draw(
             // Seen from above they stand nearer.
             let gap = if top_view { 0.45 * font } else { 0.9 * font };
             let (r, side) = if at_left {
-                ([x + gap, y - font, x + font * 14.0, y + font], Align::Left)
+                // On a page they do not leave the room inside the chart's edge.
+                let edge = r + auto_layout::MARGIN - auto_layout::EDGE;
+                let from = if look.page {
+                    let wide = text_width(label, &s.name, font);
+                    (x + gap).min((edge - wide).max(l))
+                } else {
+                    x + gap
+                };
+                ([from, y - font, from + font * 14.0, y + font], Align::Left)
             } else {
                 ([x - font * 14.0, y - font, x - gap, y + font], Align::Right)
             };
@@ -1543,7 +1551,7 @@ fn draw_pie(
         .chain(&tops)
         .flat_map(|s| s.faces.iter().flat_map(|f| f.pts.iter().copied()))
         .collect();
-    let room = super::pie_room(s, false, look, font);
+    let room = super::pie_room(s, false, look, (r - l).min(b - t));
     let area = [
         l + 6.4 + room,
         t + 2.0 + room,

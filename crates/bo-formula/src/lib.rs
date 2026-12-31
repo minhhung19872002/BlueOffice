@@ -37,12 +37,14 @@ mod input;
 mod intersect;
 mod lexer;
 mod lookupindex;
+mod moved;
 mod numfmt;
 mod parser;
 pub mod provider;
 mod rangeindex;
 pub mod reference;
 mod relocate;
+mod sheet_name;
 mod shift;
 mod simple;
 pub mod stat;
@@ -65,6 +67,7 @@ pub use functions::{calls_volatile, function_names, is_volatile_function, linear
 pub use input::localized_input;
 pub use intersect::{Ranges, Saved};
 pub use lookupindex::ExactIndex;
+pub use moved::LinesMoved;
 pub use numfmt::{format_number, format_text};
 pub use parser::{
     parse, parse_with, ParseError, ParseOptions, RefStyle, MAX_FORMULA_CHARS, MAX_NESTING,
@@ -72,10 +75,11 @@ pub use parser::{
 };
 pub use provider::{
     CellProvider, CubeCells, CubeMember, CubeSource, PivotAxisField, PivotInfo, PivotValueCell,
-    TableInfo, WebError, WebProvider,
+    StoredCells, TableInfo, WebError, WebProvider,
 };
 pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
 pub use relocate::{adjust_for_move, adjust_moved_formula, transpose_refs, MovedBlock, Transposed};
+pub use sheet_name::{needs_quotes, quote_sheet, quote_sheets};
 pub use shift::{
     adjust_for_band_change, adjust_for_change, adjust_for_row_set, offset_relative, RowSet,
     StructuralChange,

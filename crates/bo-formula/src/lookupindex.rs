@@ -47,18 +47,46 @@ fn key(v: &Value) -> Option<Key> {
 pub struct ExactIndex {
     /// Key → (first position, last position).
     map: FxHashMap<Key, (usize, usize)>,
+    /// The next position with the same key, `u32::MAX` after the last.
+    next: Vec<u32>,
 }
 
 impl ExactIndex {
     /// Index the values of a vector in order.
     pub fn build<'a>(values: impl IntoIterator<Item = &'a Value>) -> ExactIndex {
         let mut map: FxHashMap<Key, (usize, usize)> = FxHashMap::default();
+        let mut next: Vec<u32> = Vec::new();
+        // Most cells of a whole column are blank: their places need no look-up.
+        let mut empty: Option<(usize, usize)> = None;
         for (i, v) in values.into_iter().enumerate() {
-            if let Some(k) = key(v) {
-                map.entry(k).and_modify(|e| e.1 = i).or_insert((i, i));
+            next.push(u32::MAX);
+            if matches!(v, Value::Empty) {
+                if let Some((_, last)) = empty {
+                    next[last] = u32::try_from(i).unwrap_or(u32::MAX);
+                }
+                empty = Some((empty.map_or(i, |e| e.0), i));
+            } else if let Some(k) = key(v) {
+                map.entry(k)
+                    .and_modify(|e| {
+                        next[e.1] = u32::try_from(i).unwrap_or(u32::MAX);
+                        e.1 = i;
+                    })
+                    .or_insert((i, i));
             }
         }
-        ExactIndex { map }
+        if let Some(at) = empty {
+            map.insert(Key::Empty, at);
+        }
+        ExactIndex { map, next }
+    }
+
+    /// Positions of every key equal to `needle`, in order.
+    pub fn find_all(&self, needle: &Value) -> Vec<u32> {
+        let first = self.find(needle, false).and_then(|i| u32::try_from(i).ok());
+        std::iter::successors(first, |i| {
+            Some(self.next[*i as usize]).filter(|n| *n != u32::MAX)
+        })
+        .collect()
     }
 
     /// Position of the first (or last, when `reverse`) key equal to `needle`.
@@ -96,5 +124,8 @@ mod tests {
         assert_eq!(ix.find(&Value::Empty, false), Some(4));
         assert_eq!(ix.find(&Value::Number(0.0), false), Some(6));
         assert_eq!(ix.find(&Value::Text("1".into()), false), None);
+        assert_eq!(ix.find_all(&Value::Text("aBc".into())), [1, 5]);
+        assert_eq!(ix.find_all(&Value::Number(1.0)), [0]);
+        assert_eq!(ix.find_all(&Value::Number(7.0)), [] as [u32; 0]);
     }
 }

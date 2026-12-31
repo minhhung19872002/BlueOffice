@@ -257,6 +257,9 @@ pub(super) fn updated_spec(
         spec.field_filters = f;
     }
     if let Some(d) = settings.data_on_rows {
+        if spec.data_on_rows != d {
+            spec.data_position = None;
+        }
         spec.data_on_rows = d;
     }
     if let Some(s) = settings.style {

@@ -66,6 +66,7 @@ impl TStyleDraft {
         TableStyleParts {
             name: name.to_owned(),
             pivot: false,
+            pivot_only: false,
             elements: TABLE_ELEMENTS
                 .iter()
                 .zip(&self.formats)

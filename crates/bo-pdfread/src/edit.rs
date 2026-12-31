@@ -117,6 +117,8 @@ pub(crate) struct EditState {
     pub edits: u32,
     /// Edits before the last save.
     pub counted: u32,
+    /// Steps so far that took something out for good.
+    purges: u32,
     /// Content streams made by editing a page (one per page, already wrapped in `q … Q`).
     pub own_streams: HashSet<ObjectId>,
     /// Character encoders of fonts by font object (`None`: text cannot be encoded).
@@ -143,8 +145,6 @@ pub(crate) struct EditState {
     pub cut: HashSet<ObjectId>,
     /// What changed since a window asked which pages it has to draw again (`redraw37`).
     pub moved: redraw37::Moved,
-    /// Page contents swapped out by `hide_text`.
-    pub hidden_text: Option<crate::convert::HiddenText>,
     /// Whether a signature locks the document (`seal32`; `None`: not looked at yet).
     seal: Option<bool>,
     /// An edit of a locked document was taken back.
@@ -283,6 +283,7 @@ impl PdfDocument {
         if let Some(step) = self.edit.open.as_mut() {
             step.structural = true;
             step.for_good = true;
+            self.edit.purges += 1;
         }
     }
 
@@ -1005,6 +1006,12 @@ impl PdfDocument {
         self.edit.counted + self.edit.edits
     }
 
+    /// How often something was taken out for good (redacted, hidden data removed): a copy made
+    /// before the last time still has it.
+    pub fn purge_count(&self) -> u32 {
+        self.edit.purges
+    }
+
     /// Whether the file was encrypted (it is written back with the same security handler).
     pub fn is_encrypted(&self) -> bool {
         self.doc.is_encrypted()
@@ -1073,7 +1080,7 @@ impl PdfDocument {
 
     /// The document to write, when all of its file could be read: what is missing would be
     /// missing from the new file too.
-    fn sound_doc(&self) -> Result<Document, String> {
+    pub(crate) fn sound_doc(&self) -> Result<Document, String> {
         let mut d = self.clean_doc();
         if self.old_thumbs() {
             self.drop_thumbs(&mut d);

@@ -1,0 +1,23 @@
+[package]
+name = "bo-pdfconv"
+description = "PDF pages to editable Office files: paragraphs, tables, columns, headers and footers, pictures (.docx, .xlsx, .pptx)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bo-opc.workspace = true
+bo-pdfread = { path = "../bo-pdfread" }
+bo-pptx = { path = "../bo-pptx" }
+bo-raster.workspace = true
+bo-render.workspace = true
+bo-text.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+lopdf = { version = "0.42", default-features = false }
+zip.workspace = true
+
+[lints]
+workspace = true

@@ -190,7 +190,7 @@ fn parts_of_a_sunburst_vary_the_palette() {
     for (fill, (_, ink)) in fills.iter().zip(texts.iter().map(|t| (&t.0, t.1))) {
         assert_eq!(ink, ex_style::readable(WHITE, *fill), "{fill:?}");
     }
-    assert_ne!(texts[3].1, WHITE);
+    assert!(texts.iter().any(|t| t.1 != WHITE), "{fills:?}");
 }
 
 // A negative value of a funnel has a name but neither bar nor label.

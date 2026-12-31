@@ -117,6 +117,10 @@ fn lines_are_as_wide_as_the_first_line_of_the_theme() {
             "{grid:?}"
         );
         assert_eq!(widths(&cmds, default_color(None, 0)), [3.0 * thin]);
+        // Minor gridlines are lighter, not thinner.
+        c.axes.val.minor_grid = true;
+        let minor = widths(&drawn(&c, emu).0, Rgba(0xBC, 0xBC, 0xBC, 255));
+        assert!(minor.len() > 5 && minor.iter().all(|w| *w == thin));
         let (cmds, _) = drawn(&chart("radar", 1), emu);
         assert_eq!(widths(&cmds, default_color(None, 0)), [3.0 * thin]);
         let rings = widths(&cmds, black);
@@ -207,6 +211,11 @@ fn an_axis_title_without_a_size_is_18_points() {
     assert_eq!(c.axes.cat.title_size, Some(800));
     size_axis_titles(&mut c, (true, true));
     assert_eq!(c.axes.val.title_size, Some(1_400));
+    // Those of new charts are larger than their labels.
+    for (text, want) in [(None, 1_000), (Some(900), 1_000), (Some(1_197), 1_330)] {
+        c.format.font_size = text;
+        assert_eq!(new_axis_title_size(&c), want);
+    }
 }
 
 #[test]

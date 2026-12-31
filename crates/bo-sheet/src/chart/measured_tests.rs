@@ -236,6 +236,32 @@ fn extended_charts_stand_as_measured() {
     near(&[middle(&texts, "100%").1], &[33.4], 1.5);
 }
 
+/// Five series in PowerPoint: the columns of a histogram and a Pareto chart side by side, a fifth of
+/// one apart, together as wide as the slot; a line for each series.
+#[test]
+fn series_of_a_histogram_and_a_pareto_chart_stand_side_by_side() {
+    let color = |i| default_color(None, i);
+    let cats = ["1", "2", "3", "4", "5"];
+    let rows: [&[f64]; 3] = [
+        &[120.0, 90.0, 150.0, 75.0, 110.0],
+        &[44.0, 48.0, 52.0, 42.0, 46.0],
+        &[55.0, 58.0, 57.0, 49.0, 61.0],
+    ];
+    for (kind, lines) in [("histogram", 0), ("pareto", 3)] {
+        let mut c = chart(kind, &cats, &rows);
+        c.legend = None;
+        let (cmds, _) = drawn(&c);
+        let first = |i| shapes(&cmds, color(i))[0];
+        let [a, b, d] = [first(0), first(1), first(2)];
+        let wide = a[2] - a[0];
+        near(&[b[0] - a[0], d[0] - b[0]], &[1.2 * wide, 1.2 * wide], 0.3);
+        let next = shapes(&cmds, color(0))[1];
+        near(&[next[0] - a[0]], &[3.4 * wide], 0.3);
+        let thick = |c: &&Command| matches!(c, Command::Path { stroke: Some(s), .. } if (s.width - 2.25).abs() < 0.01);
+        assert_eq!(cmds.iter().filter(thick).count(), lines, "{kind}");
+    }
+}
+
 /// The largest first, clockwise from the top: branch 2, branch 3, branch 1.
 #[test]
 fn trees_are_drawn_from_the_largest() {
@@ -529,7 +555,7 @@ fn stacked_area_slabs_stand_where_measured() {
     }
 }
 
-/// The largest bubble of a chart is a quarter of the plot's shorter side across, the others by area;
+/// The largest bubble of a chart is a quarter of the plot's shorter side or a little more across, the others by area;
 /// the axes make room for them (values −2 – 12, x 0 – 3.5).
 #[test]
 fn bubbles_have_the_measured_size_and_room() {
@@ -1418,6 +1444,57 @@ fn a_data_table_stands_where_measured() {
         _ => None,
     });
     near(&turned.unwrap(), &[19.5, 59.9], 1.5);
+}
+
+/// Charts of a slide, 640 × 426.67 pt with a legend below: the largest bubble goes by the area with the
+/// titles of the axes, not by the plot, and the room for the labels of a pie by its radius, not by
+/// their size (both read in the reference app).
+#[test]
+fn bubbles_and_labelled_pies_of_a_slide_have_the_measured_size() {
+    let across = |c: &Chart| {
+        let mut out = Vec::new();
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            c,
+            640.0,
+            426.67,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |_, _, _, _, _, _| {},
+            &mut out,
+        );
+        shapes(&out, default_color(None, 0))
+            .into_iter()
+            .map(|b| b[3] - b[1])
+            .fold(0.0, f64::max)
+    };
+    let mut c = chart("bubble", &["1", "2", "3"], &[&[120.0, 90.0, 150.0]]);
+    c.legend = Some("b".into());
+    c.format.font_size = Some(1197);
+    c.format.title_size = Some(1862);
+    c.plots[0].series[0].sizes = vec![Some(44.0), Some(48.0), Some(52.0)];
+    (c.x_title, c.y_title) = (Some("X".into()), Some("Y".into()));
+    (c.axes.cat.title_size, c.axes.val.title_size) = (Some(1197), Some(1197));
+    for (scale, want) in [(50, 46.8), (100, 82.7), (200, 134.4)] {
+        c.plots[0].bubble_scale = Some(scale);
+        near(&[across(&c)], &[want], 0.6);
+    }
+    // One slice, so that the height is the diameter.
+    let mut c = chart("pie", &["A"], &[&[1.0]]);
+    c.legend = Some("b".into());
+    c.format.title_size = Some(1862);
+    c.format.font_size = Some(1197);
+    near(&[across(&c)], &[362.1], 0.6);
+    for (size, want) in [(900, 317.2), (1197, 314.0), (1800, 307.3)] {
+        c.format.font_size = Some(size);
+        c.format.data_labels = Some(bo_model::chart_style::DataLabels {
+            value: true,
+            ..bo_model::chart_style::DataLabels::default()
+        });
+        near(&[across(&c)], &[want], 0.6);
+    }
 }
 
 /// Bubbles are as large as their cells say when the file remembers none of the sizes: the radii go

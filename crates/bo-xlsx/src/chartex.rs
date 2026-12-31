@@ -643,9 +643,16 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
     };
     let map_opts = chart.map.clone().unwrap_or_default();
     for (i, s) in series.iter().enumerate() {
+        // These show one series; without @hidden the reference presentation app draws the others
+        // over it.
+        let one = matches!(
+            kind,
+            ChartKind::Waterfall | ChartKind::Treemap | ChartKind::Sunburst | ChartKind::Funnel
+        );
+        let hidden = if one && i > 0 { " hidden=\"1\"" } else { "" };
         let _ = write!(
             out,
-            "<cx:series layoutId=\"{layout}\" uniqueId=\"{{B1E50FF3-0000-4000-8000-{i:012X}}}\">"
+            "<cx:series layoutId=\"{layout}\"{hidden} uniqueId=\"{{B1E50FF3-0000-4000-8000-{i:012X}}}\">"
         );
         if let Some(n) = s.name.as_deref().filter(|n| !n.is_empty()) {
             text_data(&mut out, "tx", n);
@@ -750,9 +757,11 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         }
         out.push_str("</cx:series>");
         if kind == ChartKind::Pareto {
+            // @ownerIdx counts the series of the lines too.
+            let owner = 2 * i;
             let _ = write!(
                 out,
-                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{i}\" uniqueId=\"{{B1E50FF4-0000-4000-8000-{i:012X}}}\"><cx:axisId val=\"2\"/></cx:series>"
+                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{owner}\" uniqueId=\"{{B1E50FF4-0000-4000-8000-{i:012X}}}\"><cx:axisId val=\"2\"/></cx:series>"
             );
         }
     }
@@ -910,6 +919,37 @@ mod tests {
             ]
         );
         assert_eq!(tree_nodes(&[]), []);
+    }
+
+    #[test]
+    fn series_that_are_not_shown_say_so() {
+        for (kind, hidden) in [
+            (ChartKind::Waterfall, 2),
+            (ChartKind::Treemap, 2),
+            (ChartKind::Sunburst, 2),
+            (ChartKind::Funnel, 2),
+            (ChartKind::Histogram, 0),
+            (ChartKind::Pareto, 0),
+        ] {
+            let c = Chart {
+                plots: vec![ChartPlot {
+                    kind: kind.clone(),
+                    series: vec![ChartSeries::default(); 3],
+                    ..ChartPlot::default()
+                }],
+                ..Chart::default()
+            };
+            let xml = chartex_space_xml(&c);
+            assert_eq!(xml.matches(" hidden=\"1\"").count(), hidden, "{kind:?}");
+            // The line of a series names it by its place among all of them.
+            let owners: Vec<&str> = xml.split("ownerIdx=\"").skip(1).map(|p| &p[..1]).collect();
+            let want: &[&str] = if kind == ChartKind::Pareto {
+                &["0", "2", "4"]
+            } else {
+                &[]
+            };
+            assert_eq!(owners, want);
+        }
     }
 
     #[test]

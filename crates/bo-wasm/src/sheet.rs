@@ -164,11 +164,12 @@ impl WasmSheet {
         ))
     }
 
-    /// Size `[width, height]` of the used area of `sheet`, for the scrollbars.
+    /// Size `[width, height, more]` of the used area of `sheet`, for the scrollbars; `more` is 1
+    /// while rows below the window are not fitted to their content yet: ask again.
     #[wasm_bindgen(js_name = contentSize)]
     pub fn content_size(&mut self, sheet: usize) -> Result<Vec<f64>, JsError> {
-        let (w, h) = self.inner.content_size(sheet).map_err(err)?;
-        Ok(vec![w, h])
+        let (w, h, more) = self.inner.content_step(sheet).map_err(err)?;
+        Ok(vec![w, h, f64::from(u8::from(more))])
     }
 
     /// Formula-bar details of the cell at (`row`, `col`), 0-based: address, input and display text as JSON.

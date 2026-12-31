@@ -131,6 +131,17 @@ fn write_nv(nv: &NonVisual, name: &str, default_cnv: &str) -> XmlElement {
     El::new(name).child(cnv).child(drawing).child(nvpr).done()
 }
 
+/// The element has no attributes but declarations of the namespaces every part this crate writes
+/// declares at its root (some writers repeat them on the elements).
+fn is_plain(el: &XmlElement) -> bool {
+    el.attrs.iter().all(|(k, v)| match k.as_str() {
+        "xmlns:a" => v == crate::write::NS_A,
+        "xmlns:r" => v == crate::write::NS_R,
+        "xmlns:p" => v == crate::write::NS_P,
+        _ => false,
+    })
+}
+
 /// Parse one shape-tree element.
 pub fn parse_node(el: &XmlElement) -> ShapeNode {
     match el.name.as_str() {
@@ -153,7 +164,7 @@ pub fn parse_node(el: &XmlElement) -> ShapeNode {
             ShapeNode::Shape(Box::new(s))
         }
         // §19.3.1.37 pic
-        "p:pic" if el.attrs.is_empty() => {
+        "p:pic" if is_plain(el) => {
             let mut p = Picture::default();
             p.extra = walk(el, PIC, |c| {
                 match c.name.as_str() {
@@ -168,13 +179,13 @@ pub fn parse_node(el: &XmlElement) -> ShapeNode {
             ShapeNode::Picture(Box::new(p))
         }
         // §19.3.1.22 grpSp
-        "p:grpSp" if el.attrs.is_empty() => {
+        "p:grpSp" if is_plain(el) => {
             let mut g = GroupShape::default();
             g.extra = walk_tree(el, &mut g.nv, &mut g.props, &mut g.children);
             ShapeNode::Group(Box::new(g))
         }
         // §19.3.1.19 cxnSp
-        "p:cxnSp" if el.attrs.is_empty() => {
+        "p:cxnSp" if is_plain(el) => {
             let mut c = Connector::default();
             c.extra = walk(el, CXN, |x| {
                 match x.name.as_str() {
@@ -188,7 +199,7 @@ pub fn parse_node(el: &XmlElement) -> ShapeNode {
             ShapeNode::Connector(Box::new(c))
         }
         // §19.3.1.21 graphicFrame
-        "p:graphicFrame" if el.attrs.is_empty() => {
+        "p:graphicFrame" if is_plain(el) => {
             let mut f = GraphicFrame {
                 nv: NonVisual::default(),
                 xfrm: bo_model::slide::Xfrm::default(),
@@ -208,7 +219,7 @@ pub fn parse_node(el: &XmlElement) -> ShapeNode {
                             ok = false;
                             return false;
                         };
-                        if c.elements().count() != 1 || !c.attrs.is_empty() {
+                        if c.elements().count() != 1 || !is_plain(c) {
                             ok = false;
                         }
                         f.uri = gd.attr("uri").unwrap_or_default().to_owned();
@@ -573,6 +584,23 @@ pub fn visit<'a>(nodes: &'a [ShapeNode], f: &mut impl FnMut(&'a ShapeNode)) {
 mod tests {
     use super::*;
     use bo_drawingml::dom::{canonical, parse};
+
+    #[test]
+    fn repeated_namespace_declarations_do_not_hide_a_shape() {
+        let (a, r, p) = (crate::write::NS_A, crate::write::NS_R, crate::write::NS_P);
+        let pic = format!(
+            r#"<p:pic xmlns:p="{p}"><p:nvPicPr><p:cNvPr id="4" name="P"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip xmlns:a="{a}" xmlns:r="{r}" r:embed="rId4"/></p:blipFill><p:spPr/></p:pic>"#
+        );
+        let frame = format!(
+            r#"<p:graphicFrame xmlns:p="{p}"><p:nvGraphicFramePr><p:cNvPr id="5" name="D"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm/><a:graphic xmlns:a="{a}"><a:graphicData uri="u"><x/></a:graphicData></a:graphic></p:graphicFrame>"#
+        );
+        let node = |x: &str| parse_node(&bo_drawingml::dom::parse(x.as_bytes(), "t").unwrap());
+        assert!(matches!(node(&pic), ShapeNode::Picture(_)));
+        assert!(matches!(node(&frame), ShapeNode::Frame(_)));
+        // Another meaning of the prefix is kept as it is.
+        let other = pic.replace(p, "urn:other");
+        assert!(matches!(node(&other), ShapeNode::Other(_)));
+    }
 
     #[test]
     fn shape_tree_roundtrip() {

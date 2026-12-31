@@ -167,6 +167,7 @@ impl Plot {
         out.title = Some(self.title.clone());
         out.x_title = Some(self.x_title.clone());
         out.y_title = Some(self.y_title.clone());
+        chart::size_axis_titles(&mut out, (false, false));
         out
     }
 }

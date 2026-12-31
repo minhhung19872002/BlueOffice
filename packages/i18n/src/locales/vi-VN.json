@@ -5438,7 +5438,6 @@
       "moderate": "Vừa (trên dưới 2,54 cm, hai bên 1,91 cm)",
       "wide": "Rộng",
       "mirrored": "Đối xứng (trong 3,18 cm, ngoài 2,54 cm)",
-      "last": "Lần tuỳ chỉnh gần nhất (trên {{top}}, dưới {{bottom}}, trái {{left}}, phải {{right}})",
       "custom": "Tuỳ chỉnh"
     },
     "nd30Hint": "Nghị định 30/2020/NĐ-CP: lề trên 20–25 mm, dưới 20–25 mm, trái 30–35 mm, phải 15–20 mm.",
@@ -7648,55 +7647,17 @@
   "layout": {
     "ok": "Áp dụng",
     "cancel": "Hủy",
-    "applyTo": "Áp dụng cho",
+    "applyTo": "Áp dụng cho:",
     "thisSection": "Section này",
     "wholeDocument": "Mọi section",
     "forward": "Từ con trỏ đến hết",
-    "columns": {
-      "title": "Chia cột văn bản",
-      "presets": "Mẫu nhanh",
-      "one": "Một cột",
-      "two": "Hai cột đều",
-      "three": "Ba cột đều",
-      "left": "Cột trái hẹp",
-      "right": "Cột phải hẹp",
-      "count": "Số cột",
-      "equal": "Các cột rộng bằng nhau",
-      "separator": "Kẻ đường giữa các cột",
-      "column": "Cột {{n}}",
-      "width": "Độ rộng",
-      "space": "Khoảng cách sau",
-      "gap": "Khoảng cách giữa các cột",
-      "preview": "Phác thảo bố cục"
-    },
-    "lineNumbers": {
-      "title": "Đánh số các dòng",
-      "mode": "Cách đánh số",
-      "none": "Tắt",
-      "continuous": "Liên tục cả tài liệu",
-      "newPage": "Bắt đầu lại mỗi trang",
-      "newSection": "Bắt đầu lại mỗi section",
-      "start": "Số đầu tiên",
-      "countBy": "Hiện cách mỗi",
-      "distance": "Cách chữ",
-      "auto": "Tự động",
-      "suppress": "Bỏ qua đoạn hiện tại"
-    },
     "hyphenation": {
       "manualTitle": "Ngắt từ thủ công",
       "at": "Ngắt từ tại:",
       "after": "Ngắt sau “{{part}}”",
       "yes": "Có",
       "no": "Không",
-      "done": "Đã ngắt từ xong.",
-      "title": "Ngắt từ",
-      "auto": "Tự động ngắt từ dài ở cuối dòng",
-      "noCaps": "Giữ nguyên các từ viết hoa",
-      "zone": "Chỉ ngắt khi khoảng trống cuối dòng tối thiểu",
-      "limit": "Số dòng ngắt từ liên tiếp tối đa",
-      "noLimit": "Không giới hạn",
-      "suppress": "Không ngắt từ trong đoạn hiện tại",
-      "note": "Chỉ ngắt từ tiếng Anh; văn bản tiếng Việt xuống dòng tại dấu cách."
+      "done": "Đã ngắt từ xong."
     },
     "textDirection": {
       "title": "Hướng chữ của trang",
@@ -21890,7 +21851,10 @@
       "en-US": "Ngôn ngữ hiển thị: tiếng Anh",
       "vi-VN": "Ngôn ngữ hiển thị: tiếng Việt"
     },
-    "liveAccessibility": "Luôn kiểm tra khi soạn thảo"
+    "liveAccessibility": "Luôn kiểm tra khi soạn thảo",
+    "lastMargins": "Thiết đặt tuỳ chỉnh gần nhất",
+    "marginsHint": "Trên: {{top}}\tDưới: {{bottom}}\nTrái: {{left}}\tPhải: {{right}}",
+    "marginsFacing": "Trên: {{top}}\tDưới: {{bottom}}\nTrong: {{left}}\tNgoài: {{right}}"
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",
@@ -23360,6 +23324,45 @@
       "goPrevious": "T&rước",
       "goNext": "&Sau",
       "goTo": "Đi &tới"
+    },
+    "columns": {
+      "title": "Cột",
+      "presets": "Bố trí sẵn",
+      "one": "&Một",
+      "two": "&Hai",
+      "three": "&Ba",
+      "left": "&Trái",
+      "right": "&Phải",
+      "count": "&Số cột:",
+      "separator": "Đường &kẻ giữa",
+      "widths": "Độ rộng và khoảng cách",
+      "number": "Cột:",
+      "width": "Độ rộng:",
+      "spacing": "Khoảng cách:",
+      "widthOf": "Độ rộng cột {{n}}",
+      "spacingOf": "Khoảng cách sau cột {{n}}",
+      "equal": "Các cột &rộng bằng nhau"
+    },
+    "lineNumbers": {
+      "title": "Số dòng",
+      "add": "&Thêm số dòng",
+      "start": "&Bắt đầu từ:",
+      "fromText": "&Cách chữ:",
+      "auto": "Tự động",
+      "countBy": "Cách &mỗi:",
+      "numbering": "Đánh số",
+      "newPage": "Bắt đầu lại mỗi t&rang",
+      "newSection": "Bắt đầu lại mỗi &phần",
+      "continuous": "&Liên tục"
+    },
+    "hyphenation": {
+      "title": "Ngắt từ",
+      "auto": "&Tự động ngắt từ trong tài liệu",
+      "caps": "Ngắt cả từ viết &HOA",
+      "zone": "&Vùng ngắt từ:",
+      "limit": "&Giới hạn số dòng ngắt liên tiếp:",
+      "noLimit": "Không giới hạn",
+      "manual": "Th&ủ công…"
     }
   },
   "pdfRound27": {

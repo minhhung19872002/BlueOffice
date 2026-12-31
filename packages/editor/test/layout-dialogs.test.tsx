@@ -91,6 +91,8 @@ describe('ColumnsDialog', () => {
     wrap(<ColumnsDialog run={run} language="en-US" onClose={() => {}} />);
     fireEvent.click(await screen.findByTestId('columns-preset-right'));
     expect(screen.getByTestId('columns-col-1')).toBeTruthy();
+    expect(screen.queryByTestId('columns-col-2')).toBeNull();
+    expect((screen.getByTestId('columns-width-2') as HTMLInputElement).disabled).toBe(true);
     // 1 inch for the first column.
     fireEvent.change(screen.getByTestId('columns-width-0'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('columns-ok'));
@@ -100,6 +102,24 @@ describe('ColumnsDialog', () => {
       scope: 'section',
       columns: { count: 2, widths: [{ width: 1440 }, { width: 2880 }] },
     });
+  });
+});
+
+describe('ColumnsDialog › equal columns', () => {
+  it('a width leaves the rest of the text to the gaps', async () => {
+    const { run, sent } = engine({
+      ...STATE,
+      columns: { ...equalColumns(2, 720, TW), widths: [] },
+    });
+    wrap(<ColumnsDialog run={run} language="en-US" onClose={() => {}} />);
+    const width = (await screen.findByTestId('columns-width-0')) as HTMLInputElement;
+    expect(width.value).toBe('3"');
+    expect((screen.getByTestId('columns-width-1') as HTMLInputElement).disabled).toBe(true);
+    fireEvent.change(width, { target: { value: '2.5' } });
+    fireEvent.click(screen.getByTestId('columns-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // 6.5 − 2 × 2.5 inch.
+    expect(sent[0]).toMatchObject({ columns: { count: 2, space: 2160, widths: [] } });
   });
 });
 
@@ -115,7 +135,7 @@ describe('LineNumbersDialog', () => {
     });
   });
 
-  it('reads the current numbering and skips the paragraph', async () => {
+  it('reads the current numbering and changes how it starts again', async () => {
     const { run, sent } = engine({
       ...STATE,
       lineNumbers: { countBy: 2, start: 9, distance: 283, restart: 'newSection' },
@@ -123,20 +143,28 @@ describe('LineNumbersDialog', () => {
     wrap(<LineNumbersDialog run={run} language="en-US" onClose={() => {}} />);
     const start = (await screen.findByTestId('line-numbers-start')) as HTMLInputElement;
     await waitFor(() => expect(start.value).toBe('10'));
-    fireEvent.change(screen.getByTestId('line-numbers-mode'), {
-      target: { value: 'continuous' },
-    });
-    fireEvent.click(screen.getByTestId('line-numbers-suppress'));
+    fireEvent.click(screen.getByTestId('line-numbers-continuous'));
     fireEvent.click(screen.getByTestId('line-numbers-ok'));
-    await waitFor(() => expect(sent).toHaveLength(2));
+    await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({
       cmd: 'setLineNumbering',
       scope: 'section',
       numbering: { countBy: 2, start: 9, distance: 283, restart: 'continuous' },
     });
-    expect(sent[1]).toEqual({
-      cmd: 'formatParagraph',
-      format: { kind: 'suppressLineNumbers', on: true },
+  });
+
+  it('Add line numbering turns it on; no distance is Auto', async () => {
+    const { run, sent } = engine();
+    wrap(<LineNumbersDialog run={run} language="en-US" onClose={() => {}} />);
+    const gap = (await screen.findByTestId('line-numbers-distance')) as HTMLInputElement;
+    expect(gap.disabled).toBe(true);
+    expect(gap.placeholder).toBe('Auto');
+    fireEvent.click(screen.getByTestId('line-numbers-on'));
+    fireEvent.change(gap, { target: { value: '0' } });
+    fireEvent.click(screen.getByTestId('line-numbers-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      numbering: { countBy: 1, start: 0, distance: null, restart: 'newPage' },
     });
   });
 });
@@ -144,10 +172,13 @@ describe('LineNumbersDialog', () => {
 describe('HyphenationDialog', () => {
   it('turns automatic hyphenation on with a limit', async () => {
     const { run, sent } = engine();
-    wrap(<HyphenationDialog run={run} language="en-US" onClose={() => {}} />);
+    const onManual = vi.fn();
+    wrap(<HyphenationDialog run={run} language="en-US" onManual={onManual} onClose={() => {}} />);
     fireEvent.click(await screen.findByTestId('hyphenation-auto'));
     fireEvent.click(screen.getByTestId('hyphenation-caps'));
     fireEvent.change(screen.getByTestId('hyphenation-limit'), { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('hyphenation-manual'));
+    expect(onManual).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('hyphenation-ok'));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({

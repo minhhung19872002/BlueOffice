@@ -608,6 +608,15 @@ pub struct SectionState {
     pub columns: u16,
     /// Space between columns.
     pub column_space: i32,
+    /// Widths of the first two columns when each has its own (§17.6.3 col).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column_widths: Option<[i32; 2]>,
+    /// §17.6.8 lnNumType restart: how lines are numbered, `None` when they are not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_numbers: Option<bo_model::LineNumberRestart>,
+    /// §17.15.1.10 autoHyphenation (document setting).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_hyphenation: bool,
     /// §17.10.6 titlePg: different first page header/footer.
     pub title_page: bool,
     /// §17.15.1.35 evenAndOddHeaders (document setting).

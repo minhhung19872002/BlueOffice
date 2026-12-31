@@ -5438,7 +5438,6 @@
       "moderate": "Moderate (1 in top and bottom, 0.75 in sides)",
       "wide": "Wide",
       "mirrored": "Mirrored (1.25 in inside, 1 in outside)",
-      "last": "Last Custom Setting (top {{top}}, bottom {{bottom}}, left {{left}}, right {{right}})",
       "custom": "Custom"
     },
     "nd30Hint": "Decree 30/2020/NĐ-CP: top 20–25 mm, bottom 20–25 mm, left 30–35 mm, right 15–20 mm.",
@@ -7648,55 +7647,17 @@
   "layout": {
     "ok": "Apply",
     "cancel": "Cancel",
-    "applyTo": "Use for",
+    "applyTo": "Apply to:",
     "thisSection": "This section",
-    "wholeDocument": "All sections",
-    "forward": "From the cursor to the end",
-    "columns": {
-      "title": "Text columns",
-      "presets": "Quick layouts",
-      "one": "Single",
-      "two": "Two equal",
-      "three": "Three equal",
-      "left": "Narrow left",
-      "right": "Narrow right",
-      "count": "How many columns",
-      "equal": "Keep columns the same width",
-      "separator": "Rule between columns",
-      "column": "Column {{n}}",
-      "width": "Width",
-      "space": "Gap after",
-      "gap": "Gap between columns",
-      "preview": "Layout sketch"
-    },
-    "lineNumbers": {
-      "title": "Numbering of lines",
-      "mode": "Numbering",
-      "none": "Off",
-      "continuous": "Run through the document",
-      "newPage": "Start again on each page",
-      "newSection": "Start again in each section",
-      "start": "First number",
-      "countBy": "Show every",
-      "distance": "Gap from the text",
-      "auto": "Automatic",
-      "suppress": "Skip the current paragraph"
-    },
+    "wholeDocument": "Whole document",
+    "forward": "This point forward",
     "hyphenation": {
       "manualTitle": "Manual Hyphenation",
       "at": "Hyphenate at:",
       "after": "Break after “{{part}}”",
       "yes": "Yes",
       "no": "No",
-      "done": "Hyphenation is complete.",
-      "title": "Word breaking",
-      "auto": "Break long words at line ends automatically",
-      "noCaps": "Leave words in capitals whole",
-      "zone": "Break only when the line-end gap is at least",
-      "limit": "Most broken lines in a row",
-      "noLimit": "Any number",
-      "suppress": "Never break words in the current paragraph",
-      "note": "Only English words are broken; Vietnamese text wraps at spaces."
+      "done": "Hyphenation is complete."
     },
     "textDirection": {
       "title": "Page text direction",
@@ -20245,21 +20206,21 @@
     }
   },
   "breaks": {
-    "pageHeading": "Page breaks",
-    "sectionHeading": "Section breaks",
+    "pageHeading": "Page Breaks",
+    "sectionHeading": "Section Breaks",
     "page": "Page",
     "pageHint": "Start the next text on a new page.",
     "column": "Column",
     "columnHint": "Continue the text at the top of the next column.",
-    "textWrapping": "Text wrapping",
+    "textWrapping": "Text Wrapping",
     "textWrappingHint": "Continue the text on the next line of the same paragraph.",
-    "nextPage": "Next page",
+    "nextPage": "Next Page",
     "nextPageHint": "Start a new section on the next page.",
     "continuous": "Continuous",
     "continuousHint": "Start a new section on the same page.",
-    "evenPage": "Even page",
+    "evenPage": "Even Page",
     "evenPageHint": "Start a new section on the next even page.",
-    "oddPage": "Odd page",
+    "oddPage": "Odd Page",
     "oddPageHint": "Start a new section on the next odd page."
   },
   "cellDirection": {
@@ -21890,7 +21851,10 @@
       "en-US": "Display Language: English",
       "vi-VN": "Display Language: Vietnamese"
     },
-    "liveAccessibility": "Keep the Checker Running While I Work"
+    "liveAccessibility": "Keep the Checker Running While I Work",
+    "lastMargins": "Last Custom Setting",
+    "marginsHint": "Top: {{top}}\tBottom: {{bottom}}\nLeft: {{left}}\tRight: {{right}}",
+    "marginsFacing": "Top: {{top}}\tBottom: {{bottom}}\nInside: {{left}}\tOutside: {{right}}"
   },
   "sheetConnections": {
     "title": "Existing Connections",
@@ -23360,6 +23324,45 @@
       "goPrevious": "Previou&s",
       "goNext": "Nex&t",
       "goTo": "Go &To"
+    },
+    "columns": {
+      "title": "Columns",
+      "presets": "Presets",
+      "one": "&One",
+      "two": "T&wo",
+      "three": "&Three",
+      "left": "&Left",
+      "right": "&Right",
+      "count": "&Number of columns:",
+      "separator": "Line &between",
+      "widths": "Width and spacing",
+      "number": "Col #:",
+      "width": "Width:",
+      "spacing": "Spacing:",
+      "widthOf": "Width of column {{n}}",
+      "spacingOf": "Spacing after column {{n}}",
+      "equal": "&Equal column width"
+    },
+    "lineNumbers": {
+      "title": "Line Numbers",
+      "add": "Add &line numbering",
+      "start": "Start &at:",
+      "fromText": "From &text:",
+      "auto": "Auto",
+      "countBy": "Count &by:",
+      "numbering": "Numbering",
+      "newPage": "Restart each &page",
+      "newSection": "Restart each &section",
+      "continuous": "&Continuous"
+    },
+    "hyphenation": {
+      "title": "Hyphenation",
+      "auto": "&Automatically hyphenate document",
+      "caps": "Hyphenate words in &CAPS",
+      "zone": "Hyphenation &zone:",
+      "limit": "&Limit consecutive hyphens to:",
+      "noLimit": "No limit",
+      "manual": "&Manual…"
     }
   },
   "pdfRound27": {

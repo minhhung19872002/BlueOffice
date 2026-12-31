@@ -164,3 +164,45 @@ test('right click on a tracked change, a comment, whole rows and a closed header
   await page.keyboard.press('Shift+F10');
   await expect(page.getByTestId('context-menu-text')).toBeVisible();
 });
+
+test('Layout: menus with pictures and measures, Columns and Hyphenation', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('One');
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await page.getByTestId('layout.marginsMenu-menu').click();
+  const wide = page.locator('[data-command="layout.margins.wide"]').last();
+  await expect(wide).toContainText('Left: 2"');
+  await expect(wide.locator('svg')).toBeVisible();
+  await expect(page.locator('[data-command="layout.margins.last"]')).toHaveCount(0);
+  await wide.click();
+  await page.getByTestId('layout.marginsMenu-menu').click();
+  await expect(wide).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('layout.columnsMenu-menu').click();
+  await page.locator('[data-command="layout.columns"]').last().click();
+  const dialog = page.getByTestId('columns-dialog');
+  await expect(dialog.getByTestId('columns-width-0')).toBeVisible();
+  // The preview stands beside the table, clear of the presets.
+  const right = (await dialog.getByTestId('columns-preset-right').boundingBox())!;
+  const preview = (await dialog.getByTestId('columns-preview').boundingBox())!;
+  expect(preview.y).toBeGreaterThan(right.y + right.height);
+  await dialog.getByTestId('columns-preset-left').check();
+  await dialog.getByTestId('columns-ok').click();
+  await page.getByTestId('layout.columnsMenu-menu').click();
+  await expect(page.locator('[data-command="layout.columns.left"]').last()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByTestId('layout.hyphenationMenu-menu').click();
+  await page.locator('[data-command="layout.hyphenation.auto"]').last().click();
+  await page.getByTestId('layout.hyphenationMenu-menu').click();
+  await expect(page.locator('[data-command="layout.hyphenation.auto"]').last()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});

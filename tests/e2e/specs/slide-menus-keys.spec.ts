@@ -281,7 +281,7 @@ test('a menu runs by its letters, pastes by pictures and finds commands', async 
     await open();
     await expect(menu).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await menu.getByTestId('menu-search').click();
+  await page.getByTestId('menu-search').click();
   await page.keyboard.type('select all');
   const found = menu.locator('[data-menu-command="edit.selectAll"]');
   await expect(found).toBeVisible();

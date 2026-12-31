@@ -583,7 +583,8 @@
 .menuHint {
   display: block;
   max-width: 280px;
-  white-space: normal;
+  white-space: pre-wrap;
+  tab-size: 84px;
   font-size: 0.92em;
   color: var(--bo-text-secondary, inherit);
 }
@@ -596,6 +597,52 @@
 /* A row without an icon lines its name up with the others. */
 .menuList:has(.menuItem .icon) .button.menuItem:not(:has(.icon)) {
   padding-inline-start: 32px;
+}
+
+/* The choice in force has a tick where the others have room for one. */
+.menuList .button.menuItem[aria-pressed]:not(:has(.icon, .menuPicture))::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 11px;
+  margin: -3px 5px 0;
+  border: solid transparent;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(42deg);
+}
+.menuList .button.menuItem[aria-pressed='true']:not(:has(.icon, .menuPicture))::before {
+  border-color: currentcolor;
+}
+.menuList:has(.menuItem[aria-pressed]:not(:has(.icon, .menuPicture)))
+  .button.menuItem:not([aria-pressed], :has(.icon)) {
+  padding-inline-start: 32px;
+}
+
+/* Choices with a picture: a long list scrolls over its last command. */
+.menuList:has(.menuPicture) {
+  max-height: min(560px, 75vh);
+  overflow-y: auto;
+}
+.menuList:has(.menuPicture) .button.menuItem {
+  flex-shrink: 0;
+}
+.menuList:has(.menuPicture) .button.menuItem:last-child:not(:has(.menuPicture)) {
+  position: sticky;
+  bottom: 0;
+  background: var(--bo-surface);
+}
+.menuPicture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 48px;
+}
+.menuPicture + span {
+  font-weight: 600;
+}
+.menuPicture + span > .menuHint {
+  font-weight: 400;
 }
 
 .menuItem .icon svg {

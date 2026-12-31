@@ -9463,7 +9463,12 @@ function EditorInner({
               <ManualHyphenDialog run={runCommand} query={queryCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'hyphenation' && (
-              <HyphenationDialog run={runCommand} language={state.language} onClose={closeDialog} />
+              <HyphenationDialog
+                run={runCommand}
+                language={state.language}
+                onManual={() => store.setState({ dialog: 'manualHyphen' })}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'pageNumbers' && (
               <PageNumberDialog run={runCommand} onClose={closeDialog} />

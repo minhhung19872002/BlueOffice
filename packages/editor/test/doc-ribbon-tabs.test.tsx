@@ -189,6 +189,37 @@ describe('Layout › Page Setup menus', () => {
     });
   });
 
+  it('margins: the name on one line, the measures under it, a picture beside them', () => {
+    const { c } = context();
+    const tab = layout(c);
+    expect(find(tab, 'layout.margins.normal')).toMatchObject({
+      label: 'Normal',
+      description: 'Top: 1"\tBottom: 1"\nLeft: 1"\tRight: 1"',
+    });
+    expect(find(tab, 'layout.margins.mirrored').description).toContain('Inside: 1.25"');
+    expect(find(tab, 'layout.margins.wide').picture).toBeTruthy();
+    expect(find(tab, 'layout.size.letter')).toMatchObject({
+      label: 'Letter',
+      description: '8.5" × 11"',
+    });
+  });
+
+  it('the columns, line numbers and hyphenation in force are checked', () => {
+    const now = (section: object) => {
+      const tab = layout(context(section).c);
+      return ['columns.one', 'columns.two', 'columns.left', 'lineNumbers.none']
+        .concat('lineNumbers.newPage', 'hyphenation.none', 'hyphenation.auto')
+        .filter((id) => find(tab, `layout.${id}`).checked);
+    };
+    expect(now({})).toEqual(['columns.one', 'lineNumbers.none', 'hyphenation.none']);
+    expect(now({ columns: 2, lineNumbers: 'newPage', autoHyphenation: true })).toEqual([
+      'columns.two',
+      'lineNumbers.newPage',
+      'hyphenation.auto',
+    ]);
+    expect(now({ columns: 2, columnWidths: [2880, 5760] })[0]).toBe('columns.left');
+  });
+
   it('paper size keeps the orientation', () => {
     const { c, sent } = context({ width: 16838, height: 11906 });
     const tab = layout(c);

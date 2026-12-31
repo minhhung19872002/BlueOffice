@@ -102,6 +102,7 @@ impl VLine {
 /// Text of a page by lines, in content order.
 pub(crate) fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
     let mut out: Vec<VLine> = Vec::new();
+    let rules = RuledLines::of(objs);
     for l in crate::text_lines(objs) {
         let Some((full, origin)) = l.ids.first().and_then(|&i| run_frame(&objs[i].rec)) else {
             continue;
@@ -117,6 +118,12 @@ pub(crate) fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
                 && (origin.1 - v.baseline).abs() < 0.2 * em
                 && gap > -0.3 * em
                 && gap < 1.5 * em
+                && !rules.between_words(
+                    v.bbox[2],
+                    l.bbox[0],
+                    f32::midpoint(l.bbox[1], l.bbox[3]),
+                    em,
+                )
             {
                 if gap > 0.2 * em && !v.text.ends_with(' ') && !l.text.starts_with(' ') {
                     v.text.push(' ');
@@ -260,9 +267,14 @@ const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 /// Group the text of a page into paragraph blocks (content order).
 pub fn text_blocks(objs: &[PageObject]) -> Vec<TextBlock> {
     let mut groups: Vec<Vec<VLine>> = Vec::new();
+    let rules = RuledLines::of(objs);
+    let parted = |g: &[VLine], n: &VLine| {
+        g.last()
+            .is_some_and(|l| rules.between_texts(l.bbox, n.bbox, n.size.max(1.0)))
+    };
     for v in visual_lines(objs) {
         match groups.last_mut() {
-            Some(g) if continues(g, &v) => g.push(v),
+            Some(g) if continues(g, &v) && !parted(g, &v) => g.push(v),
             _ => groups.push(vec![v]),
         }
     }

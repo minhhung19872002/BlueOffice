@@ -14,6 +14,7 @@
 use crate::interp::{invert, mul, TextState, M};
 use crate::objects::{deleted_run, matrix, show_operator, text_object, ObjectKind, PageObject};
 use crate::paragraph::{text_blocks, BlockEdit, TextBlock};
+use crate::rules41::RuledLines;
 use crate::PdfDocument;
 
 /// What follows a paragraph being edited.
@@ -116,7 +117,7 @@ impl Push {
 }
 
 /// Indices of the objects of `objs` that follow a paragraph with box `bbox` and font size
-/// `size` in `mode`; with `cells` only those in the same table cell.
+/// `size` in `mode`; with `cells` only those up to the next ruled line.
 fn followers_of(
     objs: &[PageObject],
     bbox: [f32; 4],
@@ -142,12 +143,14 @@ fn followers_of(
                 .collect();
             below.sort_by(|a, b| a.bbox[1].total_cmp(&b.bbox[1]));
             let mut bottom = bbox[3];
+            let rules = RuledLines::of(objs);
             let mut out = Vec::new();
             for b in below {
                 if b.bbox[1] - bottom > 2.0 * size.max(b.font_size) {
                     break;
                 }
-                if cells && cell_ends(objs, bbox, (bottom, b.bbox)) {
+                let above = [bbox[0], bbox[1], bbox[2], bottom];
+                if cells && rules.between_texts(above, b.bbox, b.font_size.max(1.0)) {
                     break;
                 }
                 bottom = bottom.max(b.bbox[3]);
@@ -157,29 +160,6 @@ fn followers_of(
             out
         }
     }
-}
-
-/// Whether a line of a table lies between `above.0` (the bottom of what is above) and the
-/// paragraph with box `above.1`: a line across `bbox` with an upright one beside the text.
-fn cell_ends(objs: &[PageObject], bbox: [f32; 4], above: (f32, [f32; 4])) -> bool {
-    let (bottom, b) = above;
-    let paths = || objs.iter().filter(|o| o.kind == ObjectKind::Path);
-    let slack = 0.4 * (b[3] - b[1]);
-    let across = paths().any(|o| {
-        let r = o.bbox;
-        let y = f32::midpoint(r[1], r[3]);
-        r[3] - r[1] < 3.0
-            && r[0] <= bbox[0] + 1.0
-            && r[2] >= bbox[2] - 1.0
-            && y > bottom - slack
-            && y < b[1] + slack
-    });
-    let mid = f32::midpoint(b[1], b[3]);
-    across
-        && paths().any(|o| {
-            let r = o.bbox;
-            r[2] - r[0] < 3.0 && r[1] <= mid && r[3] >= mid && r[3] - r[1] > 5.0
-        })
 }
 
 /// What is drawn for a paragraph and has to stay with it (round 40; the reference editor leaves
@@ -204,7 +184,7 @@ fn marks_of(objs: &[PageObject], b: [f32; 4], size: f32) -> impl Iterator<Item =
 /// Box of the paragraphs above a paragraph with box `bbox` in the same column, each ending
 /// within two lines of the one below it (the start of the reference editor's box).
 fn leaders_box(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Option<[f32; 4]> {
-    leaders(objs, bbox, size)
+    leaders(objs, bbox, size, true)
         .iter()
         .map(|b| b.bbox)
         .reduce(|a, b| {
@@ -219,7 +199,7 @@ fn leaders_box(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Option<[f32; 4
 
 /// The paragraphs around one with box `bbox`: those of its box before it and right after it.
 fn column_of(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
-    let mut out = leaders(objs, bbox, size);
+    let mut out = leaders(objs, bbox, size, false);
     let ids = followers_of(objs, bbox, size, PushMode::Box, false);
     out.extend(
         text_blocks(objs)
@@ -229,7 +209,8 @@ fn column_of(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
     out
 }
 
-fn leaders(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
+fn leaders(objs: &[PageObject], bbox: [f32; 4], size: f32, cells: bool) -> Vec<TextBlock> {
+    let rules = RuledLines::of(objs);
     let mut above: Vec<_> = text_blocks(objs)
         .into_iter()
         .filter(|b| b.bbox[3] <= bbox[1] + 0.25 * size)
@@ -240,6 +221,10 @@ fn leaders(objs: &[PageObject], bbox: [f32; 4], size: f32) -> Vec<TextBlock> {
     let mut out = Vec::new();
     for b in above {
         if top - b.bbox[3] > 2.0 * size.max(b.font_size) {
+            break;
+        }
+        let below = [bbox[0], top, bbox[2], bbox[3]];
+        if cells && rules.between_texts(b.bbox, below, b.font_size.max(1.0)) {
             break;
         }
         top = top.min(b.bbox[1]);

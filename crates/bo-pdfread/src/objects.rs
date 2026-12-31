@@ -77,6 +77,8 @@ pub struct PageObject {
     pub color: [u8; 3],
     /// Its box without the clips around it (`clip31`).
     pub(crate) whole: [f32; 4],
+    /// The straight lines a path draws (`rules41`).
+    pub(crate) rules: Vec<[f32; 4]>,
     pub(crate) rec: Recorded,
 }
 
@@ -188,6 +190,7 @@ fn letters_of(o: &PageObject) -> (String, Vec<[f32; 4]>) {
 pub fn text_lines(objs: &[PageObject]) -> Vec<TextLine> {
     let mut out: Vec<TextLine> = Vec::new();
     let mut last: Option<(usize, Vec<u8>, f32, [u8; 3])> = None;
+    let rules = crate::rules41::RuledLines::of(objs);
     for (i, o) in objs.iter().enumerate() {
         let Some(ts) = o.rec.text.as_ref().filter(|_| o.kind == ObjectKind::Text) else {
             last = None;
@@ -205,7 +208,11 @@ pub fn text_lines(objs: &[PageObject]) -> Vec<TextLine> {
                 let same = *f == key.0 && (s - key.1).abs() < 0.01 && *c == key.2;
                 let base = (line.bbox[3] - o.bbox[3]).abs() < 0.25 * em;
                 let gap = o.bbox[0] - line.bbox[2];
-                same && base && gap > -0.3 * em && gap < 1.2 * em
+                let mid = f32::midpoint(o.bbox[1], o.bbox[3]);
+                same && base
+                    && gap > -0.3 * em
+                    && gap < 1.2 * em
+                    && !rules.between_words(line.bbox[2], o.bbox[0], mid, em)
             }
             _ => false,
         };
@@ -617,6 +624,11 @@ impl PdfDocument {
                 font_size,
                 color,
                 whole: bbox,
+                rules: if rec.kind == ObjectKind::Path {
+                    crate::rules41::lines_of(cmds)
+                } else {
+                    Vec::new()
+                },
                 rec,
             };
             crate::clip31::take_in(content, &mut o);

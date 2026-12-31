@@ -76,7 +76,7 @@ pub(crate) struct Multi28 {
     pub out: Output28,
     /// The list `out` was chosen for.
     out_for: Option<Dlg28>,
-    job: Option<Job28<Done>>,
+    pub(crate) job: Option<Job28<Done>>,
     /// A portfolio being put together.
     folio: Option<Job28<Folio>>,
 }

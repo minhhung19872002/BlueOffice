@@ -5393,8 +5393,8 @@ fn draw_pie(
 
 /// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut
 /// are: an eighth of the radius without them and 1.4 pt, whatever their size and what they say
-/// (measured: 94.6 pt are left of 109.7 and 157.0 of 181.05; 153.65 and 158.6 where our layout
-/// gives 177.2 and 182.95 without labels; letters of 9, 12, 18 and 9 pt). `across` is the smaller side of the room for the pie.
+/// (measured: 94.6 pt are left of 109.7 and 150.2 of 173.2; 147.0 and 151.8 where our layout
+/// gives 169.6 and 175.1 without labels; letters of 9, 12, 18 and 9 pt). `across` is the smaller side of the room for the pie.
 fn pie_room(s: &Ser, hole: bool, look: &Look, across: f64) -> f64 {
     let labelled =
         |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());

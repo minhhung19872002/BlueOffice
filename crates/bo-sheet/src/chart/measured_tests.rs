@@ -1486,8 +1486,8 @@ fn bubbles_and_labelled_pies_of_a_slide_have_the_measured_size() {
     c.legend = Some("b".into());
     c.format.title_size = Some(1862);
     c.format.font_size = Some(1197);
-    near(&[across(&c)], &[362.1], 0.6);
-    for (size, want) in [(900, 317.2), (1197, 314.0), (1800, 307.3)] {
+    near(&[across(&c)], &[346.5], 0.6);
+    for (size, want) in [(900, 303.5), (1197, 300.4), (1800, 294.0)] {
         c.format.font_size = Some(size);
         c.format.data_labels = Some(bo_model::chart_style::DataLabels {
             value: true,

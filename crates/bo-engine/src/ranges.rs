@@ -223,7 +223,7 @@ impl Engine {
             let layout = self.layout.document();
             r.rects = all
                 .iter()
-                .flat_map(|s| nav::selection_rects(layout, *s))
+                .flat_map(|s| nav::shown_rects(layout, *s))
                 .collect();
             r.text_ranges = all;
         }

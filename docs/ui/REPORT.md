@@ -1896,3 +1896,4 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
    nhỏ không bao giờ áp cho số. Chữ của số không kern (48 số, 4 phông), chữ ghép (`w14:ligatures`) thì có.
    Canh số (§17.9.7 lvlJc, 252 số, như nhau ở chế độ 14 và 15): canh phải thì số kết thúc ở thụt lề dòng đầu, canh giữa thì có tâm ở đó, dấu cách
    sau số (`suff` space) được tính vào bề rộng; tab sau số được dừng ngay ở thụt lề trái mà số vừa chạm. Đoạn phải sang trái chưa đo.
+   Dấu cách sau số lấy phông Arial khi cấp không nêu phông, dù số ở phông nào (84 số).

@@ -1727,7 +1727,33 @@ fn layout_uncached(
             pieces.extend(label_pieces(label, rtl, si, &styles, fonts));
         }
         match suffix.as_str() {
-            "space" => pieces.extend(label_pieces(" ", rtl, si, &styles, fonts)),
+            "space" => {
+                // In Arial when the level names no font, whatever the font of the number, on
+                // the line of the number (measured, layout round 20: 84 numbers).
+                let own = [
+                    &lrp.font,
+                    &lrp.font_h_ansi,
+                    &lrp.theme_ascii,
+                    &lrp.theme_h_ansi,
+                ];
+                let named = own.iter().any(|f| f.is_some());
+                let of_space = if named || label.is_empty() {
+                    si
+                } else {
+                    let rp = RunProps {
+                        font: Some("Arial".into()),
+                        font_h_ansi: None,
+                        theme_ascii: None,
+                        theme_h_ansi: None,
+                        ..of_label(lrp)
+                    };
+                    let mut st = run_style(doc, fonts, &rp).ok_or(LayoutError::NoFonts)?;
+                    st.label = true;
+                    push_style(&mut styles, st)
+                };
+                let space = label_pieces(" ", rtl, of_space, &styles, fonts);
+                pieces.extend(space.into_iter().map(|p| Piece { style: si, ..p }));
+            }
             "nothing" => {}
             _ => pieces.push(Piece {
                 level: u8::from(rtl),
@@ -1744,7 +1770,8 @@ fn layout_uncached(
         };
         if part > 0.0 {
             let own = pieces.iter().filter(|p| p.kind != Kind::Tab);
-            let slack = if pieces.last().is_some_and(|p| p.kind == Kind::Tab) {
+            let tab = pieces.last().is_some_and(|p| p.kind == Kind::Tab);
+            let slack = if tab && first == 0.0 && part > 0.5 {
                 0.02
             } else {
                 0.0
@@ -3357,7 +3384,13 @@ fn next_stop(t: &TabCtx<'_>, x: f32) -> (f32, TabAlign) {
             best = Some((h, TabAlign::Left));
         }
     }
-    best.unwrap_or_else(|| (((x / t.default).floor() + 1.0) * t.default, TabAlign::Left))
+    // A stop the text reaches but for rounding is behind it, as with the stops above.
+    best.unwrap_or_else(|| {
+        (
+            (((x + 0.01) / t.default).floor() + 1.0) * t.default,
+            TabAlign::Left,
+        )
+    })
 }
 
 /// A stop that aligns text to its left, set past the right margin (see [`next_stop`]).

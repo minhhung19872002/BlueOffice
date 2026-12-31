@@ -33,6 +33,8 @@ struct Draft {
     glyphs: Vec<GlyphPos>,
     link: Option<String>,
     fx: Option<Arc<crate::charfx::TextFx>>,
+    slant: bool,
+    leader: Option<f32>,
 }
 
 impl Draft {
@@ -51,6 +53,8 @@ impl Draft {
             glyphs: self.glyphs.into(),
             link: self.link,
             fx: self.fx,
+            slant: self.slant,
+            leader: self.leader,
         }
     }
 }
@@ -1188,6 +1192,8 @@ fn math_object(
                 .into(),
             link: None,
             fx: None,
+            slant: false,
+            leader: None,
         })
         .collect();
     let items = b
@@ -2630,6 +2636,7 @@ fn layout_uncached(
                 }
                 // The hyphen of a broken line is drawn on its own, without the lines of its word.
                 let hyphen = hyphen_at == Some(s0 + i);
+                let slant = st.slants(fonts, p.face);
                 if let Some(last) = frags.last_mut().filter(|_| !hyphen) {
                     let same = last.face == p.face
                         && last.size == st.size
@@ -2639,6 +2646,8 @@ fn layout_uncached(
                         && last.double_strike == st.double_strike
                         && last.link == st.link
                         && last.fx == st.fx
+                        && last.slant == slant
+                        && last.leader.is_none()
                         && (last.x + last.width - x0).abs() < 0.001
                         && last.glyphs.iter().all(|g| (g.y - st.shift).abs() < 1e-4)
                         && glyphs.iter().all(|g| (g.y - st.shift).abs() < 1e-4);
@@ -2673,6 +2682,8 @@ fn layout_uncached(
                     glyphs,
                     link: st.link.clone(),
                     fx: st.fx.clone(),
+                    slant,
+                    leader: None,
                 });
             }
         }
@@ -3536,6 +3547,8 @@ fn leader_fragment(
         glyphs,
         link: None,
         fx: None,
+        slant: false,
+        leader: Some(start - x0),
     })
 }
 

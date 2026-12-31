@@ -955,13 +955,13 @@ Two</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
             });
             all.collect::<Vec<_>>()
         };
-        assert!(cut(">", false).is_empty());
+        assert_eq!(cut(">", false), [[0.0; 4]; 0]);
         assert_eq!(cut(">", true), [[0.0, 4.0, 60.0, 28.0]]);
         // Turned text: 3 pt before the first line and after the last, 4 - 3 pt at the ends.
         assert_eq!(cut(r#"vert="vert270">"#, true), [[1.0, 3.0, 34.0, 54.0]]);
         let [_, y, w, h] = cut(r#"wrap="none">"#, true)[0];
         assert!((y, h) == (4.0, 28.0) && w > 10_000.0);
-        assert!(cut("><a:spAutoFit/>", true).is_empty());
+        assert_eq!(cut("><a:spAutoFit/>", true), [[0.0; 4]; 0]);
     }
 
     #[test]

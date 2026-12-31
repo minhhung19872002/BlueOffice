@@ -1913,3 +1913,13 @@ chính bản đối chiếu ghi), đo trước khi sửa gì: 96,13 % dòng cùn
    khi chưa bị đẩy (dọc); hàng nào chạm hình thì xuống dưới hình, kể cả hàng phía trên, chữ quanh bảng chảy quanh hình. Hình không bao chỉ lấy gốc
    ngang của cột. Từ chế độ 15 thuộc tính này không có tác dụng và hình có chữ chảy quanh không lên quá mép trên của ô.
    Chưa đo: bảng lồng, bảng nổi, bảng trong đầu trang.
+13. **Đường kẻ trên chú thích** (§17.11.23 separator, 9 kiểu × 2 chế độ, khi có và không có tên trong settings): là một đoạn thường, tính đủ khoảng
+   trước, sau, giãn dòng và cỡ chữ mà tệp ghi cho nó. Trước đây ta luôn lấy khoảng trước của kiểu Normal nên trang mất tới một dòng khi tệp ghi 0.
+   Settings không nêu tên nó (§17.11.9) thì bản đối chiếu dùng một dòng đơn không khoảng cách.
+14. **Chữ sang trang mới gặp hình neo ở đoạn phía dưới**: chảy quanh hình, cả đoạn sang nguyên lẫn phần dòng còn lại; trước đây chữ đè lên hình.
+15. **Dấu dẫn của tab** (§17.3.1.37 leader, 238 dòng, 5 phông, cả trong ô bảng; chấm, gạch, gạch dưới): dấu đứng ở bội của một bước tính từ mép trái
+   trang, bước là bề rộng dấu làm tròn tới 1/600 inch ở cỡ chữ cũng làm tròn như vậy, nên các dòng thẳng cột nhau. Chưa có: `middleDot` (đang vẽ như dấu chấm).
+16. **Chữ nghiêng của phông không có bản nghiêng** (Tahoma, phần lớn phông Đông Á): nghiêng 1/3 quanh đường chân chữ, bề rộng không đổi.
+
+Bộ mới thứ tám chưa từng dùng để sửa (16 tệp do chính bản đối chiếu ghi, kiểu thông báo hành chính, 4.162 dòng): 97,07 % dòng khớp cả chữ lẫn trang,
+16/16 tệp đúng số trang trước khi sửa mục 13–16.

@@ -89,6 +89,8 @@ pub struct RunStyle {
     pub hint_east_asia: bool,
     /// Complex script run (§17.3.2.7 cs / §17.3.2.30 rtl).
     pub complex: bool,
+    /// §17.3.2.16 i: a face without an italic design is slanted ([`Self::slants`]).
+    pub italic: bool,
     /// Pair kerning applies (§17.3.2.19 kern: font size ≥ the threshold).
     pub kern: bool,
     /// Effective glyph size (after super/subscript scaling).
@@ -207,6 +209,13 @@ fn small_caps_size(size: f32) -> f32 {
     ((size * 0.8 * 2.0).round() / 2.0).max(0.5)
 }
 
+impl RunStyle {
+    /// Italic text drawn with `face`, which has no italic design.
+    pub fn slants(&self, fonts: &FontManager, face: FaceId) -> bool {
+        self.italic && !fonts.info(face).italic
+    }
+}
+
 /// Turn effective run properties into a layout style.
 pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Option<RunStyle> {
     let (bold, italic) = (rp.bold.unwrap_or(false), rp.italic.unwrap_or(false));
@@ -257,6 +266,7 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
         faces,
         hint_east_asia: rp.font_hint.as_deref() == Some("eastAsia"),
         complex: rp.complex.unwrap_or(false) || rp.rtl.unwrap_or(false),
+        italic,
         kern,
         size,
         shift,

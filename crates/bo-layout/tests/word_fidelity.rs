@@ -1276,7 +1276,7 @@ fn a_merged_cell_centres_its_content_over_all_its_rows() {
 /// Roman 14 pt with 6 pt before reserves 22.1 pt, not a fixed 12 pt).
 #[test]
 fn the_footnote_separator_takes_the_normal_paragraph_spacing() {
-    let body_lines = |before: i32| {
+    let body_lines = |before: i32, own: Option<(i32, i32)>| {
         let mut blocks = Vec::new();
         let mut r = Run::text("reference", RunProps::default());
         r.content.push(RunContent::FootnoteRef(1));
@@ -1294,6 +1294,16 @@ fn the_footnote_separator_takes_the_normal_paragraph_spacing() {
         }
         let mut d = doc(blocks);
         d.default_para.space_before = Some(Twips(before));
+        // The paragraph the file has for it counts instead (18 files measured).
+        d.note_separator = own.map(|(before, after)| {
+            let props = ParaProps {
+                space_before: Some(Twips(before)),
+                space_after: Some(Twips(after)),
+                line_spacing: Some(SINGLE),
+                ..ParaProps::default()
+            };
+            Paragraph::new(props, Vec::new())
+        });
         d.footnotes.insert(1, vec![para("The note.", 0, 0, SINGLE)]);
         let l = run(&d);
         l.pages[0]
@@ -1302,8 +1312,12 @@ fn the_footnote_separator_takes_the_normal_paragraph_spacing() {
             .filter(|x| matches!(x.source, LineSource::Body(_)))
             .count()
     };
-    let plain = body_lines(0);
-    assert!(body_lines(480) < plain, "{plain}");
+    let plain = body_lines(0, None);
+    let spaced = body_lines(480, None);
+    assert!(spaced < plain, "{plain}");
+    assert_eq!(body_lines(480, Some((0, 0))), plain);
+    assert_eq!(body_lines(0, Some((480, 0))), spaced);
+    assert_eq!(body_lines(0, Some((0, 480))), spaced);
 }
 
 /// §17.6.11 pgMar top / header: the body starts at the top margin, or below the header when

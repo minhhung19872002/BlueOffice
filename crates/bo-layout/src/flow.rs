@@ -1826,6 +1826,11 @@ impl Flow {
             .any(|z| z.y1 > y0 + EPS && z.y0 < y1 - EPS && z.x1 > x0 && z.x0 < x1)
     }
 
+    /// Whether text from here on in this column meets an object it flows around.
+    fn objects_ahead(&self) -> bool {
+        self.beside_object(self.y, f32::MAX)
+    }
+
     /// The wrap areas of pictures placed above their paragraphs on the current page.
     fn seed_back_floats(&mut self) {
         let page = self.pages.len().saturating_sub(1);
@@ -3253,7 +3258,9 @@ impl Flow {
                     self.next_room();
                     // Nothing of it stands beside the pictures it was wrapped around: the
                     // whole paragraph is laid out for the place it starts in (measured,
-                    // layout round 17).
+                    // layout round 17). So it is where an object anchored further down stands
+                    // at the top of the new page (layout round 20).
+                    let wrapped = wrapped || self.objects_ahead();
                     if let Some(p) = src.filter(|_| i == 0 && wrapped && first.floats.is_empty()) {
                         let again =
                             rewrap_para(ctx, p, first, self.col_w(), &self.zones_here(0.0))?;
@@ -3329,8 +3336,8 @@ impl Flow {
                     let cur = owned.as_ref().unwrap_or(first);
                     let from: f32 = cur.lines[..i].iter().map(|b| b.h).sum();
                     let same = (self.col_w() - part_w).abs() <= 0.01;
-                    if let Some(p) = src.filter(|_| same && around.iter().any(|z| z.bottom > from))
-                    {
+                    let beside = around.iter().any(|z| z.bottom > from) || self.objects_ahead();
+                    if let Some(p) = src.filter(|_| same && beside) {
                         let mut zones: Vec<WrapZone> = around
                             .iter()
                             .filter(|z| z.top < from - 0.01)
@@ -5219,19 +5226,22 @@ fn is_mark_only(pb: &ParaBlock, src: Option<&Paragraph>) -> bool {
 /// before, single line, no space after (the paragraph it writes for the separator) — and
 /// draws the rule a quarter of the text ascent above the baseline (measured black-box,
 /// docs/ui/REPORT.md "Dàn trang vòng 3": Times New Roman 14 pt with 6 pt before reserves
-/// 22.1 pt, Calibri 11 pt 13.4 pt).
+/// 22.1 pt, Calibri 11 pt 13.4 pt). A file's own separator paragraph counts with all its
+/// spacing and its font size (layout round 20, 18 files).
 pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32, f32), LayoutError> {
     if ctx.doc.footnotes.is_empty() && ctx.doc.endnotes.is_empty() {
         return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0, 0.0));
     }
-    let p = Paragraph::new(
-        bo_model::ParaProps {
-            space_after: Some(Twips(0)),
-            line_spacing: Some(bo_model::LineSpacing::Auto(240)),
-            ..Default::default()
-        },
-        Vec::new(),
-    );
+    let p = ctx.doc.note_separator.clone().unwrap_or_else(|| {
+        Paragraph::new(
+            bo_model::ParaProps {
+                space_after: Some(Twips(0)),
+                line_spacing: Some(bo_model::LineSpacing::Auto(240)),
+                ..Default::default()
+            },
+            Vec::new(),
+        )
+    });
     let (next_id, origin, note) = (ctx.next_id, ctx.id_origin, ctx.note.take());
     let pb = crate::blocks::build_para(ctx, &p, 400.0, false, None);
     (ctx.next_id, ctx.id_origin, ctx.note) = (next_id, origin, note);
@@ -5240,7 +5250,7 @@ pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32, f32), Layou
         return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0, 0.0));
     };
     let ascent = line.baseline - line.top;
-    let h = pb.space_before + pb.height();
+    let h = pb.space_before + pb.height() + pb.space_after;
     Ok((h, pb.space_before + ascent * 0.74, pb.space_before))
 }
 

@@ -79,6 +79,8 @@ pub(crate) fn shape_line(fonts: &mut FontManager, runs: &[(String, RunStyle)]) -
                 glyphs: gs.into(),
                 link: None,
                 fx: st.fx.clone(),
+                slant: st.slants(fonts, face),
+                leader: None,
             });
             out.width += gx;
         }

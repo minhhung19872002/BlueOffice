@@ -604,6 +604,19 @@ fn combine_two_reviewers_copies() {
     cmd(&mut lan, r#"{"cmd":"undo"}"#);
     cmd(&mut lan, r#"{"cmd":"rejectAllRevisions"}"#);
     assert_eq!(lan.document().unwrap().plain_text(), text);
+
+    // Changes nobody marked go by the names given.
+    minh.open("Giá 100 triệu đồng.\nThời hạn một năm.".as_bytes(), "c.txt")
+        .unwrap();
+    let r = cmd(
+        &mut lan,
+        &format!(
+            r#"{{"cmd":"combineWith","name":"c.docx","base64":"{}","author":"An","otherAuthor":"Bình"}}"#,
+            b64(&minh.save_docx().unwrap())
+        ),
+    );
+    let revs = r["review"]["revisions"].as_array().unwrap();
+    assert!(!revs.is_empty() && revs.iter().all(|x| x["author"] == "Bình"));
 }
 
 // source: ECMA-376 Part 1, §17.16.5 fields over the bridge: inserted fields show their result,

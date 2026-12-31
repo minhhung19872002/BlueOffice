@@ -161,6 +161,8 @@ export class DocController {
   readonly repeats = new RepeatTracker<EditCommand>(DOC_REPEATABLE);
   /** Opens the equation dialog for the selected equation (double click, Enter). */
   onEquationDialog: (() => void) | null = null;
+  /** Asks what to delete of a selected block of cells (Backspace). */
+  onDeleteCells: (() => void) | null = null;
   /** A plain click placed the caret / selection (the engine's answer); SmartArt shape picking. */
   onClicked: ((e: PagePointer, r: EditResult | null) => void) | null = null;
   /** A shape or text box was inserted. */
@@ -1321,6 +1323,18 @@ export class DocController {
           void this.exec(c, () => {
             if (!equationSelected(this.last)) return false;
             this.onEquationDialog?.();
+            return true;
+          });
+          break;
+        }
+        // Backspace on a block of cells that is no whole row or column asks what to delete.
+        if (c?.cmd === 'deleteBackward' && this.onDeleteCells) {
+          this.setPaste(null);
+          this.repeats.record(c);
+          void this.exec(c, () => {
+            const table = this.last?.format.table;
+            if (!table?.multiCell || table.part) return false;
+            this.onDeleteCells?.();
             return true;
           });
           break;

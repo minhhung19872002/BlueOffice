@@ -218,12 +218,13 @@ impl Engine {
 
     /// Adds the ranges and their rectangles to a result.
     pub(crate) fn with_ranges(&self, mut r: EditResult) -> EditResult {
-        if self.live_set().is_some() {
+        let s = self.session.as_ref().filter(|_| self.live_set().is_some());
+        if let Some(s) = s {
             let all = self.selected_ranges();
             let layout = self.layout.document();
             r.rects = all
                 .iter()
-                .flat_map(|s| nav::shown_rects(layout, *s))
+                .flat_map(|r| nav::shown_rects(layout, s, *r))
                 .collect();
             r.text_ranges = all;
         }

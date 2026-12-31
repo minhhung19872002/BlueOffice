@@ -6,6 +6,7 @@
 
 use crate::nav::{self, CaretRect, Motion, SelRect};
 use crate::review::ReviewState;
+use bo_edit::cells::CellStep;
 use bo_edit::section::NoteInfo;
 use bo_edit::{
     CharFormat, FindOptions, FormatState, Match, PageSetupSpec, ParaFormat, PasteMode, Pos,
@@ -392,6 +393,9 @@ pub enum Command {
         /// Marks changed characters instead of whole words.
         #[serde(default)]
         characters: bool,
+        /// The other document is the later version, this one the original.
+        #[serde(default)]
+        revised: bool,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -400,6 +404,12 @@ pub enum Command {
         name: String,
         /// File bytes, base64-encoded.
         base64: String,
+        /// Author of the changes in this document that are not marked (default: the user).
+        #[serde(default)]
+        author: Option<String>,
+        /// Author of those in the other copy (default: the stem of its name).
+        #[serde(default, rename = "otherAuthor")]
+        other_author: Option<String>,
     },
     /// Lock (`lock: true`) or unlock the fields in the selection (§17.16.18 fldLock).
     LockFields {
@@ -2921,8 +2931,12 @@ impl crate::Engine {
                     Command::Move { motion, extend } => {
                         let from = sel.focus;
                         let to = match motion {
-                            Motion::Left if !extend && !sel.is_collapsed() => sel.ordered().0,
-                            Motion::Right if !extend && !sel.is_collapsed() => sel.ordered().1,
+                            Motion::Left if !extend && !sel.is_collapsed() => {
+                                s.block_edge(sel, false).unwrap_or(sel.ordered().0)
+                            }
+                            Motion::Right if !extend && !sel.is_collapsed() => {
+                                s.block_edge(sel, true).unwrap_or(sel.ordered().1)
+                            }
                             Motion::Left => s.char_step(from, false),
                             Motion::Right => s.char_step(from, true),
                             Motion::WordLeft => s.word_boundary(from, false),
@@ -2954,9 +2968,16 @@ impl crate::Engine {
                             },
                         };
                         s.set_selection(if extend {
+                            let step = match motion {
+                                Motion::Left | Motion::WordLeft => Some(CellStep::Left),
+                                Motion::Right | Motion::WordRight => Some(CellStep::Right),
+                                Motion::Up => Some(CellStep::Up),
+                                Motion::Down => Some(CellStep::Down),
+                                _ => None,
+                            };
                             Selection {
                                 anchor: sel.anchor,
-                                focus: to,
+                                focus: step.map_or(to, |step| s.extended_to(sel, step, to)),
                             }
                         } else {
                             Selection::caret(to)
@@ -3256,6 +3277,7 @@ impl crate::Engine {
                         author,
                         ignore,
                         characters,
+                        revised,
                     } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
@@ -3268,14 +3290,20 @@ impl crate::Engine {
                         if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
                             s.set_author(&a);
                         }
-                        let made = s.compare_with_original(
+                        let made = s.compare_with(
                             &original,
+                            revised,
                             &bo_edit::compare::CompareOptions { ignore, characters },
                         );
                         s.set_author(&own);
                         extra.1 = Some(made?);
                     }
-                    Command::CombineWith { name, base64 } => {
+                    Command::CombineWith {
+                        name,
+                        base64,
+                        author,
+                        other_author,
+                    } => {
                         let other = crate::merge::base64_decode(&base64)
                             .ok_or_else(|| "base64".to_owned())
                             .and_then(|b| {
@@ -3283,7 +3311,15 @@ impl crate::Engine {
                             })
                             .map_err(bo_edit::EditError::Unsupported)?;
                         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
-                        extra.1 = Some(s.combine_with(&other, stem)?);
+                        let label = |a: Option<String>| a.filter(|a| !a.trim().is_empty());
+                        let theirs = label(other_author).unwrap_or_else(|| stem.to_owned());
+                        let own = s.author().to_owned();
+                        if let Some(a) = label(author) {
+                            s.set_author(&a);
+                        }
+                        let made = s.combine_with(&other, &theirs);
+                        s.set_author(&own);
+                        extra.1 = Some(made?);
                     }
                     Command::LockFields { lock } => {
                         extra.1 = Some(s.set_fields_locked(Some(lock))?);
@@ -3802,7 +3838,7 @@ impl crate::Engine {
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
-            rects: nav::shown_rects(layout, sel),
+            rects: nav::shown_rects(layout, s, sel),
             text_ranges: Vec::new(),
             dirty,
             format: Box::new(s.format_state()),

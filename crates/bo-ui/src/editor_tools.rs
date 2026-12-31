@@ -676,25 +676,27 @@ impl EditorWindow {
             let first = find(picked[0].1).ok_or("the text changed")?;
             let rest: Vec<bo_pdfread::TextBlock> =
                 picked[1..].iter().filter_map(|p| find(p.1)).collect();
-            let text: Vec<String> = rest.iter().map(|b| b.text.clone()).collect();
-            let mut ids: Vec<usize> = rest.iter().flat_map(|b| b.ids.clone()).collect();
-            ids.sort_unstable();
-            ids.dedup();
             d.begin_group("link & join text");
             let r = (|| {
-                d.delete_objects(page, &ids)?;
+                let mut text = Vec::new();
+                for b in &rest {
+                    // What was taken before moved the others' places in the content.
+                    let objs = d.page_objects(page)?;
+                    let now = bo_pdfread::text_blocks(&objs)
+                        .into_iter()
+                        .find(|n| n.bbox == b.bbox)
+                        .ok_or("the text changed")?;
+                    text.push(d.take_text(page, &now)?);
+                }
                 let objs = d.page_objects(page)?;
                 let b = bo_pdfread::text_blocks(&objs)
                     .into_iter()
                     .find(|b| b.bbox == first.bbox)
                     .ok_or("the text changed")?;
                 let mut e = d.begin_block_edit(page, &b)?;
-                let st = e.style_of.last().copied().unwrap_or(0);
-                for t in text {
-                    for c in std::iter::once(' ').chain(t.chars()) {
-                        e.text.push(c);
-                        e.style_of.push(st);
-                    }
+                for t in &text {
+                    let end = e.insert(e.text.len(), " ");
+                    e.insert_styled(end, t);
                 }
                 let r = d.block_edit_update(&mut e);
                 d.end_block_edit(&e);

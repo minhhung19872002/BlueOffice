@@ -491,6 +491,23 @@ fn shadow_of_the_chart_area_and_look_of_its_letters() {
     back.open(&bytes, "deck.pptx").unwrap();
     let f = slide_chart(&back).format;
     assert!(f.chart_shadow && f.text_shadow && f.text_line.is_some());
+    // The font of every text: one step, kept in the file.
+    let r = slide_run(
+        &mut e,
+        &json!({ "cmd": "setChart", "elements": { "text": { "font": "Arimo", "size": 14.5 } } }),
+    );
+    let info = r.chart.unwrap().elements;
+    assert_eq!(info["text"]["font"], "Arimo");
+    assert_eq!(info["text"]["size"], 14.5);
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&e.save_pptx().unwrap(), "deck.pptx").unwrap();
+    let f = slide_chart(&back).format;
+    assert_eq!(
+        (f.font_face.as_deref(), f.font_size),
+        (Some("Arimo"), Some(1450))
+    );
+    slide_run(&mut e, &json!({ "cmd": "undo" }));
+    assert_ne!(slide_chart(&e).format.font_size, Some(1450));
     // Reset to match style takes the shadow of the area away.
     let r = slide_run(
         &mut e,

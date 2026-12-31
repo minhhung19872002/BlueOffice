@@ -1363,10 +1363,7 @@ pub(super) fn draw(
                 // Names seen in perspective stand a little lower.
                 let more = if view.r_ang_ax { 0.0 } else { 0.2 * font };
                 if let Some(names) = &names {
-                    let slot =
-                        (at([cx(i) + 0.5, 0.0, z_near]).0 - at([cx(i) - 0.5, 0.0, z_near]).0).abs()
-                            * names.every as f64;
-                    names.draw(i, (x, y + more), slot, font, label, out);
+                    names.draw(i, (x, y + more), font, label, out);
                     continue;
                 }
                 let mid = y + auto_layout::label_middle(font) + more;

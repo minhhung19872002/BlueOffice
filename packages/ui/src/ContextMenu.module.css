@@ -106,6 +106,47 @@
   opacity: 0.75;
 }
 
+.key {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* "Paste Options": a band with the picture of the group. */
+.band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+  padding: 4px 12px 4px 6px;
+  background: var(--bo-hover, #eef2f8);
+  font-size: inherit;
+  font-weight: 600;
+  opacity: 1;
+}
+
+.list:focus {
+  outline: none;
+}
+
+.search {
+  box-sizing: border-box;
+  display: block;
+  width: calc(100% - 12px);
+  min-height: 26px;
+  margin: 2px 6px 6px;
+  padding: 3px 8px;
+  background: var(--bo-surface, #fff);
+  color: inherit;
+  border: 1px solid var(--bo-border-strong, #8a94a6);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.search:focus {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: -1px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .menu {
     animation: bo-menu-in var(--bo-duration-fast, 120ms) var(--bo-ease, ease-out);

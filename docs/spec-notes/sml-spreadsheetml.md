@@ -99,6 +99,10 @@ Trên giấy cột rộng hơn trên màn hình (cột mặc định 48 pt → 5
 - **Đã chọn** (`saved_scale` trong `crates/bo-sheet/src/geometry.rs`): tỉ lệ đầu tiên trong 96, 120, 144, 168, 192 dpi
   giải thích được mọi độ rộng của trang tính, tức bản in trên máy của người soạn; 96 dpi khi không tỉ lệ nào khớp hoặc
   không có độ rộng nào.
+- **Hàng dùng cùng một tỉ lệ** (`page_ppp`, khi in từ `bo-cli` hoặc web, nơi không biết màn hình): chiều cao hàng được làm
+  tròn theo pixel của màn hình rồi mới đổi sang chấm in, nên hàng và hình phải theo cùng một màn hình, nếu không hình sẽ
+  lệch khỏi hàng. Cửa sổ desktop theo màn hình đang chạy, như Excel. Quy tắc hàng chỉ đo ở 120 dpi (hàng 100 px = 504
+  chấm); ở 96 dpi là suy ra từ cùng công thức, chưa đo. Test so với số đo truyền thẳng 120 dpi, không dựa vào mặc định.
 - **Giả định, chưa đo.** Người soạn in trên chính màn hình đã lưu; Excel ở 96 dpi giãn 1,073 cho cột 50,7109375.
 - **Hệ quả.** So tệp lưu ở 96 dpi với Excel trên máy 120 dpi sẽ thấy hình trong cột rộng của ta lệch sang phải tới
   khoảng 3 %. Đó là chủ ý, đừng "sửa" theo phép so đó. Cột mặc định 48 pt ở cả hai nên không lệch.

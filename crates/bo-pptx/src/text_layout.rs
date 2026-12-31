@@ -1061,7 +1061,10 @@ fn layout_paragraph(
             brp.highlight = None;
             brp.spc = None;
             let mut bt = bt;
-            if let Some(Some(f)) = &ppr.bu_font {
+            // An automatic number is in the font of the text whatever §21.1.2.4.6 buFont says:
+            // measured with the reference application, which writes `+mj-lt` beside each.
+            let own = !matches!(ppr.bullet, Some(Bullet::AutoNum { .. }));
+            if let Some(Some(f)) = ppr.bu_font.as_ref().filter(|_| own) {
                 let installed = fonts
                     .display_family(&f.typeface)
                     .is_some_and(|n| n.eq_ignore_ascii_case(&f.typeface));
@@ -2877,7 +2880,8 @@ mod tests {
     use super::{
         auto_number, cells, column_height, draw_text, layout_all, measure, prefix_advances,
         push_piece, style_for, symbol_bullet, symbol_letter, text_geometry, turned_body, CaretLine,
-        Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        ParaLayout, Piece, Style, TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES,
+        LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
@@ -3410,7 +3414,7 @@ mod tests {
     }
 
     /// Lines of `paragraphs` in a box `width` points wide: their text with the bullet.
-    fn line_texts(paragraphs: Vec<Paragraph>, width: f64) -> Vec<String> {
+    fn laid(paragraphs: Vec<Paragraph>, width: f64) -> Vec<ParaLayout> {
         let (mut fm, _) = fonts_and_style();
         let env = TextEnv {
             theme: None,
@@ -3430,6 +3434,10 @@ mod tests {
         };
         let stack = TextStyleStack::default();
         layout_all(&body, &stack, width, true, 1.0, 0.0, &env, &mut fm)
+    }
+
+    fn line_texts(paragraphs: Vec<Paragraph>, width: f64) -> Vec<String> {
+        laid(paragraphs, width)
             .iter()
             .flat_map(|p| &p.lines)
             .map(|l| {
@@ -3484,6 +3492,40 @@ mod tests {
         let list = [(1, true), (1, true), (0, false), (2, false), (1, true)];
         let lines = line_texts(list.map(|(l, n)| item(l, n)).to_vec(), 400.0);
         assert_eq!(lines, ["1.a", "2.a", "-a", "-a", "1.a"]);
+    }
+
+    /// §21.1.2.4.6 buFont is for characters; a number is in the font of the text (measured).
+    #[test]
+    fn numbers_are_in_the_font_of_the_text() {
+        let font = |name: &str| TextFont {
+            typeface: name.into(),
+            attrs: Attrs::default(),
+        };
+        let same_face = |bullet: Bullet| {
+            let p = Paragraph {
+                props: Some(ParaProps {
+                    bullet: Some(bullet),
+                    bu_font: Some(Some(font("Times New Roman"))),
+                    ..ParaProps::default()
+                }),
+                runs: vec![TextRun::Run {
+                    text: "a".into(),
+                    props: RunProps {
+                        latin: Some(font("Calibri")),
+                        ..RunProps::default()
+                    },
+                }],
+                end_props: None,
+            };
+            let out = laid(vec![p], 400.0);
+            let line = &out[0].lines[0];
+            line.bullet.as_ref().unwrap().style.face == line.pieces[0].style.face
+        };
+        assert!(same_face(Bullet::AutoNum {
+            scheme: "arabicPeriod".into(),
+            start_at: None,
+        }));
+        assert!(!same_face(Bullet::Char("-".into())));
     }
 
     /// One text box holding a run of megabytes without a break opportunity (hostile

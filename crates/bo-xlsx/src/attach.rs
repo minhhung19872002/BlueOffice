@@ -113,6 +113,110 @@ pub fn attach_pivots(
     wb.opaque.parts.extend(parts);
 }
 
+/// What a slicer or timeline part belongs to; each kind has a list of its own in the `extLst` of
+/// the workbook and of a sheet ([MS-XLSX] §2.3.2, §2.3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterKind {
+    /// Slicers of pivot tables.
+    Pivot,
+    /// Slicers of tables.
+    Table,
+    /// Timelines.
+    Timeline,
+}
+
+/// Gives the workbook the slicer and timeline caches `caches` and its sheets the parts with
+/// slicers and timelines `sheets` (number of the sheet and part), all among `parts`. Comes after
+/// the tables, pivot tables and drawings they belong to. The parts are kept as they are, and
+/// what the program shows is read from them. The frames `gone` (number of the sheet and name)
+/// have no slicer and are taken out of the drawings.
+pub fn attach_slicers(
+    wb: &mut Workbook,
+    parts: Vec<OpaquePart>,
+    caches: &[(String, FilterKind)],
+    sheets: &[(usize, String, FilterKind)],
+    gone: &[(usize, String)],
+) {
+    const BOOK: &str = "/xl/workbook.xml";
+    let count = wb.sheets.len();
+    for (sheet, name) in gone.iter().filter(|(s, _)| *s < count) {
+        crate::slicer::remove_frame(wb, *sheet, "slicer", name);
+    }
+    wb.opaque.parts.extend(parts);
+    for (k, (part, kind)) in caches.iter().enumerate() {
+        let id = format!("rIdFilterCache{}", k + 1);
+        let (rel_type, ext) = match kind {
+            FilterKind::Timeline => (
+                crate::timeline::REL_TIMELINE_CACHE,
+                crate::timeline::workbook_ext(&id),
+            ),
+            kind => (
+                crate::slicer::REL_SLICER_CACHE,
+                crate::slicer::workbook_ext(&id, *kind == FilterKind::Table),
+            ),
+        };
+        wb.unknown = crate::slicer::with_ext_item(&wb.unknown, &ext);
+        wb.opaque.workbook_rels.push(OpaqueRel {
+            id,
+            rel_type: rel_type.into(),
+            target: part.clone(),
+            external: false,
+        });
+    }
+    for (k, (sheet, part, kind)) in sheets.iter().enumerate() {
+        let Some(ws) = wb.sheets.get_mut(*sheet) else {
+            continue;
+        };
+        let id = format!("rIdFilter{}", k + 1);
+        let (rel_type, ext) = match kind {
+            FilterKind::Timeline => (
+                crate::timeline::REL_TIMELINE,
+                crate::timeline::sheet_ext(&id),
+            ),
+            kind => (
+                crate::slicer::REL_SLICER,
+                crate::slicer::sheet_ext(&id, *kind == FilterKind::Table),
+            ),
+        };
+        ws.unknown = crate::slicer::with_ext_item(&ws.unknown, &ext);
+        ws.rels.push(OpaqueRel {
+            id,
+            rel_type: rel_type.into(),
+            target: part.clone(),
+            external: false,
+        });
+    }
+    let mut pkg = Package::new();
+    for p in &wb.opaque.parts {
+        pkg.put_part(&p.name, p.data.clone());
+    }
+    let links = |rels: &[OpaqueRel]| -> Vec<Relationship> {
+        rels.iter()
+            .filter(|r| !r.external)
+            .map(|r| Relationship {
+                id: r.id.clone(),
+                rel_type: r.rel_type.clone(),
+                target: r.target.clone(),
+                mode: TargetMode::Internal,
+            })
+            .collect()
+    };
+    let book = crate::write::bo_opc_rels_xml(&links(&wb.opaque.workbook_rels));
+    pkg.put_part(&bo_opc::rels_part_name(BOOK), book.into_bytes());
+    let mut seen: Vec<usize> = sheets.iter().map(|s| s.0).collect();
+    seen.dedup();
+    for i in seen {
+        let Some(ws) = wb.sheets.get_mut(i) else {
+            continue;
+        };
+        let rels = links(&ws.rels);
+        let tables: Vec<&bo_model::sheet::Table> = ws.tables.iter().collect();
+        ws.slicers = crate::slicer::read_slicers(&pkg, BOOK, SHEET, &rels, &tables);
+        ws.timelines = crate::timeline::read_timelines(&pkg, BOOK, SHEET, &rels);
+        crate::draw_order::read(&pkg, SHEET, &rels, ws);
+    }
+}
+
 const REL_CHART_SHEET: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet";
 const CT_CHART_SHEET: &str =

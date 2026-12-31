@@ -289,7 +289,12 @@ impl EditorWindow {
             }
             "conv.clipboard" => {
                 self.folio_clip_off29();
-                self.push(ReaderRequest::Command("host.clipboardImage".into()));
+                let what = if self.clipboard40.0 {
+                    "host.clipboardImage"
+                } else {
+                    "host.clipboardText"
+                };
+                self.push(ReaderRequest::Command(what.into()));
             }
             "conv.templateMenu" => {
                 let items: Vec<(&str, &str)> = vec![
@@ -406,6 +411,21 @@ impl EditorWindow {
                     Vec::new(),
                     checks,
                 );
+            }
+            // Text from the clipboard: a new PDF of it.
+            "clipboardText" => {
+                let r = if bytes.iter().all(u8::is_ascii_whitespace) {
+                    Err(self.t("pdfEditor.noClipboardImage"))
+                } else {
+                    crate::editor_actions::office_to_pdf("clipboard.txt", bytes)
+                };
+                match r {
+                    Ok(pdf) => {
+                        let name = format!("{}.pdf", self.t("pdfEditor.clipboardName"));
+                        self.push(ReaderRequest::OpenDocument { name, bytes: pdf });
+                    }
+                    Err(e) => self.set_status(&e),
+                }
             }
             // A device-independent bitmap from the clipboard: a new PDF of it.
             "clipboardImage" => {

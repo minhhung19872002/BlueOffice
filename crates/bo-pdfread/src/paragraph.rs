@@ -23,7 +23,10 @@ use std::collections::HashMap;
 
 #[path = "paragraph31.rs"]
 mod paragraph31;
+#[path = "paragraph40.rs"]
+mod paragraph40;
 pub use paragraph31::BlockState;
+pub use paragraph40::StyledText;
 
 /// How the lines of a block line up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +200,14 @@ fn continues(lines: &[VLine], n: &VLine) -> bool {
     (centres || rights) && !lefts
 }
 
+/// Whether three or more lines follow each other at one distance, give or take a tenth.
+fn even_steps(starts: &[(f32, f32)], across: &dyn Fn((f32, f32)) -> f32) -> bool {
+    let step = |w: &[(f32, f32)]| across(w[1]) - across(w[0]);
+    let mut all = starts.windows(2).map(step);
+    let first = all.next().unwrap_or(0.0);
+    starts.len() > 2 && all.all(|d| (d - first).abs() < 0.1 * first.abs())
+}
+
 fn alignment(lines: &[VLine]) -> Align {
     if lines.len() < 2 {
         return Align::Left;
@@ -220,11 +231,11 @@ fn alignment(lines: &[VLine]) -> Align {
         .map(|l| l.bbox[2])
         .fold(f32::NEG_INFINITY, f32::max);
     let rights = body.iter().all(|l| (l.bbox[2] - right).abs() <= 0.3 * em);
-    let lefts_kind = if rights && body.len() >= 2 {
-        Align::Justify
-    } else {
-        Align::Left
+    let even = match body {
+        [one] => paragraph40::stretched(one, &lines[1]),
+        _ => rights,
     };
+    let lefts_kind = if even { Align::Justify } else { Align::Left };
     if all_left {
         return lefts_kind;
     }
@@ -659,7 +670,7 @@ impl BlockEdit {
 }
 
 /// Family of a font resource: its base font name without a subset tag (§9.6.4).
-fn family_of(font: Option<&lopdf::Dictionary>) -> String {
+pub(crate) fn family_of(font: Option<&lopdf::Dictionary>) -> String {
     let name = font
         .and_then(|f| f.get(b"BaseFont").ok())
         .and_then(|b| b.as_name().ok())
@@ -682,6 +693,16 @@ fn family_of(font: Option<&lopdf::Dictionary>) -> String {
 const FAMILY_SERIF: &str = "Tinos";
 const FAMILY_SANS: &str = "Liberation Sans";
 const FAMILY_MONO: &str = "Liberation Mono";
+
+/// `content` with the pieces of `edits` (last first) replaced.
+fn spliced(mut content: Vec<u8>, edits: Vec<((usize, usize), Vec<u8>)>) -> Vec<u8> {
+    for ((a, b), with) in edits {
+        if a <= b && b <= content.len() {
+            content.splice(a..b, with);
+        }
+    }
+    content
+}
 
 fn mat_str(m: M) -> String {
     m.iter().map(|v| num(*v)).collect::<Vec<_>>().join(" ")
@@ -802,6 +823,10 @@ impl PdfDocument {
         }
         let size = block.font_size.max(1.0);
         let pitch = match line_starts.as_slice() {
+            // Browsers put lines on whole pixels: the steps differ a little.
+            [a, _, .., z] if even_steps(&line_starts, &across) => {
+                (across(*z) - across(*a)) / (line_starts.len() - 1) as f32
+            }
             [a, b, ..] => across(*b) - across(*a),
             _ => {
                 let tl = rec0.text.as_ref().map_or(0.0, |t| t.tl);
@@ -843,18 +868,6 @@ impl PdfDocument {
         } else {
             (f32::INFINITY, o0)
         };
-        let mut prefix = content;
-        let mut edits: Vec<((usize, usize), Vec<u8>)> = block
-            .ids
-            .iter()
-            .map(|&i| (objs[i].rec.span, deleted_run(&objs[i].rec).into_bytes()))
-            .collect();
-        edits.sort_by_key(|e| std::cmp::Reverse(e.0 .0));
-        for ((a, b), with) in edits {
-            if a <= b && b <= prefix.len() {
-                prefix.splice(a..b, with);
-            }
-        }
         self.begin_group("edit text");
         // Lines of the original layout: a new line where the baseline moves down.
         let mut line_of = Vec::with_capacity(text.len());
@@ -885,13 +898,23 @@ impl PdfDocument {
             u,
             v,
             ctm: rec0.ctm,
-            prefix,
+            prefix: Vec::new(),
             sid: None,
             metrics: paragraph31::Metrics::default(),
             replaced: None,
             dirty: false,
             push: None,
         };
+        let rules = e.take_rules(&objs, &content);
+        let mut edits: Vec<((usize, usize), Vec<u8>)> = block
+            .ids
+            .iter()
+            .map(|&i| (objs[i].rec.span, deleted_run(&objs[i].rec).into_bytes()))
+            .chain(rules.into_iter().map(|s| (s, Vec::new())))
+            .collect();
+        edits.sort_by_key(|e| std::cmp::Reverse(e.0 .0));
+        e.prefix = spliced(content, edits);
+        e.keep_lines();
         // Measure the paragraph's characters now: the first keystroke only lays out.
         if let Err(err) = self.measure(&mut e) {
             self.end_group();
@@ -1229,7 +1252,13 @@ impl PdfDocument {
             }
             tail.extend_from_slice(b"> Tj ");
             if e.styles[k].underline || e.styles[k].strike {
-                let x1 = xs[end - 1] + advs[end - 1];
+                // Over a stretched space to the next word.
+                let on = end < n && line_of[end] == line_of[j] && e.style_of[end] == k;
+                let x1 = if on && e.text[end] != '\n' {
+                    xs[end]
+                } else {
+                    xs[end - 1] + advs[end - 1]
+                };
                 rules.push((k, xs[j], x1, line_of[j]));
             }
             j = end;

@@ -1,9 +1,12 @@
 //! Password-protected `.xls` workbooks: the `Workbook` stream enciphered with RC4
-//! ([MS-XLS] §2.2.10; [MS-OFFCRYPTO] §2.3.5 RC4 CryptoAPI, §2.3.6 Office binary RC4).
+//! ([MS-XLS] §2.2.10; [MS-OFFCRYPTO] §2.3.5 RC4 CryptoAPI, §2.3.6 Office binary RC4) or, in the
+//! oldest ones, obfuscated with XOR (§2.3.7).
 //!
-//! Reading only. RC4 is long broken; it is here because old files need it, never to write one.
+//! Reading only, and with the password only. Both are long broken; they are here because old
+//! files need them, never to write one.
 
 use crate::primitives::{ct_eq, utf16le};
+use crate::protection::{legacy_bytes, word_legacy_key};
 use crate::{CryptoError, Result, MAX_STREAM_SIZE};
 use md5::Md5;
 use sha1::{Digest as _, Sha1};
@@ -57,12 +60,34 @@ impl Rc4 {
     }
 }
 
+/// §2.3.7.2 `PadArray`: what follows the password in the array of the XOR method.
+const PAD: [u8; 15] = [
+    0xBB, 0xFF, 0xFF, 0xBA, 0xFF, 0xFF, 0xB9, 0x80, 0x00, 0xBE, 0x0F, 0x00, 0xBF, 0x0F, 0x00,
+];
+
+/// §2.3.7.2 CreateXorArray_Method1: the password and the padding after it, each byte with one of
+/// the key's, turned by a bit.
+fn xor_array(password: &[u8], key: u16) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    let bytes = password.iter().chain(&PAD);
+    for ((o, b), k) in out
+        .iter_mut()
+        .zip(bytes)
+        .zip(key.to_le_bytes().iter().cycle())
+    {
+        *o = (b ^ k).rotate_right(1);
+    }
+    out
+}
+
 /// What every key of the stream is made from.
 enum Secret {
     /// §2.3.5.2: SHA-1 of the salt and the password; bytes of the key.
     CryptoApi(Vec<u8>, usize),
     /// §2.3.6.2: five bytes of an MD5.
     Old([u8; 5]),
+    /// §2.3.7.2: no key stream but these bytes over and over.
+    Xor([u8; 16]),
 }
 
 impl Secret {
@@ -84,6 +109,7 @@ impl Secret {
                 .chain_update(block.to_le_bytes())
                 .finalize()
                 .to_vec(),
+            Secret::Xor(array) => array.to_vec(),
         }
     }
 }
@@ -94,12 +120,26 @@ fn at<const N: usize>(d: &[u8], off: usize) -> Result<[u8; N]> {
         .ok_or_else(|| CryptoError::Malformed("FilePass is too short".into()))
 }
 
+/// §2.3.7: the secret of the XOR method when `key` and `verifier` are those of `password`.
+fn unlock_xor(key: u16, verifier: u16, password: &str) -> Result<Secret> {
+    let bytes = legacy_bytes(password);
+    // CreateXorKey_Method1 and, below it, CreatePasswordVerifier_Method1.
+    let own = word_legacy_key(password);
+    if bytes.is_empty() || own != (u32::from(key) << 16 | u32::from(verifier)) {
+        return Err(CryptoError::WrongPassword);
+    }
+    Ok(Secret::Xor(xor_array(&bytes, key)))
+}
+
 /// The secret of a FilePass record when `password` is the right one.
 fn unlock(d: &[u8], password: &str) -> Result<Secret> {
     let u16_at = |off| at::<2>(d, off).map(u16::from_le_bytes);
     let u32_at = |off| at::<4>(d, off).map(|b| u32::from_le_bytes(b) as usize);
-    if u16_at(0)? != 1 {
-        return Err(CryptoError::Unsupported("XOR obfuscation".into()));
+    match u16_at(0)? {
+        // [MS-XLS] §2.5.337 XORObfuscation
+        0 => return unlock_xor(u16_at(2)?, u16_at(4)?, password),
+        1 => {}
+        n => return Err(CryptoError::Unsupported(format!("method {n}"))),
     }
     let pw = utf16le(password);
     match (u16_at(2)?, u16_at(4)?) {
@@ -166,6 +206,12 @@ fn file_pass(stream: &[u8]) -> Option<std::ops::Range<usize>> {
 
 /// The stream with every enciphered record in the clear, records where they were.
 fn decrypt_stream(stream: &mut [u8], secret: &Secret, pass: usize) {
+    // Excel: rotate, then XOR; the place in the array is that of the byte in the stream and the
+    // length of its record ([MS-XLS] §2.2.10; [MS-OFFCRYPTO] §2.3.7.3 DecryptData_Method1).
+    let xor = match secret {
+        Secret::Xor(array) => Some(array),
+        _ => None,
+    };
     let mut keys = Rc4::new(&secret.key(0));
     let mut next = |at: usize| {
         if at.is_multiple_of(BLOCK) {
@@ -188,7 +234,10 @@ fn decrypt_stream(stream: &mut [u8], secret: &Secret, pass: usize) {
             // The key stream runs over what is not enciphered too.
             let key = next(p + k);
             if p + k >= clear {
-                *b ^= key;
+                *b = match xor {
+                    Some(array) => (*b ^ array[(p + k + len) % 16]).rotate_right(5),
+                    None => *b ^ key,
+                };
             }
         }
         p = end;
@@ -214,8 +263,7 @@ fn workbook_stream(file: &mut Container<'_>) -> Option<Vec<u8>> {
 /// everything else beside the `Workbook` stream stay as they are.
 ///
 /// # Errors
-/// [`CryptoError::WrongPassword`]; [`CryptoError::Unsupported`] for the XOR obfuscation of the
-/// oldest files.
+/// [`CryptoError::WrongPassword`]; [`CryptoError::Unsupported`] for a method not known.
 pub fn decrypt_xls(bytes: &[u8], password: &str) -> Result<Option<Vec<u8>>> {
     let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(bytes)) else {
         return Ok(None);
@@ -353,11 +401,65 @@ mod tests {
             let _ = decrypt_xls(&container(&locked[..n]), "a");
         }
         assert!(decrypt_xls(b"PK", "a").unwrap().is_none());
-        let mut xor = record(0x0809, &[0; 8]);
-        xor.extend(record(FILE_PASS, &[0, 0, 1, 2, 3, 4]));
+        let with = |pass: &[u8]| {
+            let mut s = record(0x0809, &[0; 8]);
+            s.extend(record(FILE_PASS, pass));
+            container(&s)
+        };
+        let of = |pass: &[u8], pw: &str| decrypt_xls(&with(pass), pw).unwrap_err();
+        assert!(matches!(of(&[2, 0], "a"), CryptoError::Unsupported(_)));
+        assert!(matches!(of(&[0, 0, 1], "a"), CryptoError::Malformed(_)));
         assert!(matches!(
-            decrypt_xls(&container(&xor), "a"),
-            Err(CryptoError::Unsupported(_))
+            of(&[0, 0, 1, 2, 3, 4], "a"),
+            CryptoError::WrongPassword
         ));
+        // Nothing is no password, whatever the file says.
+        assert!(matches!(of(&[0; 6], ""), CryptoError::WrongPassword));
+    }
+
+    /// The other way round (§2.3.7.3 EncryptData_Method1).
+    fn obfuscated(clear: &[u8], array: &[u8; 16]) -> Vec<u8> {
+        let mut out = clear.to_vec();
+        let mut p = 0;
+        while p < out.len() {
+            let typ = u16::from_le_bytes([out[p], out[p + 1]]);
+            let len = usize::from(u16::from_le_bytes([out[p + 2], out[p + 3]]));
+            let from = match typ {
+                t if PLAIN.contains(&t) => len,
+                BOUND_SHEET => 4,
+                _ => 0,
+            };
+            for k in from..len {
+                let at = p + 4 + k;
+                out[at] = out[at].rotate_left(5) ^ array[(at + len) % 16];
+            }
+            p += 4 + len;
+        }
+        out
+    }
+
+    #[test]
+    fn a_book_obfuscated_with_xor_opens_with_its_password_only() {
+        for pw in ["test", "odd", "fifteen letters", "Mật khẩu"] {
+            let key = word_legacy_key(pw);
+            let mut pass = vec![0, 0];
+            pass.extend(((key >> 16) as u16).to_le_bytes());
+            pass.extend((key as u16).to_le_bytes());
+            let mut clear = record(0x0809, &[0, 6, 5, 0, 0, 0, 0, 0]);
+            let at = clear.len();
+            clear.extend(record(FILE_PASS, &pass));
+            clear.extend(record(BOUND_SHEET, b"\x11\x22\x33\x44\0\0\x04\0Name"));
+            clear.extend(record(0x00FC, &[0x5A; 301]));
+            let array = xor_array(&legacy_bytes(pw), (key >> 16) as u16);
+            let file = container(&obfuscated(&clear, &array));
+            assert!(matches!(
+                decrypt_xls(&file, "other"),
+                Err(CryptoError::WrongPassword)
+            ));
+            clear[at..at + 2].copy_from_slice(&NOTHING.to_le_bytes());
+            let out = decrypt_xls(&file, pw).unwrap().unwrap();
+            let mut f = cfb::CompoundFile::open(Cursor::new(&out[..])).unwrap();
+            assert!(workbook_stream(&mut f).unwrap() == clear, "{pw}");
+        }
     }
 }

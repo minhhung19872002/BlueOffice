@@ -3,6 +3,7 @@ use crate::editor_tests::{key, pdf, texts, window, Fixed};
 use crate::editor_window::TAB_ORGANIZE;
 use crate::reader_window::ReaderRequest;
 use crate::{Input, Key, Mods};
+use bo_pdfread::PdfDocument;
 
 fn type_in(w: &mut crate::EditorWindow, fields: &[&str]) {
     // Replace each field's text and move on with Tab.
@@ -175,6 +176,44 @@ fn convert_exports_and_new_documents() {
         "{req:?} {}",
         w.r.status_text()
     );
+}
+
+#[test]
+fn from_clipboard_needs_something_to_paste() {
+    use crate::PdfWindow;
+    let mut w = window(1);
+    let on = |w: &mut crate::EditorWindow| {
+        w.run("nothing", &Fixed);
+        w.r.enabled("conv.clipboard")
+    };
+    assert!(w.set_clipboard(false, false));
+    assert!(!on(&mut w));
+    assert!(!w.set_clipboard(false, false));
+    // Text only: the host is asked for that.
+    assert!(w.set_clipboard(false, true));
+    assert!(on(&mut w));
+    w.run("conv.clipboard", &Fixed);
+    let req = w.take_requests();
+    assert!(matches!(&req[..], [ReaderRequest::Command(c)] if c == "host.clipboardText"));
+    let p = std::path::Path::new("clipboard.txt");
+    w.file_picked("clipboardText", p, " \r\n".as_bytes());
+    assert_eq!(w.take_requests().len(), 0);
+    w.file_picked("clipboardText", p, "Tiếng Việt\r\nhai dòng".as_bytes());
+    let req = w.take_requests();
+    let Some(ReaderRequest::OpenDocument { bytes, .. }) = req.first() else {
+        panic!("{req:?}");
+    };
+    let mut d = PdfDocument::open(bytes.clone(), bo_pdfread::standard_fonts()).expect("pdf");
+    let text = crate::editor_actions::document_text(&mut d);
+    assert!(
+        text.contains("Tiếng Việt") && text.contains("hai dòng"),
+        "{text}"
+    );
+    // A picture goes first.
+    assert!(w.set_clipboard(true, true));
+    w.run("conv.clipboard", &Fixed);
+    let req = w.take_requests();
+    assert!(matches!(&req[..], [ReaderRequest::Command(c)] if c == "host.clipboardImage"));
 }
 
 /// Click Edit Text into the first paragraph of page 0, at its first character.

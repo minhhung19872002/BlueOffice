@@ -1360,3 +1360,42 @@ Lệnh cần tài liệu thì hỏi tệp trước rồi chạy tiếp. Còn kh�
 - In thử ra PDF bằng `--print` (thường, hai trang một tờ, sổ, xám): đúng; bản in là ảnh, không có chữ chọn được.
 
 Chưa kiểm: máy quét thật, ổ mạng, tài liệu quét thật.
+
+## Vòng 40 (2026-12-28): PDF sang Office, sửa chữ trong trang, in ra PDF còn chữ, bản quét xấu
+
+**PDF sang Word, Excel, PowerPoint** (`crates/bo-pdfconv`). Thử 15 tệp: công văn, hợp đồng, bảng dự thầu nhiều trang, hoá đơn, báo giá, báo cáo có biểu đồ, bài hai cột, bản quét đã
+nhận dạng, biểu mẫu, slide, trang ngang, luật có ghi chú lề, W-9, bài báo khoa học. 45 tệp kết quả đều hợp lệ về cấu trúc và mở được trong Word, Excel, PowerPoint thật.
+
+| Phần | Kết quả của ta | Bản đối chiếu |
+| --- | --- | --- |
+| Đoạn, cột | dòng nối thành đoạn; hai cột thành hai cột | tương tự |
+| Bảng | bảng thật, ô gộp; bảng nhiều trang nối thành một, có hàng đầu lặp lại | mỗi trang một bảng |
+| Đầu, chân trang | thành header, footer, số trang tự chạy | tương tự |
+| Hình | giữ biểu đồ, logo, hình vẽ | mất biểu đồ của báo cáo (Word), logo tròn của hoá đơn |
+| Biểu mẫu W-9 | giữ khung và ô vuông, 3 trang | mất nhiều khung, 4 trang |
+| Excel | vừa bề ngang một trang, số là số | hoá đơn, báo giá, công văn tràn sang trang thứ hai |
+
+Còn khác: khoảng cách giữa số và tên đề mục hẹp hơn; đề mục của bản quét không đậm; khung trường điền không giữ, chỉ giữ giá trị; công thức trong dòng thành chữ thường.
+
+**Sửa chữ trong trang.** Mười trang, so với bản đối chiếu trên năm trang bấm được ở cả hai bên:
+
+- Gõ trong đoạn: chữ chảy lại, giữ dòng cố ý, dấu đầu dòng, gạch chân, độ rộng cột. Chữ trong ô bảng không đẩy hàng dưới.
+- Enter tách đoạn; Backspace và Delete nối dòng, nối đoạn. Đoạn được nối giữ đậm, nghiêng, màu, gạch chân.
+- Chữ mà phông không có: chỉ từ đó đổi phông, cùng kiểu có chân hay không chân. Trang của TeX (không có dấu cách trong tệp) giữ khoảng cách giữa các từ.
+- Cỡ, màu, hoàn tác: đúng.
+- Bản đối chiếu mất dấu cách ("calendarrather", "phòngnóng") và tách rời dấu đầu dòng sau Enter; ta không bị.
+
+**In ra PDF.** Danh sách máy in có "Save as PDF file", không cần trình điều khiển; "Microsoft Print to PDF" cũng ghi chữ thật. Sáu tệp in thử (thường, hai trang một tờ, sổ): số từ bằng tệp gốc.
+Hai trang một tờ hiện thẳng đứng; trên giấy ngang hai trang đứng cạnh nhau (trước nằm ngang và nhỏ hơn). In dạng ảnh, đen trắng hay overprint vẫn là ảnh.
+
+**Phần còn lại.** From Clipboard mờ khi không có gì để dán (chỉ hỏi Windows có loại dữ liệu nào, không đọc nội dung). Sau Sanitize, bản khôi phục được thay ngay. Nhận dạng bản quét xấu, tỉ lệ ký tự sai (%):
+
+| Trang | công văn | hợp đồng | Anh–Việt | Trước |
+| --- | --- | --- | --- | --- |
+| Con dấu | 0,0 | 0,3 | 0,2 | 3,3 / 10,1 / 3,8 |
+| Nếp gấp | 0 | 0,5 | 0,2 | |
+| Nghiêng 3° | 0,4 | 1,0 | 0,2 | |
+| 100 dpi | 0 | 0,8 | 0 | 0 / 1,8 / 0 |
+| Ảnh chụp có bóng | 0,0 | 0,2 | 0,7 | 20 / 21,9 / 27,3 |
+
+Các trang này tự tạo, không phải bản quét thật. Ảnh: `pdf40-*.png`.

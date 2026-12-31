@@ -6,10 +6,11 @@ const XLS: [&[u8]; 2] = [
     include_bytes!("../../bo-engine/tests/fixtures/look.xls"),
     include_bytes!("../../bo-engine/tests/fixtures/chart-sheets.xls"),
 ];
-const XLSB: [&[u8]; 3] = [
+const XLSB: [&[u8]; 4] = [
     include_bytes!("../../bo-engine/tests/fixtures/look.xlsb"),
     include_bytes!("../../bo-engine/tests/fixtures/tables.xlsb"),
     include_bytes!("../../bo-engine/tests/fixtures/pivots.xlsb"),
+    include_bytes!("../../bo-engine/tests/fixtures/later.xlsb"),
 ];
 
 /// A small generator of numbers, the same in every run.

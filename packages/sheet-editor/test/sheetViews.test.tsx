@@ -107,7 +107,7 @@ describe('page layout view', () => {
             },
           ],
         };
-      if (cmd.cmd === 'pageHit') return { row: 2, col: 2 };
+      if (cmd.cmd === 'pageHit') return { row: 2, col: 2, x: 3 };
       return { pages: 1, page: null };
     });
     const host = { exec } as unknown as SheetHost;
@@ -132,7 +132,7 @@ describe('page layout view', () => {
       expect(exec).toHaveBeenCalledWith({ cmd: 'printPreview', sheet: 0, page: 0, layout: true }),
     );
     fireEvent.doubleClick(screen.getByTestId('page-layout-page-0'), { clientX: 10, clientY: 10 });
-    await waitFor(() => expect(onCellDouble).toHaveBeenCalledWith(2, 2));
+    await waitFor(() => expect(onCellDouble).toHaveBeenCalledWith(2, 2, 3));
     // While the cell is edited, the editor replaces the outline over the cell.
     rerender(
       <I18nextProvider i18n={i18n}>

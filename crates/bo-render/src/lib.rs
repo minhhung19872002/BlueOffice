@@ -986,7 +986,7 @@ fn underline_commands(
 /// The leader `f` of a tab (§17.3.1.37 tab), `room` points of which lie before it, on the grid
 /// of the reference: its glyphs stand at whole steps from the left edge of the page, so that
 /// those of all lines are one below the other. A step is the width of the glyph in units of
-/// 1/600 inch, at the size in the same units (measured, layout round 20: 238 lines, 7 fonts,
+/// 1/600 inch, at the size in the same units (measured, layout round 20: 238 lines, 5 fonts,
 /// also in table cells; dots, hyphens and underscores).
 fn leader_on_grid(f: &Fragment, room: f32) -> Option<Fragment> {
     const UNIT: f32 = 72.0 / 600.0;

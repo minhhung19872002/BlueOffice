@@ -64,6 +64,11 @@ pub(crate) fn to_draw(doc: &Document, blocks: &[Block]) -> Vec<Image> {
                 Block::Paragraph(p) => {
                     for c in p.runs.iter().flat_map(|r| &r.content) {
                         let RunContent::Image(i) = c else { continue };
+                        // The text of a box goes as text, with what is in it.
+                        let text = crate::live::shape_of(i).and_then(|s| s.text.as_ref());
+                        if let Some(text) = text {
+                            walk(doc, text, out, list);
+                        }
                         if list.len() < MAX && !is_plain(doc, i) {
                             let next = list.len();
                             let key = bo_model::fingerprint(&**i);

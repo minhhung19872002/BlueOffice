@@ -29,7 +29,7 @@ function show(mode: CompareMode) {
   return { onApply, files };
 }
 
-const plain = { ignore: [], characters: false, originalAuthor: 'one' };
+const plain = { ignore: [], characters: false, originalAuthor: 'An' };
 
 describe('compare documents', () => {
   it('shows the changes in a new document, the original or the revised one', async () => {

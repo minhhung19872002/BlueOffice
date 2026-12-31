@@ -64,6 +64,26 @@ describe('compare documents', () => {
     expect(onApply.mock.calls[0]?.[0]).toMatchObject({ ignore: ['case'], characters: true });
   });
 
+  it('offers the recent documents and reads the chosen one', async () => {
+    const onApply = vi.fn();
+    const old = { name: 'old.docx', bytes: new Uint8Array([1]) };
+    wrap(
+      <CompareDialog
+        mode="compare"
+        openName="offer.docx"
+        author="An"
+        pickFile={() => Promise.resolve(null)}
+        recent={[{ name: 'old.docx', read: () => Promise.resolve(old) }]}
+        onApply={onApply}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('compare-original'), { target: { value: 'recent0' } });
+    await waitFor(() => expect(enabled('compare-ok')).toBe(true));
+    press('compare-ok');
+    expect(onApply.mock.calls[0]?.[0]).toMatchObject({ original: old, revised: 'open' });
+  });
+
   it('takes two files, never one document twice', async () => {
     const { onApply, files } = show('combine');
     fireEvent.change(screen.getByTestId('compare-revised'), { target: { value: 'open' } });

@@ -15,6 +15,8 @@ export interface BalloonAt {
   id: number;
   left: number;
   top: number;
+  /** The text of the comment is being changed, instead of a reply. */
+  edit?: boolean;
 }
 
 const WIDTH = 300;
@@ -82,7 +84,8 @@ export function BalloonThread({
           run={run}
           language={language}
           people={people}
-          replying
+          replying={!at.edit}
+          editing={!!at.edit}
         />
       </ul>
     </div>

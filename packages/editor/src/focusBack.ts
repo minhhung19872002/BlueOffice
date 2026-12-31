@@ -4,6 +4,10 @@
  * window opened meanwhile keeps its keys.
  */
 export async function focusBack<T>(work: Promise<T>, focus: () => void): Promise<T> {
+  // The Enter that ends a box of the ribbon belongs to that box: its character would go to the
+  // document, which has the keyboard from here on.
+  const e = window.event;
+  if (e?.type === 'keydown') e.preventDefault();
   focus();
   const r = await work;
   const now = document.activeElement;

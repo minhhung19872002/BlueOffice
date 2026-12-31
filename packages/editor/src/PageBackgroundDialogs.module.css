@@ -34,6 +34,66 @@
   font-size: 12px;
 }
 
+/* Themes: a small page in the fonts of the theme over its colours, the name below. */
+.themes {
+  display: grid;
+  grid-template-columns: repeat(4, 80px);
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.themes .themeTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: auto;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.themes .themeTile:hover,
+.themes .themeTile:focus-visible,
+.themes .themeTile[aria-checked='true'] {
+  border-color: var(--bo-brand);
+  background: var(--bo-active);
+}
+
+.themePage {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 68px;
+  height: 48px;
+  padding: 4px 5px 5px;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+  font-size: 22px;
+  line-height: 26px;
+  text-align: left;
+}
+
+.themeStrip {
+  display: flex;
+}
+
+.themeStrip span {
+  flex: 1;
+  height: 7px;
+}
+
+.themeName {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .swatches {
   display: flex;
   gap: 2px;
@@ -139,7 +199,7 @@
 }
 
 /* A small white page with the text across it. */
-.watermarkTile {
+.watermarks .watermarkTile {
   display: grid;
   place-items: center;
   height: 108px;
@@ -149,11 +209,12 @@
   background: #fff;
   color: #6b6b6b;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 400;
+  white-space: nowrap;
 }
 
-.watermarkTile:hover,
-.watermarkTile:focus-visible {
+.watermarks .watermarkTile:hover,
+.watermarks .watermarkTile:focus-visible {
   outline: 2px solid var(--bo-doc-accent, var(--bo-border));
 }
 

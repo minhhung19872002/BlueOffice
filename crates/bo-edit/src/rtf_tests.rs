@@ -29,7 +29,7 @@ fn rtf_is_pasted_and_copied() {
         anchor: Pos::new(0, 0),
         focus: Pos::new(1, end),
     });
-    let out = from_clip(&s.copy().internal, &mut |_, _| Drawn::new()).unwrap();
+    let out = from_clip(&s.copy().internal, &mut |_, _| Drawn::new(), &|_, _| None).unwrap();
     let d = bo_rtf::read(&out);
     let p = d.sections[0].blocks[0].as_paragraph().unwrap();
     assert_eq!(p.plain_text(), "Title");
@@ -38,7 +38,7 @@ fn rtf_is_pasted_and_copied() {
     assert_eq!(p.runs[0].props.font.as_deref(), Some("Arial"));
     assert_eq!(bo_rtf::pictures(&out), bo_rtf::pictures(rtf.as_bytes()));
     assert!(s.clip_of_rtf(b"no rtf").is_none());
-    assert!(from_clip("nonsense", &mut |_, _| Drawn::new()).is_none());
+    assert!(from_clip("nonsense", &mut |_, _| Drawn::new(), &|_, _| None).is_none());
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn copied(mut doc: Document, blocks: Vec<Block>) -> String {
         };
         all.iter().map(one).collect()
     };
-    let out = from_clip(&s.copy().internal, &mut draw).unwrap();
+    let out = from_clip(&s.copy().internal, &mut draw, &|_, _| None).unwrap();
     let rtf = String::from_utf8(out).unwrap();
     assert_eq!(rtf.matches('{').count(), rtf.matches('}').count(), "{rtf}");
     rtf

@@ -2185,7 +2185,11 @@ impl crate::Engine {
         let mut r = self.query_result()?;
         let mut out = ClipOut::from(bo_edit::Clip::default());
         out.rtf = internal
-            .and_then(|i| bo_edit::rtf::from_clip(i, &mut |doc, o| self.drawn(doc, o)))
+            .and_then(|i| {
+                let draw =
+                    &mut |doc: &bo_model::Document, o: &[bo_model::Image]| self.drawn(doc, o);
+                bo_edit::rtf::from_clip(i, draw, &crate::clip_object::embedded)
+            })
             .map(|b| base64.encode(b));
         out.drawing = internal
             .and_then(|i| bo_edit::drawn::drawing_of_clip(i, &mut |doc, o| self.drawn(doc, o)))

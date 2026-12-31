@@ -263,6 +263,11 @@ mod tests {
             assert_eq!(pictures(&rtf), n, "{name}");
             let blobs = String::from_utf8_lossy(&rtf).matches("metroBlob").count();
             assert_eq!(blobs, packed, "{name}");
+            // An embedded workbook is an object there.
+            let objects = String::from_utf8_lossy(&rtf)
+                .matches("{\\object\\objemb")
+                .count();
+            assert_eq!(objects, usize::from(name.contains("-ole-")), "{name}");
         }
     }
 

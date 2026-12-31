@@ -28,6 +28,13 @@ pub enum Other {
     },
     /// A shape or text box: names and values of its properties, those of drawing objects.
     Shape(Vec<(&'static str, String)>),
+    /// An embedded object shown by the picture.
+    Object {
+        /// The name of its program.
+        class: String,
+        /// The object with its header.
+        data: Vec<u8>,
+    },
 }
 
 /// Writes `blocks`, whose formatting is direct (no styles), as RTF. `other` says what
@@ -476,6 +483,7 @@ impl Writer<'_> {
             RunContent::Image(i) => {
                 let shape = match (self.other)(c) {
                     Some(Other::Shape(all)) => Some(all),
+                    Some(Other::Object { class, data }) => return self.object(i, &class, &data),
                     _ => None,
                 };
                 // A chart stays one in the text only, and nothing floats in a note.
@@ -493,7 +501,7 @@ impl Writer<'_> {
             c => match (self.other)(c) {
                 Some(Other::Text(t)) => escape(&t, &mut self.out),
                 Some(Other::Math { xml, text }) => self.math(&xml, look, &text),
-                Some(Other::Shape(_)) | None => {}
+                Some(Other::Shape(_) | Other::Object { .. }) | None => {}
             },
         }
     }
@@ -509,6 +517,20 @@ impl Writer<'_> {
         self.out.push(' ');
         self.aside(blocks);
         self.out.push('}');
+    }
+
+    /// An embedded object with its picture, for the program `class`.
+    fn object(&mut self, i: &Image, class: &str, data: &[u8]) {
+        self.out.push_str("{\\object\\objemb");
+        self.put("objw", (i.width.0 / 635).clamp(1, 31_680));
+        self.put("objh", (i.height.0 / 635).clamp(1, 31_680));
+        self.out.push_str("{\\*\\objclass ");
+        escape(class, &mut self.out);
+        self.out.push_str("}{\\*\\objdata ");
+        hex(data, &mut self.out);
+        self.out.push_str("}{\\result ");
+        self.picture(i);
+        self.out.push_str("}}");
     }
 
     /// A picture whose kind RTF has, in the text.

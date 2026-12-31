@@ -9,14 +9,16 @@ use crate::{effective_para, effective_run, html, paste, Session};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use bo_drawingml::dom;
 use bo_model::index::is_math_xml;
+use bo_model::ole::OleObject;
 use bo_model::{Block, Document, Image, Paragraph, RunContent, Twips};
 use bo_rtf::{Other, Picture};
 
 /// The content of a copy ([`crate::Clip::internal`]) as RTF. `draw` makes pictures of the
-/// objects RTF has no other form for.
+/// objects RTF has no other form for, `embed` the data of an embedded object from its part.
 pub fn from_clip(
     json: &str,
     draw: &mut dyn FnMut(&Document, &[Image]) -> Drawn,
+    embed: &dyn Fn(&OleObject, &[u8]) -> Option<Vec<u8>>,
 ) -> Option<Vec<u8>> {
     let mut clip = paste::parse_clip(json).ok()?;
     let mut doc = clip.document()?;
@@ -77,6 +79,14 @@ pub fn from_clip(
             Some(match dom::parse(m.xml.as_bytes(), "equation") {
                 Ok(xml) => Other::Math { xml, text },
                 Err(_) => Other::Text(text),
+            })
+        }
+        RunContent::Image(i) if i.ole.is_some() => {
+            let ole = i.ole.as_deref()?;
+            let data = embed(ole, doc.media.get(&ole.package)?)?;
+            Some(Other::Object {
+                class: ole.prog_id.clone(),
+                data,
             })
         }
         RunContent::Image(i) => {

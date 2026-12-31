@@ -174,7 +174,8 @@ fn put_picture(doc: &mut Document, i: &mut Image, drawn: &Drawn) {
     let Some(d) = d else { return };
     i.media = name;
     (i.width, i.height) = (d.width, d.height);
-    (i.shape, i.crop, i.format, i.ole) = (None, None, None, None);
+    // An embedded object is still one: this is its picture.
+    (i.shape, i.crop, i.format) = (None, None, None);
     i.rotation = 0;
 }
 

@@ -164,6 +164,9 @@ test('compare with the original: the differences become tracked changes', async 
   await runDocCommand(page, 'review.compare');
   await page.getByTestId('compare-original-browse').click();
   await (await chooser).setFiles(original);
+  // In the open document, not in a new one.
+  await page.getByTestId('compare-more').click();
+  await page.getByTestId('compare-in-revised').check();
   await page.getByTestId('compare-ok').click();
   await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
@@ -200,6 +203,8 @@ test('combine with another copy: both reviewers changes as tracked changes', asy
   await runDocCommand(page, 'review.combine');
   await page.getByTestId('compare-revised-browse').click();
   await (await chooser).setFiles(copy);
+  await page.getByTestId('compare-more').click();
+  await page.getByTestId('compare-in-original').check();
   await page.getByTestId('compare-ok').click();
   await expect(page.getByTestId('revision-count')).toHaveText('2 thay đổi');
   await runDocCommand(page, 'review.rejectAll');

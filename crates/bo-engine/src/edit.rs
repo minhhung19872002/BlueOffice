@@ -393,6 +393,9 @@ pub enum Command {
         /// Marks changed characters instead of whole words.
         #[serde(default)]
         characters: bool,
+        /// The other document is the later version, this one the original.
+        #[serde(default)]
+        revised: bool,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -401,6 +404,12 @@ pub enum Command {
         name: String,
         /// File bytes, base64-encoded.
         base64: String,
+        /// Author of the changes in this document that are not marked (default: the user).
+        #[serde(default)]
+        author: Option<String>,
+        /// Author of those in the other copy (default: the stem of its name).
+        #[serde(default, rename = "otherAuthor")]
+        other_author: Option<String>,
     },
     /// Lock (`lock: true`) or unlock the fields in the selection (§17.16.18 fldLock).
     LockFields {
@@ -3268,6 +3277,7 @@ impl crate::Engine {
                         author,
                         ignore,
                         characters,
+                        revised,
                     } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
@@ -3280,14 +3290,20 @@ impl crate::Engine {
                         if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
                             s.set_author(&a);
                         }
-                        let made = s.compare_with_original(
+                        let made = s.compare_with(
                             &original,
+                            revised,
                             &bo_edit::compare::CompareOptions { ignore, characters },
                         );
                         s.set_author(&own);
                         extra.1 = Some(made?);
                     }
-                    Command::CombineWith { name, base64 } => {
+                    Command::CombineWith {
+                        name,
+                        base64,
+                        author,
+                        other_author,
+                    } => {
                         let other = crate::merge::base64_decode(&base64)
                             .ok_or_else(|| "base64".to_owned())
                             .and_then(|b| {
@@ -3295,7 +3311,15 @@ impl crate::Engine {
                             })
                             .map_err(bo_edit::EditError::Unsupported)?;
                         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
-                        extra.1 = Some(s.combine_with(&other, stem)?);
+                        let label = |a: Option<String>| a.filter(|a| !a.trim().is_empty());
+                        let theirs = label(other_author).unwrap_or_else(|| stem.to_owned());
+                        let own = s.author().to_owned();
+                        if let Some(a) = label(author) {
+                            s.set_author(&a);
+                        }
+                        let made = s.combine_with(&other, &theirs);
+                        s.set_author(&own);
+                        extra.1 = Some(made?);
                     }
                     Command::LockFields { lock } => {
                         extra.1 = Some(s.set_fields_locked(Some(lock))?);

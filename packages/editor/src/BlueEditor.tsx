@@ -6403,13 +6403,13 @@ function EditorInner({
     try {
       const base = baseOf(r);
       const other = await file(base === r.original ? r.revised : r.original);
-      if (!r.inPlace) {
+      // Kept open (Cancel): nothing is compared.
+      if (r.target === 'new') {
         const { bytes, name } = await file(base);
         const dot = name.lastIndexOf('.');
         const title = t('compareDocs.resultName', { name: name.slice(0, dot) });
-        // Kept open (Cancel): nothing is compared.
         if (!(await openFile({ bytes, name: `${title}${name.slice(dot)}` }))) return;
-      }
+      } else if (base !== 'open' && !(await openFile(base))) return;
       const source = { name: other.name, base64: bytesToBase64(other.bytes) };
       await runCommand(
         r.mode === 'compare'
@@ -6419,10 +6419,17 @@ function EditorInner({
               ...(r.author ? { author: r.author } : {}),
               ignore: r.ignore,
               characters: r.characters,
+              revised: base === r.original,
             }
-          : { cmd: 'combineWith', ...source },
+          : {
+              cmd: 'combineWith',
+              ...source,
+              ...(base === r.original
+                ? { author: r.originalAuthor, otherAuthor: r.author }
+                : { author: r.author, otherAuthor: r.originalAuthor }),
+            },
       );
-      if (!r.inPlace) store.setState({ sourceDocs: 'both' });
+      if (r.target === 'new') store.setState({ sourceDocs: 'both' });
     } catch (e) {
       fail('errors.open', e);
     }

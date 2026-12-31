@@ -53,7 +53,7 @@ fn same_list(a: &Numbering, b: &Numbering, id: i32) -> bool {
         let num = n.nums.iter().find(|x| x.id == id)?.clone();
         let def = n.abstracts.iter().find(|x| x.id == num.abstract_id)?;
         let levels: Vec<_> = (def.levels.iter())
-            .map(|l| (l.format, l.text.clone(), l.start))
+            .map(|l| (l.format.clone(), l.text.clone(), l.start))
             .collect();
         Some((num.start_overrides, levels))
     };
@@ -189,5 +189,6 @@ impl Session {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 #[path = "compare_with_tests.rs"]
 mod tests;

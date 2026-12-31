@@ -79,10 +79,10 @@ fn found(old: &Document, new: &Document, ignored: Ignored) -> Session {
     assert!(n > 0, "{ignored:?} compared");
     assert_eq!(revisions::list(&s.doc).len(), n);
     let done = s.doc.clone();
-    s.undo().unwrap();
+    assert!(s.undo());
     assert_eq!(s.doc.sections, new.sections);
     assert_eq!(s.doc.footnotes, new.footnotes);
-    s.redo().unwrap();
+    assert!(s.redo());
     assert_eq!(s.doc.sections, done.sections);
     let (_, n) = compared(old, new, &[ignored]);
     assert_eq!(n, 0, "{ignored:?} left alone");
@@ -226,7 +226,7 @@ fn the_original_takes_the_changes() {
     assert_eq!(text(&after.sections[0].blocks), "The second draft/And more");
     let before = revisions::resolved(&s.doc, false);
     assert_eq!(text(&before.sections[0].blocks), "The first draft");
-    s.undo().unwrap();
+    assert!(s.undo());
     assert_eq!(s.doc.sections, old.sections);
 }
 
